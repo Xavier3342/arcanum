@@ -757,7 +757,7 @@ function renderPlay() {
     <div class="play-layout">
       ${workspacePanel('play', 'roll', playRollCard())}
       ${workspacePanel('play', 'damage', playDamageCard(current()))}
-      ${selectedSection.play === 'moves' ? playMovesCard(current()) : ''}
+      ${selectedSection.play === 'moves' ? renderRules(true) : ''}
     </div>
     ${workspaceNav('play')}
   </div>`;
@@ -968,28 +968,35 @@ function playDamageCard(c) {
 const referenceTabs = ['All', 'Core moves', 'Classes', 'Paths', 'Equipment', 'Keywords', 'Struggles', 'GM'];
 const equipmentFamilies = ['Armor', 'Weapons', 'Gear', 'Magic items', 'Artifacts'];
 let rulesFamily = 'All';
+let playRulesCategory = 'Core moves', playRulesFamily = 'All';
 
-function renderRules() {
-  const families = rulesCategory === 'Equipment' ? equipmentFamilies
-    : rulesCategory === 'Paths' ? Object.keys(CLASS_RULES) : [];
-  const familyLabel = rulesCategory === 'Equipment' ? 'Equipment type' : 'Path class';
-  return `<section class="card rules-page">
+function renderRules(inPlay = false) {
+  const category = inPlay ? playRulesCategory : rulesCategory;
+  const family = inPlay ? playRulesFamily : rulesFamily;
+  const families = category === 'Equipment' ? equipmentFamilies
+    : category === 'Paths' ? Object.keys(CLASS_RULES) : [];
+  const familyLabel = category === 'Equipment' ? 'Equipment type' : 'Path class';
+  const tabs = inPlay ? ['Your moves', ...referenceTabs] : referenceTabs;
+  return `<section class="card rules-page${inPlay ? ' play-moves-card' : ''}">
       <div class="rules-controls">
-        <label><span class="field-label">Search reference</span><input class="input" type="search" data-rules-search value="${esc(rulesSearch)}" placeholder="Move, Path, item, keyword, or Struggle"></label>
-        <nav class="tabset rules-tabs" aria-label="Reference categories">${referenceTabs.map(category =>
-          `<button class="tab ${rulesCategory === category ? 'active' : ''}" aria-pressed="${rulesCategory === category}"
-            data-action="rules-category" data-category="${category}">${category}</button>`).join('')}</nav>
-        ${families.length ? `<label><span class="field-label">${familyLabel}</span><select id="rules-family">${opts(['All', ...families], rulesFamily)}</select></label>` : ''}
+        ${inPlay ? '' : `<label><span class="field-label">Search reference</span><input class="input" type="search" data-rules-search value="${esc(rulesSearch)}" placeholder="Move, Path, item, keyword, or Struggle"></label>`}
+        <nav class="tabset rules-tabs" aria-label="Reference categories">${tabs.map(tab =>
+          `<button class="tab ${category === tab ? 'active' : ''}" aria-pressed="${category === tab}"
+            data-action="rules-category" data-category="${tab}">${tab}</button>`).join('')}</nav>
+        ${families.length ? `<label><span class="field-label">${familyLabel}</span><select id="rules-family">${opts(['All', ...families], family)}</select></label>` : ''}
       </div>
-      <div id="rules-results">${rulesResults()}</div>
+      <div id="rules-results">${rulesResults(inPlay)}</div>
     </section>`;
 }
 
-function rulesResults() {
-  const query = rulesSearch.toLowerCase().trim();
+function rulesResults(inPlay = false) {
+  const category = inPlay ? playRulesCategory : rulesCategory;
+  const family = inPlay ? playRulesFamily : rulesFamily;
+  if (category === 'Your moves') return characterMoves(current());
+  const query = inPlay ? '' : rulesSearch.toLowerCase().trim();
   const matches = tableReference.filter(entry =>
-    (rulesCategory === 'All' || entry.category === rulesCategory) &&
-    (rulesFamily === 'All' || entry.family === rulesFamily) &&
+    (category === 'All' || entry.category === category) &&
+    (family === 'All' || entry.family === family) &&
     (!query || [entry.name, entry.group, entry.body, entry.notes, entry.cost].some(value => value?.toLowerCase().includes(query))));
   return `<p class="small muted">${matches.length} matching entries</p><div class="reference-grid">${matches.map(entry => referenceButton(entry)).join('')
     || '<div class="empty">No matching rules. Try another term.</div>'}</div>`;
@@ -1001,25 +1008,14 @@ function referenceButton(entry, name = entry.name, detail = entry.ability ? entr
   </button>`;
 }
 
-let moveSearch = '';
 const referenceMoveAliases = {
   'ability-barbarian-outlander-3': 'treadthejeweled',
   'ability-bard-swashbuckler-2': 'amnotlefthanded',
 };
 
-function playMovesCard(c) {
-  return `<section class="card play-moves-card">
-    <label><span class="field-label">Search moves</span><input type="search" data-move-search value="${esc(moveSearch)}"
-      placeholder="e.g. Defy Danger"></label>
-    <div id="play-moves-list">${playMovesList(c)}</div>
-  </section>`;
-}
-
-function playMovesList(c) {
-  const query = moveSearch.trim().toLowerCase();
-  const matches = name => name.toLowerCase().includes(query);
+function characterMoves(c) {
   const classEntry = referenceById.get('class-' + c.className.toLowerCase());
-  const known = classEntry && matches(classEntry.group) ? [referenceButton(classEntry, classEntry.group, c.className)] : [];
+  const known = classEntry ? [referenceButton(classEntry, classEntry.group, c.className)] : [];
   for (const key of c.paths) {
     const path = classPathByKey(key);
     if (!path) continue;
@@ -1028,19 +1024,12 @@ function playMovesList(c) {
       const ability = referenceById.get(id);
       const move = path.moves.find(move => normalizeMoveName(move.name) ===
         (referenceMoveAliases[id] || normalizeMoveName(name)));
-      if (ability && matches(name) && (index === 0 || (move && c.moves.includes(pathMoveKey(path, move))))) {
+      if (ability && (index === 0 || (move && c.moves.includes(pathMoveKey(path, move))))) {
         known.push(referenceButton(ability, name, path.name));
       }
     });
   }
-  const sections = ['Core move', 'Extra move', 'Campaign move'].map(group => [
-    group + 's', tableReference.filter(entry => entry.group === group && matches(entry.name))
-      .map(entry => referenceButton(entry, entry.name, '')),
-  ]);
-  sections.push(['Your class & Path moves', known]);
-  return sections.filter(([, entries]) => entries.length).map(([label, entries]) =>
-    `<section class="play-moves-group"><h2>${label}</h2><div class="reference-grid">${entries.join('')}</div></section>`
-  ).join('') || '<p class="empty">No matching moves.</p>';
+  return `<div class="reference-grid">${known.join('') || '<p class="empty">No class or Path moves yet.</p>'}</div>`;
 }
 
 function referenceParagraphs(body) {
@@ -1117,17 +1106,116 @@ function advancementTiers(body) {
   </section>`).join('')}</div>`;
 }
 
+function referenceSections(body) {
+  const source = body.replace(/\u200b/g, '');
+  const headers = [...source.matchAll(/[\u2737\u2736\u2734\u{1F7CE}]\s*on\s+(?:a\s+)?(\d+)\s*(?:[-\u2013\u2212]\s*(\d+)\+?|([+\u2013\u2212-]))[ \t]*[,.:]?[ \t]*/giu)];
+  const intro = source.slice(0, headers[0]?.index).trim();
+  const outcomes = headers.map((header, index) => {
+    const [, first, last, sign] = header;
+    const range = last ? first + '-' + last : first + (sign === '+' ? '+' : '-');
+    return {range, min: last || sign === '+' ? Number(first) : -Infinity,
+      max: last ? Number(last) : sign === '+' ? Infinity : Number(first),
+      text: source.slice(header.index + header[0].length, headers[index + 1]?.index).trim()};
+  });
+  return {intro, outcomes};
+}
+
+function referenceOutcomeCard(range, content) {
+  const label = {'10+': 'Full success', '7-9': 'Partial success', '6-': 'Miss'}[range];
+  const type = {'10+': 'hit', '7-9': 'partial', '6-': 'miss'}[range] || '';
+  return '<section class="reference-outcome ' + type + '"><h3>' + esc(range) +
+    (label ? ' \u00b7 ' + label : '') + '</h3>' + content + '</section>';
+}
+
 function referenceText(body) {
-  const isOutcome = /^[✷✶✴🟎]\s*on\s+(?:a\s+)?(\d+\s*(?:\+|[-–]\s*\d+|[-−]))\s*[,.:]?\s*/iu;
-  return body.split(/(?=[✷✶✴🟎])|\n\n+/u).filter(part => part.trim()).map(part => {
-    const outcome = part.match(isOutcome);
-    if (!outcome) return referenceParagraphs(part.replace(/^[✷✶✴🟎]/u, '').trim());
-    const range = outcome[1].replace(/\s/g, '').replace(/[–−]/g, '-');
-    const label = {'10+': 'Full success', '7-9': 'Partial success', '6-': 'Miss'}[range];
-    const type = {'10+': 'hit', '7-9': 'partial', '6-': 'miss'}[range] || '';
-    return `<section class="reference-outcome ${type}"><h3>${esc(range)}${label ? ' · ' + label : ''}</h3>
-      ${referenceParagraphs(part.slice(outcome[0].length))}</section>`;
-  }).join('');
+  const {intro, outcomes} = referenceSections(body);
+  const paragraphs = text => text.split(/\n\n+/).filter(Boolean).map(referenceParagraphs).join('');
+  return paragraphs(intro) + outcomes.map(({range, text}) => referenceOutcomeCard(range, paragraphs(text))).join('');
+}
+
+// Some printed choice lists are shared by more than one result tier.
+const sharedMoveChoices = {
+  'ability-barbarian-outlander-2': ['7-9', '10+', '6-'],
+  'ability-bard-swashbuckler-4': ['7-9', '10+'],
+  'ability-druid-animist-1': ['6-', '10+', '7-9'],
+  'ability-druid-stargazer-2': ['7-9', '10+'],
+  'ability-druid-wildheart-1': ['7-9', '10+'],
+  'ability-paladin-inquisitor-2': ['7-9', '10+'],
+  'ability-paladin-inquisitor-4': ['7-9', '10+'],
+  'ability-ranger-scout-0': ['6-', '10+', '7-9'],
+  'ability-rogue-assassin-2': ['7-9', '10+'],
+  'ability-rogue-spy-3': ['7-9', '10+'],
+  'class-bard': ['6-', '10+', '7-9'],
+};
+
+function outcomeList(title, lines) {
+  return '<h4>' + esc(title) + '</h4><ul class="reference-list">' +
+    lines.map(line => '<li>' + esc(line.trim()) + '</li>').join('') + '</ul>';
+}
+
+function moveOutcome(entry, total) {
+  const {intro, outcomes} = referenceSections(entry.body);
+  const followupStarts = {
+    'move-trade-blows': 'After choices have been made',
+    'class-druid': 'While shapeshifted',
+  };
+  const followupStart = followupStarts[entry.id];
+  const followup = followupStart && outcomes.find(part => part.text.includes('\n' + followupStart));
+  const followupIndex = followup ? followup.text.indexOf('\n' + followupStart) : -1;
+  const after = followup ? followup.text.slice(followupIndex).trim() : '';
+  if (followup) followup.text = followup.text.slice(0, followupIndex).trim();
+
+  const [sourceRange, ...otherRanges] = sharedMoveChoices[entry.id] || [];
+  const source = outcomes.find(part => part.range === sourceRange);
+  const choices = source?.text.split('\n').slice(1).filter(line => line.trim()) || [];
+
+  const matches = outcomes.filter(part => total >= part.min && total <= part.max);
+  const cards = matches.map(part => {
+    let text = part.text;
+    if (entry.id === 'move-face-death') text = text.split('\nGo Out in a Blaze of Glory')[0];
+    if (entry.id === 'ability-bard-diplomat-2') text = text.split('\nOnce per scene')[0];
+    if (entry.id === 'ability-druid-animist-1' && part.range === '6-') text = text.split('\n')[0];
+    if (entry.id === 'ability-ranger-scout-3') text = text.split(/\n\n/)[0];
+    if (part.range === sourceRange) text = text.split('\n')[0];
+    const inheritedRange = text.match(/^as (?:an? )?(\d+(?:\+|[-\u2013]\d+))/i);
+    const inherited = inheritedRange && outcomes.find(outcome => outcome.range === inheritedRange[1].replace('\u2013', '-'));
+    let details = '';
+    if (inherited) {
+      details += referenceParagraphs(inherited.text);
+      text = text.replace(/^as (?:an? )?\d+(?:\+|[-\u2013]\d+)\s*(?:but\s*)?/i, '');
+    }
+    details += referenceParagraphs(text);
+    const usesChoices = otherRanges.includes(part.range) ||
+      (part.range === sourceRange && entry.id !== 'ability-druid-animist-1');
+    if (usesChoices && choices.length) {
+      const options = choices.filter(line => !line.startsWith('These benefits last'));
+      const duration = choices.find(line => line.startsWith('These benefits last'));
+      details += outcomeList('Choices', options);
+      if (duration) details += referenceParagraphs(duration);
+    }
+    if (entry.id === 'move-sense-motive' && part.range === '10+') {
+      const partial = outcomes.find(outcome => outcome.range === '7-9')?.text || '';
+      const reminder = partial.match(/These questions\b[\s\S]*/);
+      if (reminder) details += referenceParagraphs(reminder[0]);
+    }
+    if (entry.id === 'move-pull-strings' && part.range === '7-9') {
+      details += outcomeList('Complications by approach', intro.split('\n').slice(1));
+    }
+    if (entry.id === 'ability-wizard-evoker-4' && part.range === '10+') {
+      const partial = outcomes.find(outcome => outcome.range === '7-9')?.text || '';
+      details += referenceParagraphs(partial.replace(/^only one:\s*/i, 'Available tags: '));
+    }
+    return referenceOutcomeCard(part.range, details);
+  });
+  if (['ability-paladin-questing-knight-4', 'ability-ranger-scout-3'].includes(entry.id)) {
+    cards.unshift(moveOutcome(referenceById.get('move-defy-danger'), total));
+  }
+  if (after) cards.push(referenceParagraphs(after));
+  if (entry.id === 'move-unearth-secrets') cards.push('<p>You discover something on every result. The GM tells you what.</p>');
+  if (cards.length) return cards.join('');
+  if (entry.id === 'ability-cleric-oracle-0') return '<p>Keep this result as your Fate Die.</p>';
+  if (entry.id === 'ability-wizard-evoker-1') return '<p>Use this total to resolve the spell or move you prepared.</p>';
+  return '';
 }
 
 // Abilities that modify another move do not get a separate roll.
@@ -1204,6 +1292,7 @@ function referenceRollForm(entry) {
     (entry.category === 'Classes' ? entry.group : entry.name);
   const spec = referenceRollSpec(code);
   return `<form id="reference-roll-form" class="reference-roll-form" data-id="${esc(entry.id)}">
+    ${diceResultPanel('reference-roll-result', diceResultContent(null, referenceRollCaption(spec)))}
     ${code !== 'fate-die' ? `<div class="field-grid">
       ${choice ? rollSelect(choice[0], 'name="choice"', choice[1].map(([value, name]) => diceOption(value, choice[1][0][0], name)).join('')) : ''}
       ${code === 'cast' ? rollSelect('Casting stat', 'name="source"', [...attributes.map(stat => [stat, stat]), ['animist', 'Animist (yes answers)']]
@@ -1212,8 +1301,18 @@ function referenceRollForm(entry) {
       ${rollModifierSelect('name="extra"')}
     </div>` : ''}
     <button id="reference-roll-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
-    ${diceResultPanel('reference-roll-result', diceResultContent(null, referenceRollCaption(spec)))}
+    <div id="reference-roll-outcome" class="reference-body" aria-live="polite" hidden></div>
   </form>`;
+}
+
+let referenceRollReturn;
+function openReferenceRoll(id) {
+  const entry = referenceById.get(id);
+  if (!entry || !referenceRolls.has(id)) return;
+  referenceRollReturn = {id, scrollTop: document.getElementById('modal-content').scrollTop};
+  const title = entry.category === 'Classes' ? entry.group : entry.name;
+  modal(title + ' roll', referenceRollForm(entry), 'reference-roll');
+  document.getElementById('modal-close').focus?.({preventScroll: true});
 }
 
 function updateReferenceRoll(form, roll = false) {
@@ -1235,7 +1334,10 @@ function updateReferenceRoll(form, roll = false) {
   }
   const output = document.getElementById('reference-roll-result');
   output.innerHTML = diceResultContent(result, referenceRollCaption(spec));
-  if (result) output.scrollIntoView?.({block: 'nearest'});
+  const outcome = document.getElementById('reference-roll-outcome');
+  outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
+  outcome.hidden = !outcome.innerHTML;
+  if (!outcome.hidden) outcome.scrollIntoView?.({block: 'nearest'});
 }
 
 function openReference(id, trigger) {
@@ -1258,9 +1360,11 @@ function openReference(id, trigger) {
       `<button class="btn reference-open" data-action="reference-open" data-id="${esc(target)}">${esc(name)}${ico('chevron')}</button>`).join('')}</div>` : ''}
     ${entry.item ? `<button class="btn primary btn-wide" data-action="reference-add-item" data-id="${esc(id)}">${ico('plus')} Add to inventory</button>` : ''}
     ${entry.group === 'Struggle' ? `<button class="btn primary btn-wide" data-action="reference-track-struggle" data-id="${esc(id)}">Track in Campaign journal</button>` : ''}
-    ${referenceRollForm(entry)}
   </div>`, 'reference');
-  document.querySelector('#modal .modal-head button')?.focus({preventScroll: true});
+  const rollButton = document.getElementById('reference-roll-open');
+  rollButton.dataset.id = id;
+  rollButton.hidden = !referenceRolls.has(id);
+  document.getElementById('modal-close').focus?.({preventScroll: true});
   if (trigger?.dataset.jump === 'advancements') document.querySelector('#reference-notes')?.scrollIntoView({block:'start'});
 }
 
@@ -1303,7 +1407,7 @@ function openInventoryItem(item, trigger) {
     ${item.details ? `<div class="reference-body">${referenceText(item.details)}</div>` : ''}
     ${keywords ? `<div class="reference-body"><h3>Keywords</h3>${keywords}</div>` : ''}
   </div>`, 'reference');
-  document.querySelector('#modal .modal-head button')?.focus({preventScroll: true});
+  document.getElementById('modal-close').focus?.({preventScroll: true});
 }
 
 function currentStruggle(c) {
@@ -1510,6 +1614,9 @@ ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px
 function modal(title, content, view = '') {
   const dialog = document.getElementById('modal');
   dialog.dataset.view = view;
+  if (view !== 'reference-roll') referenceRollReturn = undefined;
+  document.getElementById('reference-roll-open').hidden = true;
+  document.getElementById('modal-close').ariaLabel = view === 'reference-roll' ? 'Back to move description' : 'Close dialog';
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-content').innerHTML = content;
   document.getElementById('modal-scrim').classList.remove('hidden');
@@ -1519,6 +1626,14 @@ function modal(title, content, view = '') {
 }
 
 function closeModal() {
+  if (referenceRollReturn && document.getElementById('modal').dataset.view === 'reference-roll') {
+    const {id, scrollTop} = referenceRollReturn;
+    referenceRollReturn = undefined;
+    openReference(id);
+    document.getElementById('modal-content').scrollTop = scrollTop;
+    document.getElementById('reference-roll-open').focus?.({preventScroll: true});
+    return;
+  }
   if (libraryReturn) {
     const {id, action, scrollTop} = libraryReturn;
     libraryReturn = undefined;
@@ -1933,8 +2048,19 @@ case 'quick-roll':
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
 case 'more-nav': modal('Navigate', '<div class="group-list">'+NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
-case 'rules-category': rulesCategory=a.dataset.category; rulesFamily='All'; render(); break;
+case 'rules-category':
+  if (screen === 'play') {
+    playRulesCategory = a.dataset.category;
+    playRulesFamily = 'All';
+  } else {
+    rulesCategory = a.dataset.category;
+    rulesFamily = 'All';
+  }
+  render();
+  document.querySelector('.rules-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
+  break;
 case 'reference-open': openReference(a.dataset.id, a); break;
+case 'reference-roll-open': openReferenceRoll(a.dataset.id); break;
 case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
 case 'edit-struggle': editStruggle(a); break;
@@ -2003,7 +2129,11 @@ default:break;
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
-if(a.id==='rules-family'){rulesFamily=a.value;document.getElementById('rules-results').innerHTML=rulesResults();}
+if (a.id === 'rules-family') {
+  if (screen === 'play') playRulesFamily = a.value;
+  else rulesFamily = a.value;
+  document.getElementById('rules-results').innerHTML = rulesResults(screen === 'play');
+}
 if (['quick-dice-form', 'play-custom-dice-form'].includes(a.form?.id)) updateCustomDice(a.form);
 if (a.form?.id === 'reference-roll-form') updateReferenceRoll(a.form);
 if(a.closest?.('[data-dice-builder]'))updateDamageDice(a);
@@ -2042,10 +2172,6 @@ if (['dice-mag', 'dice-extra', 'quick-dice-mag', 'quick-dice-extra'].includes(a.
 document.addEventListener('input', e => {
   const input = e.target;
   if(input.matches('[data-rules-search]')){rulesSearch=input.value;document.getElementById('rules-results').innerHTML=rulesResults();}
-  if (input.matches('[data-move-search]')) {
-    moveSearch = input.value;
-    document.getElementById('play-moves-list').innerHTML = playMovesList(current());
-  }
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
   if (input.matches('[data-spell-search]')) {
     searchTerm = input.value;

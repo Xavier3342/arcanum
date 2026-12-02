@@ -65,27 +65,43 @@ function openApp(saved = null, random = Math.random) {
 
 const item = (id, name) => ({id, name, quantity: 1, details: '', location: ''});
 
-test('Moves opens the reference directly and offers the appropriate rolls', () => {
+test('Moves filters the full reference and rolls moves in a separate popup', () => {
   const app = openApp(null, () => 0.5);
   app.click('nav', {screen: 'play'});
   app.click('workspace-section', {section: 'moves'});
-  assert.match(app.screen(), /Core moves.*Extra moves.*Campaign moves.*Your class & Path moves/s);
+  assert.match(app.screen(), /Core moves.*Classes.*Paths.*Equipment.*Keywords.*Struggles.*GM/s);
+  assert.doesNotMatch(app.screen(), /type="search"/);
+  app.click('rules-category', {category: 'Equipment'});
+  assert.match(app.screen(), /Equipment type/);
+  app.change('', {id: 'rules-family', value: 'Artifacts'});
+  assert.match(app.element('rules-results').innerHTML, /match.*reference-entry/s);
+  app.click('rules-category', {category: 'Your moves'});
   app.click('class-move', {path: 'Illusionist', move: 'Mirror Image'});
   assert.match(app.screen(), /ability-wizard-illusionist-3/);
   assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-2/);
-  app.input('[data-move-search]', {value: 'defy'});
-  assert.match(app.element('play-moves-list').innerHTML, /Defy Danger/);
-  assert.doesNotMatch(app.element('play-moves-list').innerHTML, /Sneak Past/);
+  app.click('rules-category', {category: 'Core moves'});
+  assert.match(app.screen(), /Defy Danger/);
   const open = id => app.click('reference-open', {id});
   const roll = (id, fields) => app.submit('reference-roll-form', fields, {id});
   for (const id of ['move-aid-a-pc', 'move-make-camp', 'move-comfort-or-support']) {
     open(id);
     assert.doesNotMatch(app.element('modal-content').innerHTML, /reference-roll-form/);
+    assert.equal(app.element('reference-roll-open').hidden, true);
   }
   open('move-defy-danger');
-  assert.match(app.element('modal-content').innerHTML, /reference-body.*reference-roll-form.*Choose a stat/s);
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /reference-roll-form/);
+  assert.equal(app.element('reference-roll-open').hidden, false);
+  app.click('reference-roll-open', {id: 'move-defy-danger'});
+  assert.match(app.element('modal-content').innerHTML, /reference-roll-form.*Choose a stat/s);
   roll('move-defy-danger', {choice: 'DEX', extra: 'normal'});
   assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">9<.*DEX/s);
+  const outcome = () => app.element('reference-roll-outcome').innerHTML;
+  assert.match(outcome(), /Partial success.*prevail.*escalate/s);
+  assert.doesNotMatch(outcome(), /Full success|Miss/);
+  app.click('close-modal');
+  assert.equal(app.element('modal-title').textContent, 'Defy Danger');
+  app.click('close-modal');
+  assert.match(app.screen(), /aria-pressed="true"\s+data-action="rules-category" data-category="Core moves"/);
   roll('move-spout-lore', {choice: '3', extra: 'normal'});
   assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">11<.*2d6 \+3/s);
   roll('move-undertake-a-perilous-journey', {choice: '-1', extra: 'normal'});
@@ -95,6 +111,13 @@ test('Moves opens the reference directly and offers the appropriate rolls', () =
   roll('move-cast-a-spell', {source: 'INT', mag: '2', extra: 'normal'});
   assert.equal(app.element('reference-roll-button').disabled, false);
   assert.match(app.element('reference-roll-result').innerHTML, /Discarded die/);
+  assert.match(outcome(), /Full success.*effect comes to fruition/s);
+  roll('ability-paladin-inquisitor-2', {extra: 'normal'});
+  assert.match(outcome(), /Partial success.*speak or cast spells/s);
+  roll('move-trade-blows', {choice: 'STR', extra: 'normal'});
+  assert.match(outcome(), /Partial success.*fleeting opportunity.*inflict your dmg/s);
+  roll('ability-ranger-scout-3', {extra: 'normal'});
+  assert.match(outcome(), /Full success.*overcome it flawlessly.*gain 2 Uses/s);
 });
 
 test('mobile workspace switches preserve spell filters, damage mode, and move rolls', () => {
