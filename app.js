@@ -1305,11 +1305,9 @@ function referenceRollForm(entry) {
   </form>`;
 }
 
-let referenceRollReturn;
 function openReferenceRoll(id) {
   const entry = referenceById.get(id);
   if (!entry || !referenceRolls.has(id)) return;
-  referenceRollReturn = {id, scrollTop: document.getElementById('modal-content').scrollTop};
   const title = entry.category === 'Classes' ? entry.group : entry.name;
   modal(title + ' roll', referenceRollForm(entry), 'reference-roll');
   document.getElementById('modal-close').focus?.({preventScroll: true});
@@ -1614,9 +1612,7 @@ ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px
 function modal(title, content, view = '') {
   const dialog = document.getElementById('modal');
   dialog.dataset.view = view;
-  if (view !== 'reference-roll') referenceRollReturn = undefined;
   document.getElementById('reference-roll-open').hidden = true;
-  document.getElementById('modal-close').ariaLabel = view === 'reference-roll' ? 'Back to move description' : 'Close dialog';
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-content').innerHTML = content;
   document.getElementById('modal-scrim').classList.remove('hidden');
@@ -1626,14 +1622,6 @@ function modal(title, content, view = '') {
 }
 
 function closeModal() {
-  if (referenceRollReturn && document.getElementById('modal').dataset.view === 'reference-roll') {
-    const {id, scrollTop} = referenceRollReturn;
-    referenceRollReturn = undefined;
-    openReference(id);
-    document.getElementById('modal-content').scrollTop = scrollTop;
-    document.getElementById('reference-roll-open').focus?.({preventScroll: true});
-    return;
-  }
   if (libraryReturn) {
     const {id, action, scrollTop} = libraryReturn;
     libraryReturn = undefined;

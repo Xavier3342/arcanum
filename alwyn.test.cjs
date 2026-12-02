@@ -101,8 +101,7 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   assert.match(outcome(), /Partial success.*prevail.*escalate/s);
   assert.doesNotMatch(outcome(), /Full success|Miss/);
   app.click('close-modal');
-  assert.equal(app.element('modal-title').textContent, 'Defy Danger');
-  app.click('close-modal');
+  assert.equal(app.element('modal').dataset.view, '');
   assert.match(app.screen(), /aria-pressed="true"\s+data-action="rules-category" data-category="Core moves"/);
   roll('move-spout-lore', {choice: '3', extra: 'normal'});
   assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">11<.*2d6 \+3/s);
