@@ -65,6 +65,35 @@ function openApp(saved = null, random = Math.random) {
 
 const item = (id, name) => ({id, name, quantity: 1, details: '', location: ''});
 
+test('Moves opens the reference directly and offers the appropriate rolls', () => {
+  const app = openApp(null, () => 0.5);
+  app.click('nav', {screen: 'play'});
+  app.click('workspace-section', {section: 'moves'});
+  assert.match(app.screen(), /Core moves.*Extra moves.*Campaign moves.*Your class & Path moves/s);
+  app.input('[data-move-search]', {value: 'defy'});
+  assert.match(app.element('play-moves-list').innerHTML, /Defy Danger/);
+  assert.doesNotMatch(app.element('play-moves-list').innerHTML, /Sneak Past/);
+  const open = id => app.click('reference-open', {id});
+  const roll = (id, fields) => app.submit('reference-roll-form', fields, {id});
+  for (const id of ['move-aid-a-pc', 'move-make-camp', 'move-comfort-or-support']) {
+    open(id);
+    assert.doesNotMatch(app.element('modal-content').innerHTML, /reference-roll-form/);
+  }
+  open('move-defy-danger');
+  assert.match(app.element('modal-content').innerHTML, /reference-body.*reference-roll-form.*Choose a stat/s);
+  roll('move-defy-danger', {choice: 'DEX', extra: 'normal'});
+  assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">9<.*DEX/s);
+  roll('move-spout-lore', {choice: '3', extra: 'normal'});
+  assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">11<.*2d6 \+3/s);
+  roll('move-undertake-a-perilous-journey', {choice: '-1', extra: 'normal'});
+  assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">7</);
+  roll('move-cast-a-spell', {source: 'INT', mag: '3', extra: 'normal'});
+  assert.equal(app.element('reference-roll-button').disabled, true);
+  roll('move-cast-a-spell', {source: 'INT', mag: '2', extra: 'normal'});
+  assert.equal(app.element('reference-roll-button').disabled, false);
+  assert.match(app.element('reference-roll-result').innerHTML, /Discarded die/);
+});
+
 test('mobile workspace switches preserve spell filters, damage mode, and move rolls', () => {
   const app = openApp(null, () => 0.5);
   const selected = name => new RegExp(`data-section="${name}" aria-pressed="true"`);
@@ -80,7 +109,7 @@ test('mobile workspace switches preserve spell filters, damage mode, and move ro
   app.click('nav', {screen: 'play'});
   assert.match(app.screen(), selected('roll'));
   const tabs = app.screen().match(/<nav class="workspace-nav play-nav"[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'damage']);
+  assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'damage', 'moves']);
   assert.ok(app.screen().indexOf('id="play-damage-form"') < app.screen().indexOf(tabs));
   assert.match(app.screen(), /id="play-roll-result" class="dice-area dice-result-panel"[\s\S]*data-bind="__diceMode"/);
   assert.match(app.screen(), /id="play-damage-form-result" class="dice-area dice-result-panel"[\s\S]*id="play-damage-preset"/);
@@ -111,6 +140,10 @@ test('mobile swipe switches adjacent sections and ignores vertical scrolling and
   const selected = name => new RegExp(`data-section="${name}" aria-pressed="true"`);
   app.click('nav', {screen: 'play'});
   app.swipe({dx: -128, dy: 10});
+  assert.match(app.screen(), selected('damage'));
+  app.swipe({dx: -128, dy: 10});
+  assert.match(app.screen(), selected('moves'));
+  app.swipe({dx: 128, dy: 10});
   assert.match(app.screen(), selected('damage'));
   for (const gesture of [{dx: -90, dy: 140}, {dx: -45, dy: 3}, {dx: -100, dy: 9, scrollDelta: 24},
     {dx: -100, dy: 6, elapsed: 1100}, {dx: -100, dy: 4, fromInput: true}]) app.swipe(gesture);
@@ -278,6 +311,7 @@ test('quick dice rolls independently of the saved morning d3', () => {
   assert.match(app.screen(), /The Sage · Roleplay/);
   app.click('nav', {screen: 'magic'});
   app.click('quick-roll');
+  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'custom'});
   assert.match(app.element('modal-content').innerHTML, /id="quick-dice-result" class="dice-area dice-result-panel"[\s\S]*name="count"/);
   app.submit('quick-dice-form', {count: '2', sides: '4', modifier: '-1'});
   const result = app.element('quick-dice-result');
@@ -452,6 +486,7 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
     assert.doesNotMatch(bonusSelect, /optgroup/);
   };
   app.click('quick-roll');
+  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'custom'});
   check(app.element('modal-content').innerHTML, /<select name="count" data-roll-select>([\s\S]*?)<\/select>/, /<select name="modifier" data-roll-select>([\s\S]*?)<\/select>/);
   const freeSides = app.element('modal-content').innerHTML.match(/<select name="sides" data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(freeSides), [3, 4, 6, 8, 10, 12, 20]);
@@ -466,9 +501,9 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
 test('Play tools lists attribute rolls, casting, and Trade Blows', () => {
   const app = openApp(null, () => 0.5);
   app.click('nav', {screen: 'play'});
-  const options = app.screen().match(/<select data-bind="__diceMode" data-roll-select>([\s\S]*?)<\/select>/)[1];
+  const options = app.screen().match(/<select data-bind="__diceMode"[^>]*>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual([...options.matchAll(/<option[^>]*>([^<]+)<\/option>/g)].map(match => match[1]),
-    ['STR', 'DEX', 'INT', 'WIS', 'CHA', 'Cast a Spell', 'Trade Blows (STR)', 'Trade Blows (DEX)']);
+    ['STR', 'DEX', 'INT', 'WIS', 'CHA', 'Cast a Spell', 'Trade Blows (STR)', 'Trade Blows (DEX)', 'Custom dice']);
   const rollType = id => app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: id});
   const rolls = [['str', 7], ['dex', 9], ['int', 10], ['wis', 8], ['cha', 8],
     ['cast', 10], ['melee', 7], ['ranged', 9]];

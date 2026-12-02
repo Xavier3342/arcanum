@@ -185,6 +185,14 @@
 .reference-open small { display: block; margin-top: 3px; }
 .reference-open svg { flex: 0 0 auto; }
 .reference-dialog { display: grid; gap: 14px; }
+.reference-roll-form {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.reference-roll-form .field-grid > label:only-child { grid-column: 1 / -1; }
+.reference-roll-form .btn { min-height: 44px; white-space: normal; }
 .reference-body p, .reference-dialog > p { margin: 0; }
 .reference-body { display: grid; gap: 10px; overflow-wrap: anywhere; }
 .reference-body h3 { font-size: 1rem; margin: 0 0 5px; }
@@ -319,6 +327,12 @@
 .play-workspace { max-width: 720px; margin-inline: auto; }
 .play-layout .workspace-inactive { display: none; }
 .play-nav { margin-block: 12px 0; }
+.play-moves-card { display: grid; gap: 14px; }
+.play-moves-card input { font-size: 16px; }
+.play-moves-group + .play-moves-group { margin-top: 16px; }
+.play-moves-group h2 { font-size: 16px; margin: 0 0 8px; }
+.play-moves-group .reference-grid { gap: 8px; }
+.play-moves-group .reference-entry { padding: 8px 10px; }
 
 @media screen and (max-width: 720px) {
   :root { --mobile-nav-height: calc(70px + env(safe-area-inset-bottom)); }
@@ -378,6 +392,7 @@
     padding-block: 12px calc(var(--mobile-nav-height) + 76px);
   }
   .play-workspace { width: 100%; margin-block-start: auto; }
+  .play-workspace:has(.play-moves-card) { margin-block-start: 0; }
   .workspace-nav button {
     flex: 1 1 0;
     min-width: 0;
@@ -429,7 +444,8 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .spellbook-panel .spell-formula, .spellbook-panel .spell-card > .micro { display: none; }
+  .spellbook-panel .spell-formula { overflow-wrap: anywhere; }
+  .spellbook-panel .spell-card > .micro { display: none; }
   .spellbook-panel .spell-card .icon-btn { width: 44px; height: 44px; }
   .play-roll-card { padding: 12px; }
   .play-roll-card .field-label { margin-bottom: 3px; }
