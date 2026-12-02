@@ -1337,7 +1337,7 @@ function updateReferenceRoll(form, roll = false) {
   const outcome = document.getElementById('reference-roll-outcome');
   outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
   outcome.hidden = !outcome.innerHTML;
-  if (!outcome.hidden) outcome.scrollIntoView?.({block: 'nearest'});
+  if (result) document.getElementById('modal-content').scrollTop = 0;
 }
 
 function openReference(id, trigger) {

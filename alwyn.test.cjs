@@ -93,7 +93,9 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   assert.equal(app.element('reference-roll-open').hidden, false);
   app.click('reference-roll-open', {id: 'move-defy-danger'});
   assert.match(app.element('modal-content').innerHTML, /reference-roll-form.*Choose a stat/s);
+  app.element('modal-content').scrollTop = 80;
   roll('move-defy-danger', {choice: 'DEX', extra: 'normal'});
+  assert.equal(app.element('modal-content').scrollTop, 0);
   assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">9<.*DEX/s);
   const outcome = () => app.element('reference-roll-outcome').innerHTML;
   assert.match(outcome(), /Partial success.*prevail.*escalate/s);
