@@ -70,6 +70,9 @@ test('Moves opens the reference directly and offers the appropriate rolls', () =
   app.click('nav', {screen: 'play'});
   app.click('workspace-section', {section: 'moves'});
   assert.match(app.screen(), /Core moves.*Extra moves.*Campaign moves.*Your class & Path moves/s);
+  app.click('class-move', {path: 'Illusionist', move: 'Mirror Image'});
+  assert.match(app.screen(), /ability-wizard-illusionist-3/);
+  assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-2/);
   app.input('[data-move-search]', {value: 'defy'});
   assert.match(app.element('play-moves-list').innerHTML, /Defy Danger/);
   assert.doesNotMatch(app.element('play-moves-list').innerHTML, /Sneak Past/);

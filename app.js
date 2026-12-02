@@ -1002,6 +1002,11 @@ function referenceButton(entry, name = entry.name, detail = entry.ability ? entr
 }
 
 let moveSearch = '';
+const referenceMoveAliases = {
+  'ability-barbarian-outlander-3': 'treadthejeweled',
+  'ability-bard-swashbuckler-2': 'amnotlefthanded',
+};
+
 function playMovesCard(c) {
   return `<section class="card play-moves-card">
     <label><span class="field-label">Search moves</span><input type="search" data-move-search value="${esc(moveSearch)}"
@@ -1021,7 +1026,8 @@ function playMovesList(c) {
     const entry = referenceById.get('path-' + path.className.toLowerCase() + '-' + path.id);
     entry?.links?.forEach(([id, name], index) => {
       const ability = referenceById.get(id);
-      const move = path.moves[index - 1];
+      const move = path.moves.find(move => normalizeMoveName(move.name) ===
+        (referenceMoveAliases[id] || normalizeMoveName(name)));
       if (ability && matches(name) && (index === 0 || (move && c.moves.includes(pathMoveKey(path, move))))) {
         known.push(referenceButton(ability, name, path.name));
       }
@@ -1388,9 +1394,12 @@ function classPathByKey(key) {
 
 function pathMoveKey(path, move) {
   const wizard = path.className === 'Wizard' && PATHS.find(entry => entry.id === path.name);
-  const normalize = name => name.replace(/[^a-z]/gi, '').toLowerCase();
-  return wizard ? wizard.moves.find(entry => normalize(entry.id) === normalize(move.name))?.id || move.name
+  return wizard ? wizard.moves.find(entry => normalizeMoveName(entry.id) === normalizeMoveName(move.name))?.id || move.name
     : path.key + '::' + move.id;
+}
+
+function normalizeMoveName(name) {
+  return name.replace(/[^a-z]/gi, '').toLowerCase();
 }
 
 function classPathToggle(key) {
