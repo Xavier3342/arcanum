@@ -138,9 +138,10 @@ test('top bar roller offers each rollable core move and shows its outcome', () =
   const outcome = () => app.element('reference-roll-outcome').innerHTML;
   const choose = value => app.change('', {id: 'quick-dice-type', value});
   app.click('quick-roll');
-  assert.deepEqual([...content().matchAll(/<option value="(move-[^"]+)"/g)].map(match => match[1]), [
+  const choices = content().match(/<select id="quick-dice-type"[^>]*>([\s\S]*?)<\/select>/)[1];
+  assert.deepEqual([...choices.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]), [
     'move-cast-a-spell', 'move-defy-danger', 'move-pull-strings', 'move-sense-motive',
-    'move-sneak-past', 'move-spout-lore', 'move-trade-blows', 'move-unearth-secrets',
+    'move-sneak-past', 'move-spout-lore', 'move-trade-blows', 'move-unearth-secrets', 'custom',
   ]);
   choose('move-sneak-past');
   assert.match(content(), /id="reference-roll-result".*id="quick-dice-type"/s);
@@ -174,10 +175,10 @@ test('mobile workspace switches preserve spell filters, damage mode, and move ro
   const tabs = app.screen().match(/<nav class="workspace-nav play-nav"[\s\S]*?<\/nav>/)[0];
   assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'damage', 'moves']);
   assert.ok(app.screen().indexOf('id="play-damage-form"') < app.screen().indexOf(tabs));
-  assert.match(app.screen(), /id="play-roll-result" class="dice-area dice-result-panel"[\s\S]*data-bind="__diceMode"/);
+  assert.match(app.screen(), /id="play-roll-result" class="dice-area dice-result-panel"[\s\S]*id="dice-type"/);
   assert.match(app.screen(), /id="play-damage-form-result" class="dice-area dice-result-panel"[\s\S]*id="play-damage-preset"/);
   assert.doesNotMatch(app.screen(), /Quick combat tracker|Move reference|Spellcasting checklist/);
-  app.click('roll');
+  app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
   app.click('workspace-section', {section: 'damage'});
   assert.match(app.screen(), selected('damage'));
   assert.match(app.screen(), /id="play-damage-form"/);
@@ -191,7 +192,7 @@ test('mobile workspace switches preserve spell filters, damage mode, and move ro
   app.click('workspace-section', {section: 'roll'});
   assert.match(app.screen(), /class="dice-result">10/);
 
-  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'dex'});
+  app.change('', {id: 'dice-type', value: 'move-sneak-past'});
   app.click('workspace-section', {section: 'damage'});
   assert.match(app.screen(), selected('damage'));
   assert.match(app.screen(), /id="play-damage-form"/);
@@ -428,11 +429,12 @@ test('a spell can save a damage formula and roll separately from weapon moves', 
   assert.match(app.element('spell-damage-form-result').innerHTML, /9 damage/);
   app.click('close-modal');
   app.click('nav', {screen: 'play'});
-  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'melee'});
+  app.change('', {id: 'dice-type', value: 'move-trade-blows'});
   assert.match(app.screen(), /Damage roll/);
   app.submit('play-damage-form', {formula: 'd8+2', mode: 'minimum'});
   assert.match(app.element('play-damage-form-result').innerHTML, /class="dice-result">3</);
-  app.click('roll');
+  app.submit('play-roll-form', {choice: 'STR', extra: 'normal'}, {id: 'move-trade-blows'});
+  app.click('workspace-section', {section: 'damage'});
   assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">3</);
   app.submit('play-damage-form', {formula: '0d6', mode: 'normal'});
   assert.match(app.element('play-damage-form-result').textContent, /Choose the damage dice/);
@@ -508,8 +510,8 @@ test('permanent conditions belong to one age and survive clearing, camp, outburs
   assert.deepEqual(Array.from(imported.alwyn.forms.noble.permanentConditions),['Insecure']);
   app.click('alwyn-age',{age:'prodigy'});
   app.click('nav',{screen:'play'});
-  app.click('roll');
-  assert.match(app.screen(),/Discarded die/);
+  app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
+  assert.match(app.element('play-roll-result').innerHTML,/Discarded die/);
 });
 
 test('Play tools rolls saved and legacy spell damage and remembers chosen dice', () => {
@@ -525,7 +527,8 @@ test('Play tools rolls saved and legacy spell damage and remembers chosen dice',
   app.submit('play-damage-form',{formula:'2d4+1',mode:'normal'});
   assert.match(app.element('play-damage-form-result').innerHTML, /class="dice-result">7</);
   assert.equal(app.state().characters[0].spells.find(entry=>entry.id===spell.id).damage,spell.damage);
-  app.click('roll');
+  app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
+  app.click('workspace-section', {section: 'damage'});
   assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">7</);
   app.click('spell-cast',{id:spell.id});
   assert.match(app.element('modal-content').innerHTML,/name="formula" value="1d4"/);
@@ -561,23 +564,30 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
   assert.match(app.element('play-damage-form-result').textContent, /Choose up to 5 dice/);
 });
 
-test('Play tools lists attribute rolls, casting, and Trade Blows', () => {
+test('Play tools and the top bar share move choices, inputs, and outcomes', () => {
   const app = openApp(null, () => 0.5);
   app.click('nav', {screen: 'play'});
-  const options = app.screen().match(/<select data-bind="__diceMode"[^>]*>([\s\S]*?)<\/select>/)[1];
-  assert.deepEqual([...options.matchAll(/<option[^>]*>([^<]+)<\/option>/g)].map(match => match[1]),
-    ['STR', 'DEX', 'INT', 'WIS', 'CHA', 'Cast a Spell', 'Trade Blows (STR)', 'Trade Blows (DEX)', 'Custom dice']);
-  const rollType = id => app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: id});
-  const rolls = [['str', 7], ['dex', 9], ['int', 10], ['wis', 8], ['cha', 8],
-    ['cast', 10], ['melee', 7], ['ranged', 9]];
-  for (const [id, total] of rolls) {
-    rollType(id);
-    assert.equal(/id="dice-mag"/.test(app.screen()), id === 'cast');
-    const rollCard = app.screen().slice(0, app.screen().indexOf('id="play-damage-form-result"'));
-    assert.doesNotMatch(rollCard, /Roll damage/);
-    app.click('roll');
-    assert.match(app.screen(), new RegExp(`class="dice-result">${total}<`));
-  }
+  const options = (html, id) => html.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)<\\/select>`))[1];
+  app.click('quick-roll');
+  const content = () => app.element('modal-content').innerHTML;
+  assert.equal(options(app.screen(), 'dice-type'), options(content(), 'quick-dice-type'));
+  app.click('close-modal');
+  app.change('', {id: 'dice-type', value: 'move-defy-danger'});
+  assert.match(app.screen(), /Choose a stat/);
+  app.submit('play-roll-form', {choice: 'DEX', extra: 'normal'}, {id: 'move-defy-danger'});
+  assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">9</);
+  assert.match(app.element('play-roll-outcome').innerHTML, /Partial success.*prevail/s);
+  app.click('quick-roll');
+  assert.match(content(), /value="DEX" selected>DEX<.*Partial success/s);
+  app.change('', {id: 'quick-dice-type', value: 'move-cast-a-spell'});
+  app.submit('reference-roll-form', {source: 'INT', mag: '1', extra: 'normal'}, {id: 'move-cast-a-spell'});
+  app.click('close-modal');
+  assert.match(app.screen(), /name="mag".*value="1" selected>1<.*Full success/s);
+  app.change('', {id: 'dice-type', value: 'custom'});
+  app.submit('play-custom-dice-form', {count: '2', sides: '4', modifier: '1'});
+  assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">7</);
+  app.click('quick-roll');
+  assert.match(content(), /class="dice-result">7</);
 });
 
 test('legacy Alwyn gear migrates once and only equipped items grant effects or presets', () => {
@@ -609,16 +619,16 @@ test('legacy Alwyn gear migrates once and only equipped items grant effects or p
   assert.match(app.screen(), /Charm Bow · 1d8/);
   app.change('', {id: 'play-damage-preset', value: 'weapon:charm-bow'});
   assert.match(app.screen(), /name="formula" value="1d8"/);
-  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'cha'});
-  app.click('roll');
-  assert.match(app.screen(), /class="dice-result">10</);
+  app.change('', {id: 'dice-type', value: 'move-pull-strings'});
+  app.submit('play-roll-form', {extra: 'normal'}, {id: 'move-pull-strings'});
+  assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">10</);
   app.click('heal-full');
   assert.equal(app.state().characters[0].hp, 9);
   app.submit('character-record-form', {name: 'Charm Bow', equipped: 'false', weapon: 'true',
     damage: '1d8', 'bonus-CHA': '2'}, {key: 'inventory', id: 'charm-bow'});
   assert.doesNotMatch(app.screen(), /Charm Bow · 1d8/);
-  app.click('roll');
-  assert.match(app.screen(), /class="dice-result">8</);
+  app.submit('play-roll-form', {extra: 'normal'}, {id: 'move-pull-strings'});
+  assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">8</);
   assert.equal(app.state().characters[0].hp, 7);
   app.click('record-delete', {key: 'inventory', id: skull.id});
   const restored = openApp(app.state());

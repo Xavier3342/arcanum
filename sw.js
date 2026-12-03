@@ -1,5 +1,5 @@
-const CACHE = 'arcanum-dw2-core-move-rolls-1';
-const RELEASE = '20261203-1';
+const CACHE = 'arcanum-dw2-shared-move-roller-1';
+const RELEASE = '20261203-2';
 const ASSETS = ['./', './index.html', './privacy.html', './icon.svg', './manifest.webmanifest',
   ...['styles.css', 'alwyn.css', 'app.js', 'rules-data.js', 'reference-data.js', 'drive-config.js', 'drive-sync.js'].map(path => './' + path + '?v=' + RELEASE)];
 

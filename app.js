@@ -113,9 +113,9 @@ let db;
 try{const raw=localStorage.getItem(STORAGE);db=raw?JSON.parse(raw):{version:1,activeId:null,characters:[],theme:'dark'};if(!db||!Array.isArray(db.characters))throw Error('Invalid backup');}catch(e){db={version:1,activeId:null,characters:[],theme:'dark'};volatile=true;}
 if(!db.characters.length){const c=fresh();db.characters.push(c);db.activeId=c.id;}
 if(!db.characters.some(c=>c.id===db.activeId))db.activeId=db.characters[0].id;
-let screen='sheet',magicFilter='All',diceMode='cast',diceMag='0',diceExtra='normal',diceLast=null,toastTimer,saveTimer,searchTerm='';
+let screen='sheet',magicFilter='All',toastTimer,saveTimer,searchTerm='';
 let customDice = {count: 1, sides: 6, modifier: 0, dice: [], total: 0};
-let quickMoveId = '';
+let rollType = 'move-cast-a-spell', sharedRollFields = {}, sharedRollResult = null;
 let castTrigger;
 let libraryTrigger;
 let libraryReturn;
@@ -710,46 +710,25 @@ ${infoCard('Available combinations',`<div class="cols-3" style="grid-template-co
     <button class="btn primary" data-action="spell-new">${ico('plus')} New spell</button></div>
   <div class="spellbook-scroll" tabindex="0" role="region" aria-label="Saved spells">${renderSpellList(c)}</div>
 </section>`)}</div>`;}
-const playRollTypes = [
-  ...attributes.map(stat => ({id: stat.toLowerCase(), name: stat, stat})),
-  {id: 'cast', name: 'Cast a Spell'},
-  {id: 'melee', name: 'Trade Blows (STR)', stat: 'STR'},
-  {id: 'ranged', name: 'Trade Blows (DEX)', stat: 'DEX'},
-  {id: 'custom', name: 'Custom dice'},
-];
-
-function playRollCard(popup = false, picker = '') {
-  const prefix = popup ? 'quick-' : '';
+function playRollCard(popup = false) {
   const title = popup ? '' : '<div class="card-title"><h2>Dice roller</h2></div>';
-  const type = picker || rollSelect('Roll type', `data-bind="__diceMode" id="${prefix}dice-type"`,
-    playRollTypes.map(({id, name}) => diceOption(id, diceMode, name)).join(''));
-  const resultId = popup ? 'quick-dice-result' : 'play-roll-result';
-  if (diceMode === 'custom') {
+  const picker = rollSelect('Roll type', `id="${popup ? 'quick-' : ''}dice-type"`,
+    coreRollMoves.map(({id, name}) => diceOption(id, rollType, name)).join('') + diceOption('custom', rollType, 'Custom dice'));
+  if (rollType === 'custom') {
     return `<section class="${popup ? '' : 'card '}play-roll-card">${title}
-      ${diceResultPanel(resultId, customDiceResult(customDice))}
-      <div class="play-roll-fields">${type}</div>
+      ${diceResultPanel(popup ? 'quick-dice-result' : 'play-roll-result', customDiceResult(customDice))}
+      ${picker}
       <form id="${popup ? 'quick-dice-form' : 'play-custom-dice-form'}" class="quick-dice-form">
         ${dicePoolControls(customDice)}
         <button type="submit" class="btn primary btn-wide">${ico('dice')} Roll dice</button>
       </form>
     </section>`;
   }
-  const {stat, modifier, condition, atLimit, tooHigh} = playRollSpec();
-  const penalties = [condition?.name, atLimit ? 'MAG equals ' + stat : ''].filter(Boolean);
-  const formula = `2d6 + ${stat} (${fmtSign(modifier)})`;
   return `<section class="${popup ? '' : 'card '}play-roll-card">
-    ${title}
-    ${diceResultPanel(resultId, diceResultContent(diceLast, formula))}
-    <div class="play-roll-fields">
-      ${type}
-      <div class="field-grid">
-        ${diceMode === 'cast' ? magnitudeSelect(`id="${prefix}dice-mag"`, diceMag, '?') : ''}
-        ${rollModifierSelect(`id="${prefix}dice-extra"`, diceExtra)}
-      </div>
-    </div>
-    ${penalties.length ? `<p class="micro muted play-roll-penalty">${esc(penalties.join(' · '))} — disadvantage</p>` : ''}
-    <button class="btn primary" data-action="roll" id="${prefix}move-roll-button" ${tooHigh ? 'disabled' : ''}>${ico('dice')} Roll dice</button>
-    ${tooHigh ? `<p class="micro muted play-roll-penalty">MAG exceeds ${stat}. Use a ritual.</p>` : ''}
+    ${title}${referenceRollForm(referenceById.get(rollType), {
+      prefix: popup ? 'reference-roll' : 'play-roll',
+      picker, fields: {mag: '0', ...sharedRollFields}, result: sharedRollResult,
+    })}
   </section>`;
 }
 
@@ -1259,25 +1238,6 @@ const referenceRollChoices = {
 };
 
 const coreRollMoves = tableReference.filter(entry => entry.group === 'Core move' && referenceRolls.has(entry.id));
-const quickMoveDefaults = {cast: 'move-cast-a-spell', melee: 'move-trade-blows', ranged: 'move-trade-blows'};
-
-function quickRollCard() {
-  const selected = quickMoveId || quickMoveDefaults[diceMode] || diceMode;
-  const options = [...coreRollMoves, ...playRollTypes.filter(type => !quickMoveDefaults[type.id])];
-  const picker = rollSelect('Roll type', 'id="quick-dice-type"',
-    options.map(({id, name}) => diceOption(id, selected, name)).join(''));
-  const entry = coreRollMoves.find(move => move.id === selected);
-  if (!entry) return playRollCard(true, picker);
-  const sharesPlayResult = quickMoveDefaults[diceMode] === entry.id &&
-    (diceMode !== 'cast' || castingSource(current()) === spellcastingStat(current()));
-  return referenceRollForm(entry, {
-    picker,
-    mag: diceMag === '?' ? '' : diceMag,
-    extra: diceExtra,
-    choice: diceMode === 'melee' ? 'STR' : diceMode === 'ranged' ? 'DEX' : undefined,
-    result: sharesPlayResult ? diceLast : null,
-  });
-}
 
 function castingSource(c) {
   return c.paths.includes('Druid::animist') && c.className === 'Druid' ? 'animist' : spellcastingStat(c);
@@ -1312,29 +1272,31 @@ function referenceRollCaption(spec) {
   return ['2d6' + bonus, spec.mode === 'normal' ? '' : spec.mode].filter(Boolean).join(' · ');
 }
 
-function referenceRollForm(entry, {picker = '', mag = '', extra = 'normal', choice: selectedStat, result = null} = {}) {
+function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', fields = {}, result = null} = {}) {
   const code = referenceRolls.get(entry.id);
   if (!code) return '';
   const choice = referenceRollChoices[code];
-  const source = castingSource(current());
+  const {
+    mag = '', extra = 'normal', source = castingSource(current()), answers = '0',
+    choice: selected = choice?.[1][0][0],
+  } = fields;
   const label = code === 'cast' ? 'Roll to cast' : code === 'unmodified' ? 'Gamble with Death' : code === 'fate-die' ? 'Roll Fate Die' : 'Roll ' +
     (entry.category === 'Classes' ? entry.group : entry.name);
-  const selected = code === 'trade' && selectedStat ? selectedStat : choice?.[1][0][0];
-  const spec = referenceRollSpec(code, new Map([['mag', mag], ['extra', extra],
+  const spec = referenceRollSpec(code, new Map([['mag', mag], ['extra', extra], ['source', source], ['answers', answers],
     ['choice', selected == null ? null : String(selected)]]));
   const outcome = result && !spec.problem ? moveOutcome(entry, result.total) : '';
-  return `<form id="reference-roll-form" class="reference-roll-form" data-id="${esc(entry.id)}">
-    ${diceResultPanel('reference-roll-result', diceResultContent(spec.problem ? null : result, referenceRollCaption(spec)))}
+  return `<form id="${prefix}-form" class="reference-roll-form" data-id="${esc(entry.id)}">
+    ${diceResultPanel(`${prefix}-result`, diceResultContent(spec.problem ? null : result, referenceRollCaption(spec)))}
     ${picker}
     ${code !== 'fate-die' ? `<div class="field-grid">
       ${choice ? rollSelect(choice[0], 'name="choice"', choice[1].map(([value, name]) => diceOption(value, selected, name)).join('')) : ''}
       ${code === 'cast' ? rollSelect('Casting stat', 'name="source"', [...attributes.map(stat => [stat, stat]), ['animist', 'Animist (yes answers)']]
         .map(([value, name]) => diceOption(value, source, name)).join('')) + magnitudeSelect('name="mag"', mag, '') : ''}
-      ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, 0))}</div>` : ''}
+      ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, answers))}</div>` : ''}
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
-    <button id="reference-roll-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
-    <div id="reference-roll-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
+    <button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
+    <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
 }
 
@@ -1349,11 +1311,13 @@ function openReferenceRoll(id) {
 function updateReferenceRoll(form, roll = false) {
   const code = referenceRolls.get(form.dataset.id);
   if (!code) return;
+  const onPage = form.id === 'play-roll-form';
+  const prefix = onPage ? 'play-roll' : 'reference-roll';
   const data = new FormData(form);
   const spec = referenceRollSpec(code, data);
   const answers = form.querySelector?.('[data-animist-answers]');
   if (answers) answers.hidden = data.get('source') !== 'animist';
-  document.getElementById('reference-roll-button').disabled = Boolean(spec.problem);
+  document.getElementById(`${prefix}-button`).disabled = Boolean(spec.problem);
   let result = null;
   if (roll && !spec.problem) {
     if (spec.singleDie) {
@@ -1363,24 +1327,21 @@ function updateReferenceRoll(form, roll = false) {
       result = resolveMoveRoll(spec);
     }
   }
-  const output = document.getElementById('reference-roll-result');
+  const output = document.getElementById(`${prefix}-result`);
   output.innerHTML = diceResultContent(result, referenceRollCaption(spec));
-  const outcome = document.getElementById('reference-roll-outcome');
+  const outcome = document.getElementById(`${prefix}-outcome`);
   outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
   outcome.hidden = !outcome.innerHTML;
-  if (document.getElementById('modal').dataset.view === 'quick-roll') {
-    const stat = data.get('choice');
-    const mode = code === 'cast' && data.get('source') === spellcastingStat(current()) ? 'cast'
-      : code === 'trade' && {STR: 'melee', DEX: 'ranged'}[stat];
-    if (mode) {
-      diceMode = mode;
-      diceExtra = data.get('extra');
-      if (mode === 'cast') diceMag = data.get('mag') || '?';
-      diceLast = result;
-      render();
-    }
+  const quickPopup = document.getElementById('modal').dataset.view === 'quick-roll';
+  if (onPage || quickPopup) {
+    sharedRollFields = Object.fromEntries(data);
+    sharedRollResult = result;
+    if (quickPopup && screen === 'play') render();
   }
-  if (result) document.getElementById('modal-content').scrollTop = 0;
+  if (result) {
+    if (onPage) window.scrollTo({top: 0, behavior: 'instant'});
+    else document.getElementById('modal-content').scrollTop = 0;
+  }
 }
 
 function openReference(id, trigger) {
@@ -1636,7 +1597,7 @@ function createCharacter(data) {
 }
 
 function resetCharacterTools() {
-  diceLast = null; playDamagePreset = ''; playDamage = {};
+  sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
 }
 
 function renderNotes() {
@@ -1999,36 +1960,11 @@ Object.assign(d,{...x,id:uid(),name:String(x.name||'Imported wizard').slice(0,12
   return d;
 }
 function handleImport(file){if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);if(data.format!=='Arcanum DW2 Wizard Keeper'||!Array.isArray(data.characters))throw Error('Invalid Arcanum backup');if(data.characters.length>100)throw Error('Too many characters in one backup');const imported=data.characters.map(character => normalizeImported(character)).filter(Boolean);if(!imported.length)throw Error('No usable characters');db.characters.push(...imported);db.activeId=imported[0].id;screen='sheet';save();render();toast(`Imported ${imported.length} character${imported.length!==1?'s':''}. Existing characters were preserved.`)}catch(e){toast('Could not import backup: '+e.message)}};reader.readAsText(file);}
-function playRollSpec() {
-  const c = current();
-  const mag = diceMode === 'cast' && diceMag !== '?' ? Number(diceMag) : null;
-  const stat = diceMode === 'cast' ? spellcastingStat(c) : playRollTypes.find(type => type.id === diceMode)?.stat || 'INT';
-  return moveRollSpec(c, stat, diceExtra, mag);
-}
-
-function refreshPlayRollCard(focusId) {
-  render();
-  if (document.getElementById('modal').dataset.view === 'quick-roll') {
-    document.getElementById('modal-content').innerHTML = quickRollCard();
-  }
-  if (focusId) document.getElementById(focusId)?.focus?.({preventScroll: true});
-}
-
-function roll(trigger) {
-  const spec = playRollSpec();
-  if (spec.tooHigh) {
-    toast('Spell Magnitude is above your INT. Try a lesser effect or Ritual.');
-    return;
-  }
-  diceLast = resolveMoveRoll(spec);
-  refreshPlayRollCard(trigger?.id);
-  if (trigger?.id !== 'quick-move-roll-button') window.scrollTo({top: 0, behavior: 'instant'});
-}
 function changeBind(path,val){const c=current(),segments=path.split('.');let cur=c;for(let i=0;i<segments.length-1;i++)cur=cur[segments[i]]||(cur[segments[i]]={});const last=segments.at(-1);if(['hpBonus','armorBonus','level','treasure'].includes(path))val=Number(val)||0;cur[last]=val;scheduleSave();if(path==='name'&&!c.alwyn){document.getElementById('page-eyebrow').textContent=String(val).slice(0,24).toUpperCase();}}
 function refreshAfterChange(path){if(['level','hpBonus','armorBonus','wealth','name','origins.portrait'].includes(path))render();}
 function refreshInventoryEffects(c) {
   c.hp = Math.min(c.hp, maxHp(c));
-  diceLast = null;
+  sharedRollResult = null;
   playDamage = {};
 }
 function handleAction(a){const c=current(),kind=a.dataset.action;switch(kind){
@@ -2077,7 +2013,7 @@ case 'quick-status':
   break;
 case 'quick-roll':
   libraryReturn = undefined; libraryTrigger = undefined; castTrigger = a;
-  modal('Roll dice', quickRollCard(), 'quick-roll');
+  modal('Roll dice', playRollCard(true), 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
 case 'more-nav': modal('Navigate', '<div class="group-list">'+NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
@@ -2149,7 +2085,6 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
-case 'roll':roll(a);break;
 case 'relationship-new':relationshipModal(null);break;
 case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
 case 'relationship-delete':if(confirm('Delete this relationship?')){c.relationships.splice(Number(a.dataset.index),1);save();closeModal();render();}break;
@@ -2162,14 +2097,18 @@ default:break;
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
-if (a.id === 'quick-dice-type') {
-  const move = coreRollMoves.some(entry => entry.id === a.value);
-  quickMoveId = move ? a.value : '';
-  if (!move) {
-    diceMode = a.value;
-    diceLast = null;
+if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
+  if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
+  rollType = a.value;
+  sharedRollFields = {extra: sharedRollFields.extra};
+  sharedRollResult = null;
+  if (screen === 'play') render();
+  if (a.id === 'quick-dice-type') {
+    const content = document.getElementById('modal-content');
+    content.innerHTML = playRollCard(true);
+    content.scrollTop = 0;
   }
-  refreshPlayRollCard(a.id);
+  document.getElementById(a.id)?.focus?.({preventScroll: true});
   return;
 }
 if (a.id === 'rules-family') {
@@ -2178,7 +2117,7 @@ if (a.id === 'rules-family') {
   document.getElementById('rules-results').innerHTML = rulesResults(screen === 'play');
 }
 if (['quick-dice-form', 'play-custom-dice-form'].includes(a.form?.id)) updateCustomDice(a.form);
-if (a.form?.id === 'reference-roll-form') updateReferenceRoll(a.form);
+if (['reference-roll-form', 'play-roll-form'].includes(a.form?.id)) updateReferenceRoll(a.form);
 if(a.closest?.('[data-dice-builder]'))updateDamageDice(a);
 if(a.id==='new-character-class'){
   document.getElementById('new-class-summary').textContent=CLASS_RULES[a.value]?.startingDescription||'';
@@ -2195,23 +2134,10 @@ if(a.form?.id==='play-damage-form' && a.name==='mode'){
 if(a.matches('[data-hide-unavailable]')){hideUnavailable=a.checked;refreshSpellLists();}
 if(a.form?.id==='spell-cast-form')updateSpellCast(a.form);
 if (a.matches('[data-bind]')) {
-  if (a.dataset.bind === '__diceMode') {
-    quickMoveId = '';
-    diceMode = a.value;
-    diceLast = null;
-    refreshPlayRollCard(a.id);
-    return;
-  }
   changeBind(a.dataset.bind, a.value);
   refreshAfterChange(a.dataset.bind);
 }
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
-if (['dice-mag', 'dice-extra', 'quick-dice-mag', 'quick-dice-extra'].includes(a.id)) {
-  if (a.id.endsWith('-mag')) diceMag = a.value;
-  else diceExtra = a.value;
-  diceLast = null;
-  refreshPlayRollCard(a.id);
-}
 });
 document.addEventListener('input', e => {
   const input = e.target;
@@ -2244,11 +2170,14 @@ if (['spell-damage-form','play-damage-form'].includes(e.target.id)) {
   rollDamage(e.target);
   return;
 }
-if (e.target.id === 'spell-cast-form' || e.target.id === 'reference-roll-form' ||
-    ['quick-dice-form', 'play-custom-dice-form'].includes(e.target.id)) {
+if (['reference-roll-form', 'play-roll-form'].includes(e.target.id)) {
+  e.preventDefault();
+  updateReferenceRoll(e.target, true);
+  return;
+}
+if (e.target.id === 'spell-cast-form' || ['quick-dice-form', 'play-custom-dice-form'].includes(e.target.id)) {
   e.preventDefault();
   if (e.target.id === 'spell-cast-form') updateSpellCast(e.target, true);
-  else if (e.target.id === 'reference-roll-form') updateReferenceRoll(e.target, true);
   else updateCustomDice(e.target, true);
   return;
 }
