@@ -145,7 +145,7 @@ test('top bar roller offers each rollable core move and shows its outcome', () =
     'move-sneak-past', 'move-spout-lore', 'move-trade-blows', 'move-unearth-secrets', 'custom',
   ]);
   choose('move-sneak-past');
-  assert.match(content(), /id="reference-roll-result".*id="quick-dice-type"/s);
+  assert.match(app.element('quick-roll-panel-roll').innerHTML, /id="reference-roll-result".*id="quick-dice-type"/s);
   app.element('modal-content').scrollTop = 80;
   app.submit('reference-roll-form', {extra: 'normal'}, {id: 'move-sneak-past'});
   assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">9<.*DEX/s);
@@ -157,6 +157,32 @@ test('top bar roller offers each rollable core move and shows its outcome', () =
   app.click('close-modal');
   app.click('quick-roll');
   assert.match(content(), /Partial success.*fleeting opportunity/s);
+});
+
+test('quick roller has a Damage tab with the same presets and results as Play tools', () => {
+  const kid = openApp().fresh('Alwyn');
+  const spell = kid.spells.find(entry => entry.name === 'Arcane Dart');
+  const app = openApp({characters: [kid], activeId: kid.id}, () => 0.5);
+  app.click('nav', {screen: 'magic'});
+  app.click('quick-roll');
+  const content = app.element('modal-content').innerHTML;
+  assert.match(content, /id="quick-roll-tab-roll".*id="quick-roll-tab-damage"/s);
+  assert.match(content, /id="quick-roll-panel-damage" hidden/);
+  app.click('roller-tab', {tab: 'damage'});
+  assert.equal(app.element('quick-roll-panel-roll').hidden, true);
+  assert.equal(app.element('quick-roll-panel-damage').hidden, false);
+  app.change('', {id: 'quick-damage-preset', value: 'spell:' + spell.id});
+  assert.match(app.element('quick-roll-panel-damage').innerHTML, /name="formula" value="1d4"/);
+  app.submit('quick-damage-form', {formula: '1d4', mode: 'maximum'});
+  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">4<.*Maximum/s);
+  app.click('roller-tab', {tab: 'roll'});
+  app.change('', {id: 'quick-dice-type', value: 'custom'});
+  app.click('roller-tab', {tab: 'damage'});
+  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">4</);
+  app.click('close-modal');
+  assert.match(app.screen(), /Spellbook/);
+  app.click('nav', {screen: 'play'});
+  assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">4</);
 });
 
 test('mobile workspace switches preserve spell filters, damage mode, and move rolls', () => {
@@ -387,7 +413,7 @@ test('quick dice rolls independently of the saved morning d3', () => {
   app.click('nav', {screen: 'magic'});
   app.click('quick-roll');
   app.change('', {id: 'quick-dice-type', value: 'custom'});
-  assert.match(app.element('modal-content').innerHTML, /id="quick-dice-result" class="dice-area dice-result-panel"[\s\S]*name="count"/);
+  assert.match(app.element('quick-roll-panel-roll').innerHTML, /id="quick-dice-result" class="dice-area dice-result-panel"[\s\S]*name="count"/);
   app.submit('quick-dice-form', {count: '2', sides: '4', modifier: '-1'});
   const result = app.element('quick-dice-result');
   assert.match(result.innerHTML, /<strong class="dice-result">7<\/strong>.*2d4-1/s);
@@ -445,12 +471,12 @@ test('a spell can save a damage formula and roll separately from weapon moves', 
   assert.match(app.element('modal-content').innerHTML, /name="formula" value="2d6\+1"/);
   assert.match(app.element('modal-content').innerHTML, /id="spell-roll-panel-damage" hidden/);
   app.submit('spell-cast-form', {mag: '0', extra: 'normal'}, {id: spell.id});
-  app.click('spell-roll-tab', {tab: 'damage'});
+  app.click('roller-tab', {tab: 'damage'});
   assert.equal(app.element('spell-roll-panel-cast').hidden, true);
   assert.equal(app.element('spell-roll-panel-damage').hidden, false);
   app.submit('spell-damage-form', {formula: spell.damage, mode: 'normal'});
   assert.match(app.element('spell-damage-form-result').innerHTML, /class="dice-result">9</);
-  app.click('spell-roll-tab', {tab: 'cast'});
+  app.click('roller-tab', {tab: 'cast'});
   assert.equal(app.element('spell-roll-panel-cast').hidden, false);
   assert.match(app.element('cast-result').innerHTML, /class="dice-result">10</);
   app.click('close-modal');
@@ -580,8 +606,9 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
   };
   app.click('quick-roll');
   app.change('', {id: 'quick-dice-type', value: 'custom'});
-  check(app.element('modal-content').innerHTML, /<select name="count" data-roll-select>([\s\S]*?)<\/select>/, /<select name="modifier" data-roll-select>([\s\S]*?)<\/select>/);
-  const freeSides = app.element('modal-content').innerHTML.match(/<select name="sides" data-roll-select>([\s\S]*?)<\/select>/)[1];
+  const quickRoll = app.element('quick-roll-panel-roll').innerHTML;
+  check(quickRoll, /<select name="count" data-roll-select>([\s\S]*?)<\/select>/, /<select name="modifier" data-roll-select>([\s\S]*?)<\/select>/);
+  const freeSides = quickRoll.match(/<select name="sides" data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(freeSides), [3, 4, 6, 8, 10, 12, 20]);
   app.click('nav', {screen: 'play'});
   check(app.screen(), /<select data-damage-count data-roll-select>([\s\S]*?)<\/select>/, /<select data-damage-modifier data-roll-select>([\s\S]*?)<\/select>/);

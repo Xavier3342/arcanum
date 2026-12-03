@@ -905,10 +905,9 @@ function updateDamageDice(input) {
   }
   builder.querySelector('input[type="hidden"]').value = value;
   builder.querySelector('[data-damage-preview]').textContent = value || 'No damage selected';
-  const inPlayTools = input.form?.id === 'play-damage-form';
-  if (inPlayTools) playDamage = {formula:value, mode:input.form.elements.mode.value, result:null};
-  const output = document.getElementById(input.form?.id + '-result');
-  if (output) output.innerHTML = diceResultContent(null, value);
+  if (input.form?.matches('[data-damage-form]')) {
+    updateDamagePreview(input.form, value, input.form.elements.mode.value);
+  }
 }
 
 function spellDamageFormula(spell) {
@@ -926,7 +925,9 @@ function damagePresets(c) {
   ];
 }
 
-function playDamageCard(c) {
+const sharedDamageForms = ['play-damage-form', 'quick-damage-form'];
+
+function playDamageCard(c, popup = false) {
   const presets = damagePresets(c);
   const preset = presets.find(entry => entry.id === playDamagePreset);
   if (playDamagePreset && !preset) {
@@ -936,11 +937,12 @@ function playDamageCard(c) {
   const values = {formula: preset?.formula || '1d6', ...playDamage};
   const options = diceOption('', playDamagePreset, 'Choose dice manually') + presets.map(entry =>
     diceOption(entry.id, playDamagePreset, `${entry.name} · ${entry.formula}`)).join('');
-  return `<section class="card play-roll-card">
-    <div class="card-title"><h2>Damage roll</h2></div>
-    ${diceResultPanel('play-damage-form-result', damageResultContent(values.result, values.formula))}
-    ${rollSelect('Damage preset', 'id="play-damage-preset"', options)}
-    ${damageRoller('play-damage-form', values)}
+  const prefix = popup ? 'quick-damage' : 'play-damage';
+  return `<section class="${popup ? '' : 'card '}play-roll-card">
+    ${popup ? '' : '<div class="card-title"><h2>Damage roll</h2></div>'}
+    ${diceResultPanel(`${prefix}-form-result`, damageResultContent(values.result, values.formula))}
+    ${rollSelect('Damage preset', `id="${prefix}-preset"`, options)}
+    ${damageRoller(`${prefix}-form`, values)}
   </section>`;
 }
 
@@ -1775,6 +1777,12 @@ function damageRoller(id, {formula = '', mode = 'normal'} = {}, spellId = '') {
   </form>`;
 }
 
+function updateDamagePreview(form, formula, mode) {
+  if (sharedDamageForms.includes(form.id)) playDamage = {formula, mode, result: null};
+  document.getElementById(form.id + '-result').innerHTML = diceResultContent(null, formula);
+  if (form.id === 'quick-damage-form' && screen === 'play') render();
+}
+
 function rollDamage(form) {
   const data = new FormData(form);
   const formula = parseDamageFormula(data.get('formula'));
@@ -1791,11 +1799,12 @@ function rollDamage(form) {
     return;
   }
   const result = damageRoll(formula, mode);
-  if (inPlayTools) playDamage = {formula: formula.formula, mode, result};
+  if (sharedDamageForms.includes(form.id)) playDamage = {formula: formula.formula, mode, result};
   const spell = current().spells.find(spell => spell.id === form.dataset?.spellId);
   if (spell && spell.damage !== formula.formula) { spell.damage = formula.formula; save(); }
   output.innerHTML = damageResultContent(result, formula.formula);
   if (!inPlayTools) document.getElementById('modal-content').scrollTop = 0;
+  if (form.id === 'quick-damage-form' && screen === 'play') render();
 }
 
 const spellcastingStat = c => ['Cleric', 'Druid'].includes(c.className) ? 'WIS' : 'INT';
@@ -1873,7 +1882,19 @@ function openSpellDetails(id, trigger) {
   document.getElementById('modal-close').focus?.({preventScroll: true});
 }
 
-const spellRollTabs = [['cast', 'Cast spell'], ['damage', 'Damage']];
+const rollerModes = {
+  'spell-roll': {label: 'Spell roll modes', tabs: [['cast', 'Cast spell'], ['damage', 'Damage']]},
+  'quick-roll': {label: 'Quick roll modes', tabs: [['roll', 'Roll'], ['damage', 'Damage']]},
+};
+
+function renderRollerTabs(view) {
+  const {label, tabs} = rollerModes[view];
+  return `<nav class="roller-nav" aria-label="${label}">
+    ${tabs.map(([key, title], index) => `<button type="button" id="${view}-tab-${key}"
+      data-action="roller-tab" data-tab="${key}" aria-controls="${view}-panel-${key}"
+      aria-pressed="${index === 0}">${title}</button>`).join('')}
+  </nav>`;
+}
 
 function openSpellRoller(id) {
   const c = current();
@@ -1883,11 +1904,7 @@ function openSpellRoller(id) {
   const check = castCheck(c, spell, mag, 'normal');
   const hasDamage = spellCategory(spell) === 'Attack' || parseDamageFormula(spell.damage);
   libraryReturn = undefined;
-  const tabs = hasDamage ? `<nav class="spell-roll-nav" aria-label="Spell roll modes">
-    ${spellRollTabs.map(([key, label]) => `<button type="button" id="spell-roll-tab-${key}"
-      data-action="spell-roll-tab" data-tab="${key}" aria-controls="spell-roll-panel-${key}"
-      aria-pressed="${key === 'cast'}">${label}</button>`).join('')}
-  </nav>` : '';
+  const tabs = hasDamage ? renderRollerTabs('spell-roll') : '';
   modal(`Roll ${spell.name}`, `${tabs}<section id="spell-roll-panel-cast">
   <form id="spell-cast-form" data-id="${esc(spell.id)}" class="reference-roll-form">
     ${diceResultPanel('cast-result', check.problem ? '' : diceResultContent(null, referenceRollCaption(check)))}
@@ -1905,10 +1922,11 @@ function openSpellRoller(id) {
   document.getElementById('modal-close').focus?.({preventScroll: true});
 }
 
-function selectSpellRollTab(tab) {
-  for (const [key] of spellRollTabs) {
-    document.getElementById(`spell-roll-tab-${key}`).ariaPressed = String(key === tab);
-    document.getElementById(`spell-roll-panel-${key}`).hidden = key !== tab;
+function selectRollerTab(tab) {
+  const view = document.getElementById('modal').dataset.view;
+  for (const [key] of rollerModes[view].tabs) {
+    document.getElementById(`${view}-tab-${key}`).ariaPressed = String(key === tab);
+    document.getElementById(`${view}-panel-${key}`).hidden = key !== tab;
   }
   document.getElementById('modal-content').scrollTop = 0;
 }
@@ -2036,7 +2054,9 @@ case 'quick-status':
   break;
 case 'quick-roll':
   libraryReturn = undefined; libraryTrigger = undefined; castTrigger = a;
-  modal('Roll dice', playRollCard(true), 'quick-roll');
+  modal('Roll dice', `${renderRollerTabs('quick-roll')}
+    <section id="quick-roll-panel-roll">${playRollCard(true)}</section>
+    <section id="quick-roll-panel-damage" hidden>${playDamageCard(c, true)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
 case 'more-nav': modal('Navigate', '<div class="group-list">'+NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
@@ -2105,7 +2125,7 @@ case 'spell-library':showSpellLibrary(a);break;
 case 'spell-new':spellModal(null);break;
 case 'spell-open':openSpellDetails(a.dataset.id,a);break;
 case 'spell-roll-open':openSpellRoller(a.dataset.id);break;
-case 'spell-roll-tab':selectSpellRollTab(a.dataset.tab);break;
+case 'roller-tab':selectRollerTab(a.dataset.tab);break;
 case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
@@ -2129,9 +2149,8 @@ if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   sharedRollResult = null;
   if (screen === 'play') render();
   if (a.id === 'quick-dice-type') {
-    const content = document.getElementById('modal-content');
-    content.innerHTML = playRollCard(true);
-    content.scrollTop = 0;
+    document.getElementById('quick-roll-panel-roll').innerHTML = playRollCard(true);
+    document.getElementById('modal-content').scrollTop = 0;
   }
   document.getElementById(a.id)?.focus?.({preventScroll: true});
   return;
@@ -2149,12 +2168,16 @@ if(a.id==='new-character-class'){
   document.getElementById('new-character-gear').innerHTML=startingGearFields(a.value);
 }
 if(a.id==='inventory-type')document.getElementById('inventory-damage').hidden=a.value!=='true';
-if(a.id==='play-damage-preset'){playDamagePreset=a.value;playDamage={};render();
-  document.getElementById('play-damage-preset').focus?.({preventScroll:true});}
-if(a.name==='mode' && ['play-damage-form', 'spell-damage-form'].includes(a.form?.id)){
+if (a.id === 'play-damage-preset' || a.id === 'quick-damage-preset') {
+  playDamagePreset = a.value;
+  playDamage = {};
+  if (screen === 'play') render();
+  if (a.id === 'quick-damage-preset') document.getElementById('quick-roll-panel-damage').innerHTML = playDamageCard(current(), true);
+  document.getElementById(a.id).focus?.({preventScroll: true});
+}
+if (a.name === 'mode' && [...sharedDamageForms, 'spell-damage-form'].includes(a.form?.id)) {
   const formula = a.form.elements.formula.value;
-  if (a.form.id === 'play-damage-form') playDamage = {formula, mode: a.value, result: null};
-  document.getElementById(a.form.id + '-result').innerHTML = diceResultContent(null, formula);
+  updateDamagePreview(a.form, formula, a.value);
 }
 if(a.matches('[data-hide-unavailable]')){hideUnavailable=a.checked;refreshSpellLists();}
 if(a.form?.id==='spell-cast-form')updateSpellCast(a.form);
@@ -2186,7 +2209,7 @@ if (e.target.id === 'struggle-form') {
   document.querySelector('[data-action="edit-struggle"]')?.focus({preventScroll: true});
   return;
 }
-if (['spell-damage-form','play-damage-form'].includes(e.target.id)) {
+if ([...sharedDamageForms, 'spell-damage-form'].includes(e.target.id)) {
   e.preventDefault();
   rollDamage(e.target);
   return;

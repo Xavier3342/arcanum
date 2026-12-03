@@ -63,6 +63,8 @@
 .item-fields { margin-top: 12px; }
 #inventory-damage[hidden] { display: none; }
 
+html { -webkit-tap-highlight-color: transparent; }
+
 .spell-card { position: relative; }
 .spell-open-link {
   padding: 0;
@@ -217,9 +219,9 @@
 .modal:is([data-view="reference"], [data-view="reference-roll"], [data-view="quick-roll"], [data-view="spell-details"], [data-view="spell-roll"]) .modal-head { flex: 0 0 auto; margin-bottom: 10px; }
 .modal-head-actions .icon-btn { flex: 0 0 auto; }
 .modal:is([data-view="reference"], [data-view="reference-roll"], [data-view="quick-roll"], [data-view="spell-details"], [data-view="spell-roll"]) #modal-content { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
-:is(.journal-nav, .play-nav, .spell-roll-nav) { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-bottom: 12px; }
-:is(.journal-nav, .play-nav, .spell-roll-nav) button { flex: 1; min-height: 44px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-weight: 650; }
-:is(.journal-nav, .play-nav, .spell-roll-nav) button[aria-pressed="true"] { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
+:is(.journal-nav, .play-nav, .roller-nav) { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-bottom: 12px; }
+:is(.journal-nav, .play-nav, .roller-nav) button { flex: 1; min-height: 44px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-weight: 650; }
+:is(.journal-nav, .play-nav, .roller-nav) button[aria-pressed="true"] { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
 #mobile-age-picker { display: none; }
 @media (max-width: 720px) {
   .rules-controls input, .rules-controls select { font-size: 16px; }
@@ -313,7 +315,7 @@
 }
 .dice-result-panel .dice-result { font-size: clamp(52px, 13vw, 64px); margin: 0; color: var(--accent); }
 .dice-result-panel .roll-die { width: 31px; height: 31px; font-size: 15px; }
-:is(#play-damage-form, #spell-damage-form) [data-damage-preview] { display: none; }
+[data-damage-form] [data-damage-preview] { display: none; }
 
 .page-actions { text-align: end; margin-bottom: 12px; }
 .mobile-workspace { display: none; }
