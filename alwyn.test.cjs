@@ -69,17 +69,19 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   const app = openApp(null, () => 0.5);
   app.click('nav', {screen: 'play'});
   app.click('workspace-section', {section: 'moves'});
-  assert.match(app.screen(), /Core moves.*Extra moves.*Campaign moves.*Bonds.*Classes.*Paths.*Equipment.*Keywords.*Struggles.*GM.*Table rules/s);
+  const tabs = [...app.screen().matchAll(/data-category="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(tabs, ['All', 'Your moves', 'Extra moves', 'Bonds', 'Struggles', 'Classes', 'Paths', 'Equipment', 'Keywords', 'GM', 'Table rules']);
   assert.doesNotMatch(app.screen(), /type="search"/);
   const categories = {
-    'Core moves': 'move-defy-danger', 'Extra moves': 'move-face-death',
-    'Campaign moves': 'move-forge-a-bond', Bonds: 'bond-rivals', 'Table rules': 'rules-rolls',
+    'Your moves': ['move-defy-danger', 'move-aid-a-pc', 'move-cast-a-spell', 'class-wizard'],
+    'Extra moves': ['move-face-death', 'move-forge-a-bond'], Bonds: ['bond-rivals'],
+    Struggles: ['struggle-amnesia'], 'Table rules': ['rules-rolls'],
   };
-  for (const [category, id] of Object.entries(categories)) {
+  for (const [category, ids] of Object.entries(categories)) {
     app.click('rules-category', {category});
-    assert.match(app.screen(), new RegExp(`data-id="${id}"`));
-    for (const other of Object.values(categories).filter(entry => entry !== id)) {
-      assert.doesNotMatch(app.screen(), new RegExp(`data-id="${other}"`));
+    const results = app.screen().split('id="rules-results"')[1];
+    for (const id of Object.values(categories).flat()) {
+      assert.equal(results.includes(`data-id="${id}"`), ids.includes(id), category + ' ' + id);
     }
   }
   app.click('rules-category', {category: 'Equipment'});
@@ -90,18 +92,17 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   app.click('class-move', {path: 'Illusionist', move: 'Mirror Image'});
   assert.match(app.screen(), /ability-wizard-illusionist-3/);
   assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-2/);
-  app.click('rules-category', {category: 'Core moves'});
   assert.match(app.screen(), /Defy Danger/);
   const open = id => app.click('reference-open', {id});
   const roll = (id, fields) => app.submit('reference-roll-form', fields, {id});
   for (const id of ['move-aid-a-pc', 'move-make-camp', 'move-comfort-or-support']) {
     open(id);
     assert.doesNotMatch(app.element('modal-content').innerHTML, /reference-roll-form/);
-    assert.equal(app.element('reference-roll-open').hidden, true);
+    assert.equal(app.element('modal-roll-open').hidden, true);
   }
   open('move-defy-danger');
   assert.doesNotMatch(app.element('modal-content').innerHTML, /reference-roll-form/);
-  assert.equal(app.element('reference-roll-open').hidden, false);
+  assert.equal(app.element('modal-roll-open').hidden, false);
   app.click('reference-roll-open', {id: 'move-defy-danger'});
   assert.match(app.element('modal-content').innerHTML, /reference-roll-form.*Choose a stat/s);
   app.element('modal-content').scrollTop = 80;
@@ -113,7 +114,7 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   assert.doesNotMatch(outcome(), /Full success|Miss/);
   app.click('close-modal');
   assert.equal(app.element('modal').dataset.view, '');
-  assert.match(app.screen(), /aria-pressed="true"\s+data-action="rules-category" data-category="Core moves"/);
+  assert.match(app.screen(), /aria-pressed="true"\s+data-action="rules-category" data-category="Your moves"/);
   roll('move-spout-lore', {choice: '3', extra: 'normal'});
   assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">11<.*2d6 \+3/s);
   roll('move-undertake-a-perilous-journey', {choice: '-1', extra: 'normal'});
@@ -168,7 +169,7 @@ test('mobile workspace switches preserve spell filters, damage mode, and move ro
   assert.match(app.screen(), selected('schools'));
   app.click('workspace-section', {section: 'spells'});
   assert.match(app.screen(), /aria-pressed="true"\s+data-action="magic-filter" data-filter="Attack"/);
-  assert.doesNotMatch(app.screen(), /Cast Brief Invisibility/);
+  assert.doesNotMatch(app.screen(), /View Brief Invisibility/);
 
   app.click('nav', {screen: 'play'});
   assert.match(app.screen(), selected('roll'));
@@ -335,22 +336,32 @@ test('the overview and every age read the same campaign journal', () => {
   assert.equal(app.state().characters[0].journalEntries.length, 2);
 });
 
-test('spell cards prefill MAG and use the active character’s casting penalty', () => {
+test('spells open details first and the roller applies MAG, penalties, and move outcomes', () => {
   const kid = openApp().fresh('Alwyn (Kid)');
   const spell = kid.spells.find(entry => entry.name === 'Brief Invisibility');
   const app = openApp({characters: [kid], activeId: kid.id}, () => 0.5);
   app.click('nav', {screen: 'magic'});
-  assert.match(app.screen(), /aria-label="Cast Brief Invisibility"/);
-  app.click('spell-cast', {id: spell.id});
+  assert.match(app.screen(), /aria-label="View Brief Invisibility"/);
+  assert.doesNotMatch(app.screen(), /type="search"/);
+  app.click('spell-open', {id: spell.id});
+  assert.equal(app.element('modal').dataset.view, 'spell-details');
+  assert.match(app.element('modal-content').innerHTML, /Cloak \+ Sights and\/or sounds/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /<form/);
+  assert.equal(app.element('modal-roll-open').dataset.action, 'spell-roll-open');
+  app.click('spell-roll-open', {id: spell.id});
+  assert.equal(app.element('modal').dataset.view, 'spell-roll');
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /spell-roll-tab-damage/);
   assert.match(app.element('modal-content').innerHTML, /<select[^>]*name="mag" data-roll-select>[\s\S]*?<option value="0" selected/);
   assert.match(app.element('modal-content').innerHTML, /Normal cast/);
 
   app.submit('spell-cast-form', {mag: '2', extra: 'normal'}, {id: spell.id});
   assert.match(app.element('cast-summary').innerHTML, /Disadvantage cast/);
   assert.match(app.element('cast-result').innerHTML, /Discarded die/);
+  assert.match(app.element('cast-outcome').innerHTML, /Full success.*effect comes to fruition/s);
   app.submit('spell-cast-form', {mag: '3', extra: 'normal'}, {id: spell.id});
   assert.equal(app.element('cast-roll').disabled, true);
-  assert.equal(app.element('cast-result').hidden, true);
+  assert.equal(app.element('cast-result').innerHTML, '');
+  assert.equal(app.element('cast-outcome').hidden, true);
   app.submit('spell-cast-form', {mag: '', extra: 'normal'}, {id: spell.id});
   assert.match(app.element('cast-summary').innerHTML, /Choose the MAG/);
 
@@ -387,7 +398,7 @@ test('quick dice rolls independently of the saved morning d3', () => {
   assert.deepEqual(app.state(), {...state, age: 'sage'});
 });
 
-test('the expanded Spellbook retains Attack and availability filters when returning from a cast', () => {
+test('closing a spell roller also dismisses its details and expanded Spellbook', () => {
   const seed = openApp();
   const kid = seed.fresh('Alwyn (Kid)');
   const [available, unavailable] = [
@@ -402,15 +413,20 @@ test('the expanded Spellbook retains Attack and availability filters when return
   app.change('[data-hide-unavailable]', {checked: true});
   app.click('spell-library');
   assert.equal(app.element('modal-title').textContent, 'Full spellbook');
-  assert.match(app.element('modal-content').innerHTML, /Cast Crosswind/);
+  assert.match(app.element('modal-content').innerHTML, /View Crosswind/);
   assert.match(app.element('modal-content').innerHTML, /data-filter="Attack"/);
   assert.doesNotMatch(app.element('modal-content').innerHTML, /Unprepared spell/);
-  app.click('spell-cast', {id: available.id}, true);
-  assert.match(app.element('modal-content').innerHTML, /Roll damage/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /type="search"/);
+  app.click('spell-open', {id: available.id}, true);
   app.click('close-modal');
   assert.equal(app.element('modal-title').textContent, 'Full spellbook');
-  assert.match(app.element('modal-content').innerHTML, /Cast Crosswind/);
+  assert.match(app.element('modal-content').innerHTML, /View Crosswind/);
   assert.doesNotMatch(app.element('modal-content').innerHTML, /Unprepared spell/);
+  app.click('spell-open', {id: available.id}, true);
+  app.click('spell-roll-open', {id: available.id});
+  assert.match(app.element('modal-content').innerHTML, /Roll damage/);
+  app.click('close-modal');
+  assert.equal(app.element('modal').dataset.view, '');
   assert.equal(app.state().characters[0].spells[0].category, 'Damage');
 });
 
@@ -423,10 +439,20 @@ test('a spell can save a damage formula and roll separately from weapon moves', 
   });
   const spell = app.state().characters[0].spells[0];
   assert.equal(spell.damage, '2d6+1');
-  app.click('spell-cast', {id: spell.id});
+  app.click('spell-open', {id: spell.id});
+  assert.match(app.element('modal-content').innerHTML, /A gust/);
+  app.click('spell-roll-open', {id: spell.id});
   assert.match(app.element('modal-content').innerHTML, /name="formula" value="2d6\+1"/);
+  assert.match(app.element('modal-content').innerHTML, /id="spell-roll-panel-damage" hidden/);
+  app.submit('spell-cast-form', {mag: '0', extra: 'normal'}, {id: spell.id});
+  app.click('spell-roll-tab', {tab: 'damage'});
+  assert.equal(app.element('spell-roll-panel-cast').hidden, true);
+  assert.equal(app.element('spell-roll-panel-damage').hidden, false);
   app.submit('spell-damage-form', {formula: spell.damage, mode: 'normal'});
-  assert.match(app.element('spell-damage-form-result').innerHTML, /9 damage/);
+  assert.match(app.element('spell-damage-form-result').innerHTML, /class="dice-result">9</);
+  app.click('spell-roll-tab', {tab: 'cast'});
+  assert.equal(app.element('spell-roll-panel-cast').hidden, false);
+  assert.match(app.element('cast-result').innerHTML, /class="dice-result">10</);
   app.click('close-modal');
   app.click('nav', {screen: 'play'});
   app.change('', {id: 'dice-type', value: 'move-trade-blows'});
@@ -470,7 +496,7 @@ test('all Alwyn ages share spell edits while schools and forgotten schools remai
   app.click('forget', {school:'Evocation'});
   app.click('alwyn-age', {age:'noble'});
   app.click('nav', {screen:'magic'});
-  assert.match(app.screen(), /Cast Shared gust/);
+  assert.match(app.screen(), /View Shared gust/);
   assert.doesNotMatch(app.screen(), /Forgotten until Make Camp/);
   app.submit('spell-form', {...spell,name:'Shared storm'}, {id:spell.id});
   app.click('alwyn-age', {age:'sage'});
@@ -530,7 +556,8 @@ test('Play tools rolls saved and legacy spell damage and remembers chosen dice',
   app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
   app.click('workspace-section', {section: 'damage'});
   assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">7</);
-  app.click('spell-cast',{id:spell.id});
+  app.click('spell-open',{id:spell.id});
+  app.click('spell-roll-open',{id:spell.id});
   assert.match(app.element('modal-content').innerHTML,/name="formula" value="1d4"/);
   app.click('close-modal');
   app.click('forget', {school: 'Evocation'});
