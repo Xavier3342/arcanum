@@ -219,10 +219,10 @@
 .advancement-tier li + li { border-top: 1px solid var(--line); }
 .advancement-tier .pill { flex-shrink: 0; }
 .modal[data-view="reference"] { width: min(100%, 680px); }
-.modal:is([data-view="reference"], [data-view="reference-roll"]) { display: flex; flex-direction: column; overflow: hidden; }
-.modal:is([data-view="reference"], [data-view="reference-roll"]) .modal-head { flex: 0 0 auto; margin-bottom: 10px; }
+.modal:is([data-view="reference"], [data-view="reference-roll"], [data-view="quick-roll"]) { display: flex; flex-direction: column; overflow: hidden; }
+.modal:is([data-view="reference"], [data-view="reference-roll"], [data-view="quick-roll"]) .modal-head { flex: 0 0 auto; margin-bottom: 10px; }
 .modal-head-actions .icon-btn { flex: 0 0 auto; }
-.modal:is([data-view="reference"], [data-view="reference-roll"]) #modal-content { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.modal:is([data-view="reference"], [data-view="reference-roll"], [data-view="quick-roll"]) #modal-content { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 :is(.journal-nav, .play-nav) { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-bottom: 12px; }
 :is(.journal-nav, .play-nav) button { flex: 1; min-height: 44px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-weight: 650; }
 :is(.journal-nav, .play-nav) button[aria-pressed="true"] { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }

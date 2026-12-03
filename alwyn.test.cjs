@@ -69,8 +69,19 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   const app = openApp(null, () => 0.5);
   app.click('nav', {screen: 'play'});
   app.click('workspace-section', {section: 'moves'});
-  assert.match(app.screen(), /Core moves.*Classes.*Paths.*Equipment.*Keywords.*Struggles.*GM/s);
+  assert.match(app.screen(), /Core moves.*Extra moves.*Campaign moves.*Bonds.*Classes.*Paths.*Equipment.*Keywords.*Struggles.*GM.*Table rules/s);
   assert.doesNotMatch(app.screen(), /type="search"/);
+  const categories = {
+    'Core moves': 'move-defy-danger', 'Extra moves': 'move-face-death',
+    'Campaign moves': 'move-forge-a-bond', Bonds: 'bond-rivals', 'Table rules': 'rules-rolls',
+  };
+  for (const [category, id] of Object.entries(categories)) {
+    app.click('rules-category', {category});
+    assert.match(app.screen(), new RegExp(`data-id="${id}"`));
+    for (const other of Object.values(categories).filter(entry => entry !== id)) {
+      assert.doesNotMatch(app.screen(), new RegExp(`data-id="${other}"`));
+    }
+  }
   app.click('rules-category', {category: 'Equipment'});
   assert.match(app.screen(), /Equipment type/);
   app.change('', {id: 'rules-family', value: 'Artifacts'});
@@ -119,6 +130,31 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   assert.match(outcome(), /Partial success.*fleeting opportunity.*inflict your dmg/s);
   roll('ability-ranger-scout-3', {extra: 'normal'});
   assert.match(outcome(), /Full success.*overcome it flawlessly.*gain 2 Uses/s);
+});
+
+test('top bar roller offers each rollable core move and shows its outcome', () => {
+  const app = openApp(null, () => 0.5);
+  const content = () => app.element('modal-content').innerHTML;
+  const outcome = () => app.element('reference-roll-outcome').innerHTML;
+  const choose = value => app.change('', {id: 'quick-dice-type', value});
+  app.click('quick-roll');
+  assert.deepEqual([...content().matchAll(/<option value="(move-[^"]+)"/g)].map(match => match[1]), [
+    'move-cast-a-spell', 'move-defy-danger', 'move-pull-strings', 'move-sense-motive',
+    'move-sneak-past', 'move-spout-lore', 'move-trade-blows', 'move-unearth-secrets',
+  ]);
+  choose('move-sneak-past');
+  assert.match(content(), /id="reference-roll-result".*id="quick-dice-type"/s);
+  app.element('modal-content').scrollTop = 80;
+  app.submit('reference-roll-form', {extra: 'normal'}, {id: 'move-sneak-past'});
+  assert.match(app.element('reference-roll-result').innerHTML, /class="dice-result">9<.*DEX/s);
+  assert.match(outcome(), /Partial success.*GM chooses.*Someone grows suspicious/s);
+  assert.equal(app.element('modal-content').scrollTop, 0);
+  choose('move-trade-blows');
+  app.submit('reference-roll-form', {choice: 'STR', extra: 'normal'}, {id: 'move-trade-blows'});
+  assert.match(outcome(), /Partial success.*fleeting opportunity/s);
+  app.click('close-modal');
+  app.click('quick-roll');
+  assert.match(content(), /Partial success.*fleeting opportunity/s);
 });
 
 test('mobile workspace switches preserve spell filters, damage mode, and move rolls', () => {
@@ -338,7 +374,7 @@ test('quick dice rolls independently of the saved morning d3', () => {
   assert.match(app.screen(), /The Sage · Roleplay/);
   app.click('nav', {screen: 'magic'});
   app.click('quick-roll');
-  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'custom'});
+  app.change('', {id: 'quick-dice-type', value: 'custom'});
   assert.match(app.element('modal-content').innerHTML, /id="quick-dice-result" class="dice-area dice-result-panel"[\s\S]*name="count"/);
   app.submit('quick-dice-form', {count: '2', sides: '4', modifier: '-1'});
   const result = app.element('quick-dice-result');
@@ -513,7 +549,7 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
     assert.doesNotMatch(bonusSelect, /optgroup/);
   };
   app.click('quick-roll');
-  app.change('[data-bind]', {dataset: {bind: '__diceMode'}, value: 'custom'});
+  app.change('', {id: 'quick-dice-type', value: 'custom'});
   check(app.element('modal-content').innerHTML, /<select name="count" data-roll-select>([\s\S]*?)<\/select>/, /<select name="modifier" data-roll-select>([\s\S]*?)<\/select>/);
   const freeSides = app.element('modal-content').innerHTML.match(/<select name="sides" data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(freeSides), [3, 4, 6, 8, 10, 12, 20]);
