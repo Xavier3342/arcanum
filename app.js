@@ -1656,7 +1656,7 @@ function treasureTrackCard(c) {
   const summary = nextTier
     ? `${marks - currentTier.start} of ${currentTier.boxes} marks toward ${nextTier.name}`
     : 'Highest Wealth tier reached';
-  return infoCard('Treasure Track', `<div class="block-stack treasure-track">
+  return `<section class="card" aria-label="Treasure Track"><div class="block-stack treasure-track">
     <div class="treasure-summary">
       <div class="treasure-standing"><span class="field-label">Current Wealth</span><strong>${currentTier.name}</strong>
         <span class="small muted">${summary}</span></div>
@@ -1677,7 +1677,7 @@ function treasureTrackCard(c) {
     }).join('')}</ul>
     <p class="footnote treasure-help">${c.alwyn ? 'One track shared by Alwyn’s three ages. ' : ''}Fill a tier to advance. Remove the rightmost mark when you spend Treasure.
       <button class="btn tiny ghost" type="button" data-action="reference-open" data-id="rules-wealth" aria-haspopup="dialog">Wealth rules</button></p>
-  </div>`);
+  </div></section>`;
 }
 
 function renderEquipment() {

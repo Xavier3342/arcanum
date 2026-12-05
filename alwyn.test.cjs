@@ -953,7 +953,7 @@ test('mobile age selector changes Alwyn view and the journal renders only the se
 });
 
 
-test('Equipment separates inventory and the Treasure Track without an inventory heading', () => {
+test('Equipment separates inventory and the Treasure Track without duplicate headings', () => {
   const character = openApp().fresh('Test character');
   character.inventory = [item('gem', 'Kept in inventory')];
   character.inventoryVersion = 2;
@@ -965,6 +965,8 @@ test('Equipment separates inventory and the Treasure Track without an inventory 
   assert.match(ui.screen(), /Kept in inventory|Add item/);
   ui.click('workspace-section', {section: 'treasure'});
   assert.match(ui.screen(), /data-section="treasure" aria-pressed="true">Treasure Track/);
+  assert.doesNotMatch(ui.screen(), /<h[1-6]>Treasure Track<\/h[1-6]>/);
+  assert.match(ui.screen(), /Current Wealth/);
   assert.equal((ui.screen().match(/class="treasure-box(?: filled)?"/g) || []).length, 40);
   assert.equal((ui.screen().match(/class="treasure-box filled"/g) || []).length, 4);
   assert.doesNotMatch(ui.screen(), /Kept in inventory|Add item/);
