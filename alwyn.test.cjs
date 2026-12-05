@@ -724,7 +724,7 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   const mobile=app.element('nav-mobile').innerHTML;
   assert.deepEqual([...mobile.matchAll(/data-screen="([^"]+)"/g)].map(match=>match[1]),['sheet','play','magic','equipment']);
   const pages = {sheet:'Character sheet', play:'Play tools', magic:'Spellbook', paths:'Paths & growth',
-    equipment:'Equipment & inventory', notes:'Campaign journal', rules:'Rules & reference',
+    equipment:'Equipment & inventory', notes:'Campaign journal',
     characters:'Character library', saves:'App & saves'};
   for(const [screen, title] of Object.entries(pages)){
     app.click('nav',{screen});
@@ -747,19 +747,20 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   assert.doesNotMatch(app.screen(),/id="quick-dice-form"/);
   assert.match(app.screen(),/spellbook-scroll/);
   app.click('more-nav');
-  assert.match(app.element('modal-content').innerHTML,/data-screen="paths"/);
+  const routes = html => [...html.matchAll(/data-screen="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(routes(app.element('nav-mobile').innerHTML), ['sheet','play','magic','equipment']);
+  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['paths','notes','characters','saves']);
+  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','paths','notes','characters','saves']);
 });
 
-test('rules reference searches every class and characters can acquire and retain multiclass Paths', () => {
+test('Play Tools lists every class and characters can acquire and retain multiclass Paths', () => {
   const app=openApp();
-  app.click('nav',{screen:'rules'});
-  app.click('rules-category', {category: 'All'});
-  assert.match(app.screen(),/data-rules-search[\s\S]*aria-label="Reference categories"/);
+  app.click('nav', {screen:'play'});
+  app.click('workspace-section', {section:'moves'});
+  app.click('rules-category', {category: 'Classes'});
+  assert.match(app.screen(), /aria-label="Reference categories"/);
   assert.match(app.screen(),/Barbarian/);
   assert.match(app.screen(),/Wizard/);
-  app.input('[data-rules-search]',{value:'Mirror Image'});
-  assert.match(app.element('rules-results').innerHTML,/Mirror Image/);
-  assert.doesNotMatch(app.element('rules-results').innerHTML,/Ancestral longsword/);
   app.submit('new-character-form',{name:'Swordsage',className:'Fighter',multiclassPath:'Illusionist'});
   const profile=app.state().characters.find(character=>character.name==='Swordsage');
   assert.equal(profile.hp,10);
@@ -798,7 +799,8 @@ test('starting choices create editable inventory records for multiple classes', 
 
 test('reference dialogs show complete move outcomes, Path abilities, and keywords', () => {
   const app = openApp();
-  app.click('nav', {screen:'rules'});
+  app.click('nav', {screen:'play'});
+  app.click('workspace-section', {section:'moves'});
   assert.doesNotMatch(app.screen(), /data-category="Magic"/);
   assert.match(app.screen(), /data-id="move-trade-blows" aria-haspopup="dialog"/);
   app.click('reference-open', {id:'move-trade-blows'});
@@ -819,7 +821,8 @@ test('reference dialogs show complete move outcomes, Path abilities, and keyword
 
 test('equipment catalog adds editable records with dice, uses, armor, and tags', () => {
   const app = openApp();
-  app.click('nav', {screen:'rules'});
+  app.click('nav', {screen:'play'});
+  app.click('workspace-section', {section:'moves'});
   app.click('rules-category', {category:'Equipment'});
   app.change('', {id:'rules-family', value:'Artifacts'});
   assert.match(app.element('rules-results').innerHTML, /Lazurite Dragon Orb/);
@@ -882,7 +885,8 @@ test('reference pop-ups format move choices and show advancement picks by level'
 
 test('shopping lives under GM and starter items share standard equipment filters', () => {
   const app = openApp();
-  app.click('nav', {screen:'rules'});
+  app.click('nav', {screen:'play'});
+  app.click('workspace-section', {section:'moves'});
   app.click('rules-category', {category:'Equipment'});
   assert.doesNotMatch(app.screen(), /<option value="Starting gear"/);
   assert.doesNotMatch(app.screen(), /Treasure, Wealth and purchases/);
@@ -1027,4 +1031,15 @@ test('Alwyn shares one Treasure Track between ages while other characters remain
   ui.click('nav', {screen: 'equipment'});
   assert.match(ui.screen(), /0 of 6 marks toward Modest/);
   assert.equal(ui.state().characters[0].treasure, 2);
+});
+
+test('Browse Struggles opens the matching reference category in Play Tools', () => {
+  const app = openApp();
+  app.click('nav', {screen:'notes'});
+  app.click('workspace-section', {section:'struggle'});
+  assert.match(app.screen(), /Browse Struggles/);
+  app.click('journal-struggles');
+  assert.equal(app.element('page-title').textContent, 'Play tools');
+  assert.match(app.screen(), /aria-pressed="true"\s+data-action="rules-category" data-category="Struggles"/);
+  assert.match(app.screen(), /Amnesia/);
 });

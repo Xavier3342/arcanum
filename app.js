@@ -71,17 +71,19 @@ const wealthTiers = [
   {name: 'Rich', start: 28, boxes: 12}, {name: 'Aristocratic', start: 40, boxes: 0}
 ];
 const maxTreasureMarks = wealthTiers.at(-1).start;
-const NAV=[
+const PRIMARY_NAV=[
   {id:'sheet',label:'Sheet',icon:'user'},
   {id:'play',label:'Play tools',icon:'dice'},
   {id:'magic',label:'Spellbook',icon:'sparkles'},
-  {id:'equipment',label:'Equipment',icon:'shield'},
+  {id:'equipment',label:'Equipment',icon:'shield'}
+];
+const MORE_NAV=[
   {id:'paths',label:'Paths & growth',icon:'layers'},
   {id:'notes',label:'Campaign journal',icon:'book'},
-  {id:'rules',label:'Rules & reference',icon:'book'},
   {id:'characters',label:'Character library',icon:'user'},
   {id:'saves',label:'App & saves',icon:'save'}
 ];
+const NAV=[...PRIMARY_NAV, ...MORE_NAV];
 const SYMBOLS={
 'user':'<path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/>',
 'sparkles':'<path d="m12 3 1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9z"/><path d="m19 19 1 2 1-2 2-1-2-1-1-2-1 2-2 1z"/>',
@@ -126,7 +128,7 @@ let castTrigger;
 let libraryTrigger;
 let libraryReturn;
 let hideUnavailable = false;
-let playDamage = {}, playDamagePreset = '', rulesCategory = 'Core moves', rulesSearch = '', pathClassFilter = 'All';
+let playDamage = {}, playDamagePreset = '', pathClassFilter = 'All';
 const spellCategories = ['Defense', 'Mobility', 'Control', 'Attack', 'Utility', 'Other'];
 const diceSides = [3, 4, 6, 8, 10, 12, 20];
 const currentCharacter=()=>db.characters.find(c=>c.id===db.activeId)||db.characters[0];
@@ -166,7 +168,7 @@ function current() {
 }
 
 if (currentCharacter().alwyn) screen = 'alwyn';
-const pageTitles={alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',equipment:'Equipment & inventory',rules:'Rules & reference',characters:'Character library',saves:'App & saves'};
+const pageTitles={alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
 function driveCharacters() {
   return db.characters.map(({updatedAt, ...character}) => character);
 }
@@ -252,7 +254,7 @@ const fmtSign=n=>n>0?'+'+n:String(n);
 function renderNav() {
   const button = (entry, mobile = false) => `<button class="${mobile ? 'mobile-tab' : 'nav-item'} ${screen === entry.id ? 'active' : ''}" data-action="nav" data-screen="${entry.id}" aria-current="${screen === entry.id ? 'page' : 'false'}">${ico(entry.icon)}<span>${entry.label}</span></button>`;
   document.getElementById('nav-desktop').innerHTML = NAV.map(entry => button(entry)).join('');
-  document.getElementById('nav-mobile').innerHTML = NAV.slice(0,4).map(entry => button(entry,true)).join('') + `<button class="mobile-tab ${NAV.slice(4).some(entry => entry.id === screen) ? 'active' : ''}" data-action="more-nav" aria-haspopup="dialog">${ico('layers')}<span>More</span></button>`;
+  document.getElementById('nav-mobile').innerHTML = PRIMARY_NAV.map(entry => button(entry,true)).join('') + `<button class="mobile-tab ${MORE_NAV.some(entry => entry.id === screen) ? 'active' : ''}" data-action="more-nav" aria-haspopup="dialog">${ico('layers')}<span>More</span></button>`;
 }
 function render() {
   const root = currentCharacter();
@@ -271,7 +273,7 @@ function render() {
   renderNav();
   const target = document.getElementById('screen');
   target.dataset.age = root.alwyn && screen !== 'alwyn' ? activeAge().id : '';
-  const pages = {alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, equipment:renderEquipment, rules:renderRules, characters:renderCharacterLibrary, saves:renderSaves};
+  const pages = {alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
   target.innerHTML = (root.alwyn ? renderAgeNav() : '') + pages[screen]();
 }
 const field=(label,path,v,placeholder='',type='text')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" data-bind="${path}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(v)}" ${type==='number'?'step="1"':''}/></label>`;
@@ -748,7 +750,7 @@ function renderPlay() {
     <div class="play-layout">
       ${workspacePanel('play', 'roll', playRollCard())}
       ${workspacePanel('play', 'damage', playDamageCard(current()))}
-      ${selectedSection.play === 'moves' ? renderRules(true) : ''}
+      ${selectedSection.play === 'moves' ? renderRules() : ''}
     </div>
     ${workspaceNav('play')}
   </div>`;
@@ -959,50 +961,42 @@ function playDamageCard(c, popup = false) {
   </section>`;
 }
 
-const referenceTabs = ['All', 'Core moves', 'Classes', 'Paths', 'Equipment', 'Keywords', 'Struggles', 'GM'];
 const playReferenceTabs = ['All', 'Your moves', 'Class moves', 'Extra moves', 'Bonds', 'Struggles',
   'Classes', 'Paths', 'Equipment', 'Keywords', 'GM', 'Table rules'];
 const playReferenceGroups = {
   'Extra moves': ['Extra move', 'Campaign move'], Bonds: ['Bond'], 'Table rules': ['Table rules'],
 };
 const equipmentFamilies = ['Armor', 'Weapons', 'Gear', 'Magic items', 'Artifacts'];
-let rulesFamily = 'All';
 let playRulesCategory = 'Your moves', playRulesFamily = 'All';
 
-function renderRules(inPlay = false) {
-  const category = inPlay ? playRulesCategory : rulesCategory;
-  const family = inPlay ? playRulesFamily : rulesFamily;
+function renderRules() {
+  const category = playRulesCategory, family = playRulesFamily;
   const families = category === 'Equipment' ? equipmentFamilies
     : category === 'Paths' ? Object.keys(CLASS_RULES) : [];
   const familyLabel = category === 'Equipment' ? 'Equipment type' : 'Path class';
-  const tabs = inPlay ? playReferenceTabs : referenceTabs;
-  return `<section class="card rules-page${inPlay ? ' play-moves-card' : ''}">
+  return `<section class="card rules-page play-moves-card">
       <div class="rules-controls">
-        ${inPlay ? '' : `<label><span class="field-label">Search reference</span><input class="input" type="search" data-rules-search value="${esc(rulesSearch)}" placeholder="Move, Path, item, keyword, or Struggle"></label>`}
-        <nav class="tabset rules-tabs" aria-label="Reference categories">${tabs.map(tab =>
+        <nav class="tabset rules-tabs" aria-label="Reference categories">${playReferenceTabs.map(tab =>
           `<button class="tab ${category === tab ? 'active' : ''}" aria-pressed="${category === tab}"
             data-action="rules-category" data-category="${tab}">${tab}</button>`).join('')}</nav>
         ${families.length ? `<label><span class="field-label">${familyLabel}</span><select id="rules-family">${opts(['All', ...families], family)}</select></label>` : ''}
       </div>
-      <div id="rules-results">${rulesResults(inPlay)}</div>
+      <div id="rules-results">${rulesResults()}</div>
     </section>`;
 }
 
-function rulesResults(inPlay = false) {
-  const category = inPlay ? playRulesCategory : rulesCategory;
-  const family = inPlay ? playRulesFamily : rulesFamily;
-  if (inPlay && category === 'Your moves') {
+function rulesResults() {
+  const category = playRulesCategory, family = playRulesFamily;
+  if (category === 'Your moves') {
     return `<div class="reference-grid">${coreMoves.map(entry => referenceButton(entry)).join('')}</div>`;
   }
-  if (inPlay && category === 'Class moves') return characterClassMoves(current());
-  const query = inPlay ? '' : rulesSearch.toLowerCase().trim();
-  const groups = inPlay ? playReferenceGroups[category] : undefined;
+  if (category === 'Class moves') return characterClassMoves(current());
+  const groups = playReferenceGroups[category];
   const matches = tableReference.filter(entry =>
     (groups ? groups.includes(entry.group) : category === 'All' || entry.category === category) &&
-    (family === 'All' || entry.family === family) &&
-    (!query || [entry.name, entry.group, entry.body, entry.notes, entry.cost].some(value => value?.toLowerCase().includes(query))));
+    (family === 'All' || entry.family === family));
   return `<p class="small muted">${matches.length} matching entries</p><div class="reference-grid">${matches.map(entry => referenceButton(entry)).join('')
-    || '<div class="empty">No matching rules. Try another term.</div>'}</div>`;
+    || '<div class="empty">No matching rules.</div>'}</div>`;
 }
 
 function referenceButton(entry, name = entry.name, detail = entry.ability ? entry.group + ' · ' + entry.ability : entry.group) {
@@ -2140,15 +2134,11 @@ case 'quick-roll':
     <section id="quick-roll-panel-damage" hidden>${playDamageCard(c, true)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
-case 'more-nav': modal('Navigate', '<div class="group-list">'+NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
+case 'more-nav': modal('Navigate', '<div class="group-list">'+MORE_NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
 case 'rules-category':
-  if (screen === 'play') {
-    playRulesCategory = a.dataset.category;
-    playRulesFamily = 'All';
-  } else {
-    rulesCategory = a.dataset.category;
-    rulesFamily = 'All';
-  }
+  if (screen !== 'play' || !playReferenceTabs.includes(a.dataset.category)) break;
+  playRulesCategory = a.dataset.category;
+  playRulesFamily = 'All';
   render();
   document.querySelector('.rules-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
   break;
@@ -2157,7 +2147,7 @@ case 'reference-roll-open': openReferenceRoll(a.dataset.id); break;
 case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
 case 'edit-struggle': editStruggle(a); break;
-case 'journal-struggles': rulesCategory='Struggles'; rulesFamily='All'; rulesSearch=''; screen='rules'; render(); window.scrollTo({top:0}); break;
+case 'journal-struggles': playRulesCategory='Struggles'; playRulesFamily='All'; selectedSection.play='moves'; screen='play'; render(); window.scrollTo({top:0}); break;
 case 'path-class': pathClassFilter=a.dataset.class; render(); break;
 case 'class-path': classPathToggle(a.dataset.path); break;
 case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
@@ -2236,10 +2226,9 @@ if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   document.getElementById(a.id)?.focus?.({preventScroll: true});
   return;
 }
-if (a.id === 'rules-family') {
-  if (screen === 'play') playRulesFamily = a.value;
-  else rulesFamily = a.value;
-  document.getElementById('rules-results').innerHTML = rulesResults(screen === 'play');
+if (a.id === 'rules-family' && screen === 'play') {
+  playRulesFamily = a.value;
+  document.getElementById('rules-results').innerHTML = rulesResults();
 }
 if (['quick-dice-form', 'play-custom-dice-form'].includes(a.form?.id)) updateCustomDice(a.form);
 if (['reference-roll-form', 'play-roll-form'].includes(a.form?.id)) updateReferenceRoll(a.form);
@@ -2270,7 +2259,6 @@ if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked
 });
 document.addEventListener('input', e => {
   const input = e.target;
-  if(input.matches('[data-rules-search]')){rulesSearch=input.value;document.getElementById('rules-results').innerHTML=rulesResults();}
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
 });
 document.addEventListener('submit',e=>{

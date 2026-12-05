@@ -8,9 +8,9 @@ not the full rulebook. Some Path excerpts are abbreviated and show a page refere
 
 NAVIGATION
 ----------
-Sheet, Play tools, Spellbook, Paths & growth, Equipment, Campaign journal,
-Rules & reference, Character library, App & saves.
-On phones, More opens the remaining destinations. The top-bar dice button
+On phones, Sheet, Play tools, Spellbook, and Equipment stay in the bottom bar.
+More opens Paths & growth, Campaign journal, Character library, and App & saves.
+Browse the rules reference under Play tools > Moves. The top-bar dice button
 opens the general roller from every screen. Move and damage rolls stay in context.
 
 ALWYN'S THREE AGES
