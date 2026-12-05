@@ -947,7 +947,7 @@ function playDamageCard(c, popup = false) {
 }
 
 const referenceTabs = ['All', 'Core moves', 'Classes', 'Paths', 'Equipment', 'Keywords', 'Struggles', 'GM'];
-const playReferenceTabs = ['All', 'Your moves', 'Extra moves', 'Bonds', 'Struggles',
+const playReferenceTabs = ['All', 'Your moves', 'Class moves', 'Extra moves', 'Bonds', 'Struggles',
   'Classes', 'Paths', 'Equipment', 'Keywords', 'GM', 'Table rules'];
 const playReferenceGroups = {
   'Extra moves': ['Extra move', 'Campaign move'], Bonds: ['Bond'], 'Table rules': ['Table rules'],
@@ -978,7 +978,10 @@ function renderRules(inPlay = false) {
 function rulesResults(inPlay = false) {
   const category = inPlay ? playRulesCategory : rulesCategory;
   const family = inPlay ? playRulesFamily : rulesFamily;
-  if (category === 'Your moves') return characterMoves(current());
+  if (inPlay && category === 'Your moves') {
+    return `<div class="reference-grid">${coreMoves.map(entry => referenceButton(entry)).join('')}</div>`;
+  }
+  if (inPlay && category === 'Class moves') return characterClassMoves(current());
   const query = inPlay ? '' : rulesSearch.toLowerCase().trim();
   const groups = inPlay ? playReferenceGroups[category] : undefined;
   const matches = tableReference.filter(entry =>
@@ -1000,8 +1003,8 @@ const referenceMoveAliases = {
   'ability-bard-swashbuckler-2': 'amnotlefthanded',
 };
 
-function characterMoves(c) {
-  const known = coreMoves.map(entry => referenceButton(entry));
+function characterClassMoves(c) {
+  const known = [];
   const classEntry = referenceById.get('class-' + c.className.toLowerCase());
   if (classEntry) known.push(referenceButton(classEntry, classEntry.group, c.className));
   for (const key of c.paths) {
@@ -1017,7 +1020,7 @@ function characterMoves(c) {
       }
     });
   }
-  return `<div class="reference-grid">${known.join('')}</div>`;
+  return `<div class="reference-grid">${known.join('') || '<div class="empty">No class moves available for this character.</div>'}</div>`;
 }
 
 function referenceParagraphs(body) {

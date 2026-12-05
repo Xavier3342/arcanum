@@ -66,20 +66,23 @@ function openApp(saved = null, random = Math.random) {
 const item = (id, name) => ({id, name, quantity: 1, details: '', location: ''});
 
 test('Moves filters the full reference and rolls moves in a separate popup', () => {
-  const app = openApp(null, () => 0.5);
+  const wizard = openApp().fresh('Test Wizard');
+  const app = openApp({characters: [wizard], activeId: wizard.id}, () => 0.5);
   app.click('nav', {screen: 'play'});
   app.click('workspace-section', {section: 'moves'});
   const tabs = [...app.screen().matchAll(/data-category="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(tabs, ['All', 'Your moves', 'Extra moves', 'Bonds', 'Struggles', 'Classes', 'Paths', 'Equipment', 'Keywords', 'GM', 'Table rules']);
+  assert.deepEqual(tabs, ['All', 'Your moves', 'Class moves', 'Extra moves', 'Bonds', 'Struggles', 'Classes', 'Paths', 'Equipment', 'Keywords', 'GM', 'Table rules']);
   assert.doesNotMatch(app.screen(), /type="search"/);
+  const moveResults = () => app.screen().split('id="rules-results"')[1];
   const categories = {
-    'Your moves': ['move-defy-danger', 'move-aid-a-pc', 'move-cast-a-spell', 'class-wizard'],
+    'Your moves': ['move-defy-danger', 'move-aid-a-pc', 'move-cast-a-spell'],
+    'Class moves': ['class-wizard', 'ability-wizard-illusionist-0'],
     'Extra moves': ['move-face-death', 'move-forge-a-bond'], Bonds: ['bond-rivals'],
     Struggles: ['struggle-amnesia'], 'Table rules': ['rules-rolls'],
   };
   for (const [category, ids] of Object.entries(categories)) {
     app.click('rules-category', {category});
-    const results = app.screen().split('id="rules-results"')[1];
+    const results = moveResults();
     for (const id of Object.values(categories).flat()) {
       assert.equal(results.includes(`data-id="${id}"`), ids.includes(id), category + ' ' + id);
     }
@@ -88,11 +91,17 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   assert.match(app.screen(), /Equipment type/);
   app.change('', {id: 'rules-family', value: 'Artifacts'});
   assert.match(app.element('rules-results').innerHTML, /match.*reference-entry/s);
-  app.click('rules-category', {category: 'Your moves'});
+  app.click('rules-category', {category: 'Class moves'});
+  assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-3/);
   app.click('class-move', {path: 'Illusionist', move: 'Mirror Image'});
   assert.match(app.screen(), /ability-wizard-illusionist-3/);
-  assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-2/);
-  assert.match(app.screen(), /Defy Danger/);
+  assert.doesNotMatch(moveResults(), /ability-wizard-illusionist-2|Defy Danger/);
+  app.click('reference-open', {id: 'ability-wizard-illusionist-3'});
+  assert.match(app.element('modal-title').textContent, /Mirror Image/);
+  app.click('close-modal');
+  app.click('rules-category', {category: 'Your moves'});
+  assert.match(moveResults(), /Defy Danger/);
+  assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-3/);
   const open = id => app.click('reference-open', {id});
   const roll = (id, fields) => app.submit('reference-roll-form', fields, {id});
   for (const id of ['move-aid-a-pc', 'move-make-camp', 'move-comfort-or-support']) {
@@ -762,7 +771,16 @@ test('rules reference searches every class and characters can acquire and retain
   const restored=app.normalizeImported(app.state().characters.find(character=>character.id===profile.id));
   assert.deepEqual(restored.paths,['Illusionist','Fighter::bulwark']);
   assert.deepEqual(restored.moves,['Fighter::bulwark::armiger']);
+  app.click('nav', {screen:'play'});
+  app.click('workspace-section', {section:'moves'});
+  app.click('rules-category', {category:'Class moves'});
+  const results = () => app.screen().split('id="rules-results"')[1];
+  for (const id of ['class-fighter', 'ability-wizard-illusionist-0', 'ability-fighter-bulwark-0', 'ability-fighter-bulwark-1']) {
+    assert.ok(results().includes(`data-id="${id}"`), id);
+  }
+  assert.doesNotMatch(results(), /data-id="(?:class-wizard|ability-fighter-bulwark-2|move-defy-danger)"/);
   app.click('class-path',{path:'Fighter::bulwark'});
+  assert.doesNotMatch(results(), /data-id="ability-fighter-bulwark-/);
   assert.deepEqual(app.state().characters.find(character=>character.id===profile.id).moves,[]);
 });
 
