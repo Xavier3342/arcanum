@@ -948,3 +948,83 @@ test('mobile age selector changes Alwyn view and the journal renders only the se
   assert.equal(app.element('page-title').textContent, 'Alwyn overview');
 });
 
+
+test('Equipment separates inventory and the Treasure Track without an inventory heading', () => {
+  const character = openApp().fresh('Test character');
+  character.inventory = [item('gem', 'Kept in inventory')];
+  character.inventoryVersion = 2;
+  const ui = openApp({characters: [character], activeId: character.id});
+  ui.click('nav', {screen: 'equipment'});
+  assert.match(ui.screen(), /data-section="inventory" aria-pressed="true">Inventory/);
+  assert.match(ui.screen(), /data-section="treasure" aria-pressed="false">Treasure Track/);
+  assert.doesNotMatch(ui.screen(), /Shared inventory|<h2>Inventory<\/h2>/);
+  assert.match(ui.screen(), /Kept in inventory|Add item/);
+  ui.click('workspace-section', {section: 'treasure'});
+  assert.match(ui.screen(), /data-section="treasure" aria-pressed="true">Treasure Track/);
+  assert.equal((ui.screen().match(/class="treasure-box(?: filled)?"/g) || []).length, 40);
+  assert.equal((ui.screen().match(/class="treasure-box filled"/g) || []).length, 4);
+  assert.doesNotMatch(ui.screen(), /Kept in inventory|Add item/);
+  ui.click('reference-open', {id: 'rules-wealth'});
+  assert.equal(ui.element('modal-title').textContent, 'Treasure, Wealth and purchases');
+  ui.click('workspace-section', {section: 'inventory'});
+  assert.match(ui.screen(), /Kept in inventory/);
+});
+
+test('Treasure Track promotes, drops a tier on spending, and saves across reload and import', () => {
+  const c = openApp().fresh('New character');
+  const ui = openApp({characters: [c], activeId: c.id});
+  ui.click('nav', {screen: 'equipment'});
+  ui.click('workspace-section', {section: 'treasure'});
+  const tick = (delta) => ui.click('treasure-step', {delta: String(delta)});
+  for (let i = 0; i < 5; i++) tick(1);
+  assert.match(ui.screen(), /5 of 6 marks toward Modest/);
+  tick(1);
+  assert.match(ui.screen(), /<strong>Modest<\/strong>\s*<span class="small muted">0 of 8 marks toward Comfortable/);
+  assert.deepEqual([ui.state().characters[0].wealth, ui.state().characters[0].treasure], ['Modest', 0]);
+  tick(-1);
+  assert.match(ui.screen(), /5 of 6 marks toward Modest/);
+  const saved = ui.state();
+  const reloaded = openApp(saved);
+  reloaded.click('nav', {screen: 'equipment'});
+  reloaded.click('workspace-section', {section: 'treasure'});
+  assert.match(reloaded.screen(), /5 of 6 marks toward Modest/);
+  const imported = ui.normalizeImported(saved.characters[0]);
+  assert.deepEqual([imported.wealth, imported.treasure], ['Poor', 5]);
+});
+
+test('Treasure Track respects both limits and preserves established legacy standing', () => {
+  const legacy = openApp().fresh('Established character');
+  legacy.wealth = 'Rich';
+  legacy.treasure = 11;
+  const ui = openApp({characters: [legacy], activeId: legacy.id});
+  ui.click('nav', {screen: 'equipment'});
+  ui.click('workspace-section', {section: 'treasure'});
+  assert.match(ui.screen(), /11 of 12 marks toward Aristocratic/);
+  ui.click('treasure-step', {delta: '1'});
+  ui.click('treasure-step', {delta: '1'});
+  assert.deepEqual([ui.state().characters[0].wealth, ui.state().characters[0].treasure], ['Aristocratic', 0]);
+  assert.match(ui.screen(), /aria-label="Mark one Treasure" disabled/);
+  for (let i = 0; i < 42; i++) ui.click('treasure-step', {delta: '-1'});
+  assert.deepEqual([ui.state().characters[0].wealth, ui.state().characters[0].treasure], ['Broke', 0]);
+  assert.match(ui.screen(), /aria-label="Remove one Treasure" disabled/);
+  const invalid = ui.normalizeImported({...legacy, wealth: 'unrecognized', treasure: -6});
+  assert.deepEqual([invalid.wealth, invalid.treasure], ['Poor', 0]);
+});
+
+test('Alwyn shares one Treasure Track between ages while other characters remain independent', () => {
+  const alwyn = openApp().fresh('Alwyn'), other = openApp().fresh('Companion');
+  alwyn.alwyn = {schemaVersion: 2, name: 'Alwyn', personality: {}, forms: {noble: {...alwyn}, sage: {...alwyn}}};
+  const ui = openApp({characters: [alwyn, other], activeId: alwyn.id});
+  ui.click('nav', {screen: 'equipment'});
+  ui.click('workspace-section', {section: 'treasure'});
+  ui.click('treasure-step', {delta: '1'});
+  ui.click('alwyn-age', {age: 'sage'});
+  assert.match(ui.screen(), /1 of 6 marks toward Modest/);
+  ui.click('treasure-step', {delta: '1'});
+  ui.click('alwyn-age', {age: 'noble'});
+  assert.match(ui.screen(), /2 of 6 marks toward Modest/);
+  ui.click('character-switch', {id: other.id});
+  ui.click('nav', {screen: 'equipment'});
+  assert.match(ui.screen(), /0 of 6 marks toward Modest/);
+  assert.equal(ui.state().characters[0].treasure, 2);
+});

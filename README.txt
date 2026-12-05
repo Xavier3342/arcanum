@@ -36,6 +36,11 @@ Existing dice in a spell's effect or ruling are used as starting values.
 Starting gear becomes inventory items. Edit an item to track its uses,
 keywords, weapon damage, and bonuses that apply while equipped.
 
+Equipment also has a Treasure Track tab for campaigns. Mark or remove Treasure
+and the Wealth tier updates automatically. New characters start at Poor; existing
+characters keep their saved standing. Alwyn's ages share a single track. Treasure
+is saved with its character in local storage, backup exports, and optional Drive sync.
+
 CHARACTERS & MULTICLASS
 ----------------------
 Create, open, duplicate, and delete characters from Character library. Creation

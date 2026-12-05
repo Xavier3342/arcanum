@@ -205,11 +205,12 @@ test('leaves local and remote data alone when the sync document is invalid', asy
   assert.equal(first.chars()[0].notes, 'before');
 });
 
-test('round-trips a grouped character and shared inventory to another device', async () => {
+test('round-trips a grouped character, shared inventory, and Treasure to another device', async () => {
   const drive = googleDrive();
   const profile = {
     ...character('Alwyn', 'Prodigy notes'),
     inventory: [{id: 'cloak', name: 'Travel cloak', quantity: 1}],
+    wealth: 'Comfortable', treasure: 4,
     alwyn: {
       name: 'Alwyn', overview: 'Three ages',
       forms: {noble: {notes: 'Royal court'}, sage: {notes: 'Arcane study'}},

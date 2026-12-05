@@ -65,6 +65,12 @@ const itemBonusLabels = {armor: 'Armor', hp: 'Max HP', STR: 'STR', DEX: 'DEX', I
 const diceCountMax = 5;
 const diceBonusMin = -1;
 const diceBonusMax = 5;
+const wealthTiers = [
+  {name: 'Broke', start: 0, boxes: 4}, {name: 'Poor', start: 4, boxes: 6},
+  {name: 'Modest', start: 10, boxes: 8}, {name: 'Comfortable', start: 18, boxes: 10},
+  {name: 'Rich', start: 28, boxes: 12}, {name: 'Aristocratic', start: 40, boxes: 0}
+];
+const maxTreasureMarks = wealthTiers.at(-1).start;
 const NAV=[
   {id:'sheet',label:'Sheet',icon:'user'},
   {id:'play',label:'Play tools',icon:'dice'},
@@ -107,7 +113,7 @@ const ico=(name,cls='')=>`<svg class="${cls}" viewBox="0 0 24 24" width="18" hei
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const uid=()=>('c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8));
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
-function fresh(name='Unnamed Wizard') {return {id:uid(),name,pronouns:'',player:'',level:2,stats:{STR:-1,DEX:1,INT:2,WIS:0,CHA:0},hp:7,hpBonus:0,armorBonus:0,xp:0,className:'Wizard',permanentConditions:[],conditions:{Angry:'clear',Distracted:'clear',Exhausted:'clear',Frightened:'clear',Insecure:'clear'},origins:{ancestry:'',community:'',background:'',look:'',portrait:''},relationships:[],prepared:['Abjuration','Conjuration','Evocation'],forgotten:[],paths:['Illusionist'],moves:[],focus:'skull',equipment:['gear','potion'],used:{gear:0,books:0,potion:0,provisions:0,grimoire:0},wealth:'Modest',treasure:0,spells:STARTER_SPELLS.map(x=>({...x,id:uid(),example:true})),notes:'',inventory:[],journalEntries:[],backstory:{},sessionNotes:'',advancements:[],createdAt:Date.now(),updatedAt:Date.now()};}
+function fresh(name='Unnamed Wizard') {return {id:uid(),name,pronouns:'',player:'',level:2,stats:{STR:-1,DEX:1,INT:2,WIS:0,CHA:0},hp:7,hpBonus:0,armorBonus:0,xp:0,className:'Wizard',permanentConditions:[],conditions:{Angry:'clear',Distracted:'clear',Exhausted:'clear',Frightened:'clear',Insecure:'clear'},origins:{ancestry:'',community:'',background:'',look:'',portrait:''},relationships:[],prepared:['Abjuration','Conjuration','Evocation'],forgotten:[],paths:['Illusionist'],moves:[],focus:'skull',equipment:['gear','potion'],used:{gear:0,books:0,potion:0,provisions:0,grimoire:0},wealth:'Poor',treasure:0,spells:STARTER_SPELLS.map(x=>({...x,id:uid(),example:true})),notes:'',inventory:[],journalEntries:[],backstory:{},sessionNotes:'',advancements:[],createdAt:Date.now(),updatedAt:Date.now()};}
 let volatile=false;
 let db;
 try{const raw=localStorage.getItem(STORAGE);db=raw?JSON.parse(raw):{version:1,activeId:null,characters:[],theme:'dark'};if(!db||!Array.isArray(db.characters))throw Error('Invalid backup');}catch(e){db={version:1,activeId:null,characters:[],theme:'dark'};volatile=true;}
@@ -170,7 +176,11 @@ function isBlankCharacter() {
     const {id, createdAt, updatedAt, spells, ...fields} = character;
     return JSON.stringify({...fields, spells: spells.map(({id, ...spell}) => spell)});
   }
-  return db.characters.length === 1 && compare(db.characters[0]) === compare(migrateCharacter(fresh()));
+  if (db.characters.length !== 1) return false;
+  const blank = migrateCharacter(fresh());
+  const existing = compare(db.characters[0]);
+  // Older builds initialized untouched sheets at Modest before the track existed.
+  return existing === compare(blank) || existing === compare({...blank, wealth: 'Modest'});
 }
 
 function persist() {
@@ -512,11 +522,12 @@ function recordCard(c, key) {
   const earlier = !inventory && !sharedJournal && c.notes
     ? `<details><summary>Earlier campaign notes</summary><label><span class="field-label">Notes</span><textarea data-bind="notes">${esc(c.notes)}</textarea></label></details>`
     : '';
-  const title = inventory ? (c.alwyn ? 'Shared inventory' : 'Inventory') : (sharedJournal ? 'Shared campaign journal' : 'Campaign journal');
-  return infoCard(title, `<div class="block-stack">${earlier}
+  const content = `<div class="block-stack">${earlier}
     ${sharedJournal ? '<p class="small muted">One journal for all three ages.</p>' : ''}
     <div class="group-list">${rows || `<div class="empty">${inventory ? 'No carried items yet' : 'No journal entries yet'}</div>`}</div>
-    <div><button class="btn" data-action="record-edit" data-key="${key}">${ico('plus')} Add ${inventory ? 'item' : 'entry'}</button></div></div>`);
+    <div><button class="btn" data-action="record-edit" data-key="${key}">${ico('plus')} Add ${inventory ? 'item' : 'entry'}</button></div></div>`;
+  return inventory ? `<section class="card" aria-label="Inventory">${content}</section>` :
+    infoCard(sharedJournal ? 'Shared campaign journal' : 'Campaign journal', content);
 }
 
 function itemNumberField(label, name, value, min, max) {
@@ -637,11 +648,12 @@ const workspaceSections = {
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['damage', 'Damage'], ['moves', 'Moves']],
   notes: [['journal', 'Shared journal'], ['struggle', 'Struggle'], ['relationships', 'Relationships']],
+  equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
-const selectedSection = {magic: 'spells', play: 'roll', notes: 'journal'};
+const selectedSection = {magic: 'spells', play: 'roll', notes: 'journal', equipment: 'inventory'};
 
 function workspaceNav(page) {
-  const style = {notes: 'journal-nav', play: 'play-nav'}[page] || 'mobile-workspace';
+  const style = {notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
   return `${page === 'play' ? '' : '<div class="workspace-start mobile-workspace" data-workspace-start></div>'}
   <nav class="workspace-nav ${style}" aria-label="${pageTitles[page]} sections" data-workspace-nav>
     ${workspaceSections[page].map(([id, label]) => `<button type="button" data-action="workspace-section"
@@ -680,7 +692,7 @@ let workspaceTouch;
 document.addEventListener('touchstart', event => {
   workspaceTouch = undefined;
   if (event.touches.length !== 1 || !workspaceSections[screen] || !window.matchMedia('(max-width: 720px)').matches
-      || !event.target.closest('.magic-layout, .play-layout, .journal-layout, [data-workspace-nav]')
+      || !event.target.closest('.magic-layout, .play-layout, .journal-layout, .equipment-layout, [data-workspace-nav]')
       || event.target.closest('input, select, textarea, [contenteditable]')) return;
   const touch = event.touches[0];
   if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
@@ -744,6 +756,7 @@ function renderPlay() {
 // Alwyn's shared library and independent age state, migrated once from earlier saves.
 function migrateCharacter(character) {
   migrateInventory(character);
+  applyTreasureMarks(character, treasureMarks(character));
   character.className = CLASS_RULES[character.className] ? character.className : 'Wizard';
   character.permanentConditions = validPermanent(character.permanentConditions);
   if (character.alwyn && character.alwyn.schemaVersion !== 2) {
@@ -1611,8 +1624,72 @@ function renderNotes() {
   return workspaceNav('notes')
     + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
 }
+function treasureMarks(c) {
+  const tier = wealthTiers.find(entry => entry.name === c.wealth) || wealthTiers[1];
+  const marks = Number(c.treasure);
+  return clamp(tier.start + (Number.isSafeInteger(marks) ? Math.max(0, marks) : 0), 0, maxTreasureMarks);
+}
+
+function treasureTier(marks) {
+  return wealthTiers.findLast(entry => marks >= entry.start);
+}
+
+function applyTreasureMarks(c, marks) {
+  const tier = treasureTier(marks);
+  c.wealth = tier.name;
+  c.treasure = marks - tier.start;
+}
+
+function changeTreasure(trigger) {
+  if (screen !== 'equipment' || selectedSection.equipment !== 'treasure') return;
+  const delta = Number(trigger.dataset.delta);
+  if (delta !== -1 && delta !== 1) return;
+  const c = currentCharacter();
+  const before = treasureMarks(c), after = clamp(before + delta, 0, maxTreasureMarks);
+  if (before === after) return;
+  applyTreasureMarks(c, after);
+  save();
+  render();
+  const selector = `[data-action="treasure-step"][data-delta="${delta}"]:not(:disabled)`;
+  (document.querySelector(selector) || document.querySelector('.treasure-actions button:not(:disabled)'))
+    ?.focus({preventScroll: true});
+  toast(treasureTier(before) === treasureTier(after) ? (delta > 0 ? '1 Treasure marked.' : '1 Treasure removed.') : `Wealth: ${c.wealth}.`);
+}
+
+function treasureTrackCard(c) {
+  const marks = treasureMarks(c), currentTier = treasureTier(marks);
+  const nextTier = wealthTiers[wealthTiers.indexOf(currentTier) + 1];
+  const summary = nextTier
+    ? `${marks - currentTier.start} of ${currentTier.boxes} marks toward ${nextTier.name}`
+    : 'Highest Wealth tier reached';
+  return infoCard('Treasure Track', `<div class="block-stack treasure-track">
+    <div class="treasure-summary">
+      <div class="treasure-standing"><span class="field-label">Current Wealth</span><strong>${currentTier.name}</strong>
+        <span class="small muted">${summary}</span></div>
+      <div class="treasure-actions">
+        <button class="btn" type="button" data-action="treasure-step" data-delta="-1" aria-label="Remove one Treasure" ${marks === 0 ? 'disabled' : ''}>−1</button>
+        <button class="btn primary" type="button" data-action="treasure-step" data-delta="1" aria-label="Mark one Treasure" ${marks === maxTreasureMarks ? 'disabled' : ''}>${ico('plus')} Mark Treasure</button>
+      </div>
+    </div>
+    <ul class="treasure-tiers">${wealthTiers.map(tier => {
+      const filled = clamp(marks - tier.start, 0, tier.boxes);
+      const active = tier === currentTier;
+      return `<li class="treasure-tier${active ? ' current' : ''}" ${active ? 'aria-current="step"' : ''}>
+        <div class="treasure-tier-label"><strong>${tier.name}</strong>${active ? pill('Current', 'accent') : ''}
+          ${tier.boxes ? `<span class="micro muted treasure-count" aria-label="${filled} of ${tier.boxes} boxes marked">${filled}/${tier.boxes}</span>` : ''}</div>
+        ${tier.boxes ? `<div class="treasure-boxes" aria-hidden="true">${Array.from({length: tier.boxes}, (_, i) =>
+          `<span class="treasure-box${i < filled ? ' filled' : ''}">${i < filled ? ico('check') : ''}</span>`).join('')}</div>` : ''}
+      </li>`;
+    }).join('')}</ul>
+    <p class="footnote treasure-help">${c.alwyn ? 'One track shared by Alwyn’s three ages. ' : ''}Fill a tier to advance. Remove the rightmost mark when you spend Treasure.
+      <button class="btn tiny ghost" type="button" data-action="reference-open" data-id="rules-wealth" aria-haspopup="dialog">Wealth rules</button></p>
+  </div>`);
+}
+
 function renderEquipment() {
-  return recordCard(current(), 'inventory');
+  const section = selectedSection.equipment, c = currentCharacter();
+  return workspaceNav('equipment') + '<div class="equipment-layout">' +
+    workspacePanel('equipment', section, section === 'treasure' ? treasureTrackCard(c) : recordCard(c, 'inventory')) + '</div>';
 }
 function renderSaves(){const c=current();return `<div class="cols-2"><div class="block-stack">${driveSync?.configured ? infoCard('Google Drive', `<div class="group-list"><p class="para small">Sync your characters in the Drive folder you choose. <a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></p><p id="drive-status" class="para small" role="status">${esc(driveSync.status())}</p><button id="drive-button" class="btn btn-wide" data-action="drive-sync" ${driveSync.disabled()?'disabled':''}>${esc(driveSync.button())}</button><div id="drive-disconnect-row" ${db.drive?'':'hidden'}><button id="drive-disconnect" class="btn btn-wide" data-action="drive-disconnect" ${driveSync.disabled()?'disabled':''}>Disconnect this device</button></div></div>`) : ''}
 ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px">Your edits are saved automatically <strong>in this browser</strong>. Export a backup to keep a separate copy or move your characters to another device.</div><div class="group-list"><button class="btn btn-wide primary" data-action="export">${ico('download')} Export ALL characters · JSON</button><button class="btn btn-wide" data-action="import">${ico('upload')} Import a JSON backup</button><button class="btn btn-wide" data-action="export-character">${ico('download')} Export current character only</button><button class="btn btn-wide" data-action="print">${ico('printer')} Print character sheet</button></div><p class="footnote" style="margin-top:14px">Import adds characters from a saved backup without overwriting existing ones. Backups include stats, notes, spells, and portrait data. Keep a copy somewhere you control (e.g., Files, Google Drive, or another cloud folder).</p>`)}
@@ -2050,6 +2127,7 @@ case 'inventory-open':
   break;
 case 'nav':if(!NAV.some(entry=>entry.id===a.dataset.screen))break;closeModal();screen=a.dataset.screen;render();window.scrollTo({top:0,behavior:'smooth'});break;
 case 'workspace-section': selectWorkspaceSection(a.dataset.section, a); break;
+case 'treasure-step': changeTreasure(a); break;
 case 'quick-status':
   castTrigger = a;
   modal('Quick status', quickStatusContent(), 'quick-status');
