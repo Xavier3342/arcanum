@@ -1289,3 +1289,32 @@ test('leveling up opens the advancement record with the new level', () => {
   assert.equal(app.state().characters[0].level,3);
   assert.match(app.element('modal-content').innerHTML,/data-level="3"/);
 });
+
+test('Relationships keeps debts separate by direction, with settlement, import and deletion', () => {
+  let app = bardApp();
+  const open = () => {
+    app.click('nav', {screen:'notes'});
+    app.click('workspace-section', {section:'relationships'});
+  };
+  open();
+  assert.match(app.screen(), /Add relationship.*Add debt/s);
+  const add = (fields, id='') => app.submit('character-record-form', fields, {key:'debts',id});
+  const favor = {name:'Captain', details:'A passage <home>', direction:'owe'};
+  add(favor);
+  add({name:'Merchant', details:'10 silver', direction:'owed'});
+  add({...favor, details:' '});
+  app = openApp(app.state());
+  open();
+  assert.match(app.screen(), /I owe · 1.*Captain.*&lt;home&gt;.*Owed to me · 1.*Merchant/s);
+  const id = app.state().characters[0].debts[1].id;
+  add({...favor, settled:'yes'}, id);
+  assert.match(app.screen(), /I owe · 0.*Settled · 1.*Captain/s);
+  const copy = app.normalizeImported(app.state().characters[0]);
+  assert.equal(copy.debts.length,2);
+  assert.equal(copy.debts[1].settled,true);
+  add(favor,id);
+  assert.doesNotMatch(app.screen(), /Settled ·/);
+  app.click('record-delete',{key:'debts',id});
+  assert.equal(app.state().characters[0].debts.length,1);
+  assert.doesNotMatch(app.screen(), /Captain/);
+});
