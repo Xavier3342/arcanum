@@ -622,3 +622,6 @@ html { -webkit-tap-highlight-color: transparent; }
   .modal[data-view="exchange"] { padding: 16px; }
   .modal[data-view="exchange"] .modal-head { margin-bottom: 12px; }
 }
+
+.mobile-nav:has(> :nth-child(6):last-child) { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.mobile-nav:has(> :nth-child(6)) .mobile-tab { font-size: min(10px, 2.75vw); }

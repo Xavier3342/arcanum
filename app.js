@@ -75,7 +75,8 @@ const PRIMARY_NAV=[
   {id:'sheet',label:'Sheet',icon:'user'},
   {id:'play',label:'Play tools',icon:'dice'},
   {id:'magic',label:'Spellbook',icon:'sparkles'},
-  {id:'equipment',label:'Equipment',icon:'shield'}
+  {id:'equipment',label:'Equipment',icon:'shield'},
+  {id:'ledger',label:'Ledger',icon:'book'}
 ];
 const MORE_NAV=[
   {id:'paths',label:'Paths & growth',icon:'layers'},
@@ -168,7 +169,7 @@ function current() {
 }
 
 if (currentCharacter().alwyn) screen = 'alwyn';
-const pageTitles={alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
+const pageTitles={ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
 function driveCharacters() {
   return db.characters.map(({updatedAt, ...character}) => character);
 }
@@ -259,7 +260,7 @@ function hasMagic(c) {
 
 function renderNav() {
   const magic = hasMagic(current());
-  const visible = entry => entry.id !== 'magic' || magic;
+  const visible = entry => (entry.id !== 'magic' || magic) && (entry.id !== 'ledger' || isVykk(current()));
   const button = (entry, mobile = false) => `<button class="${mobile ? 'mobile-tab' : 'nav-item'} ${screen === entry.id ? 'active' : ''}" data-action="nav" data-screen="${entry.id}" aria-current="${screen === entry.id ? 'page' : 'false'}">${ico(entry.icon)}<span>${entry.label}</span></button>`;
   document.getElementById('nav-desktop').innerHTML = NAV.filter(visible).map(entry => button(entry)).join('');
   document.getElementById('nav-mobile').innerHTML = PRIMARY_NAV.filter(visible).map(entry => button(entry,true)).join('') + `<button class="mobile-tab ${MORE_NAV.some(entry => entry.id === screen) ? 'active' : ''}" data-action="more-nav" aria-haspopup="dialog">${ico('layers')}<span>More</span></button>`;
@@ -267,6 +268,7 @@ function renderNav() {
 function render() {
   const root = currentCharacter();
   if (toolOwner !== root.id + ':' + root.className) resetCharacterTools();
+  if (screen === 'ledger' && !isVykk(current())) screen = 'sheet';
   if (screen === 'magic' && !hasMagic(current())) screen = 'sheet';
   if (screen === 'alwyn' && !root.alwyn) screen = 'sheet';
   document.documentElement.dataset.theme = db.theme === 'light' ? 'light' : 'dark';
@@ -283,7 +285,7 @@ function render() {
   renderNav();
   const target = document.getElementById('screen');
   target.dataset.age = root.alwyn && screen !== 'alwyn' ? activeAge().id : '';
-  const pages = {alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
+  const pages = {ledger:renderLedger, alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
   target.innerHTML = (root.alwyn ? renderAgeNav() : '') + pages[screen]();
 }
 const field=(label,path,v,placeholder='',type='text')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" data-bind="${path}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(v)}" ${type==='number'?'step="1"':''}/></label>`;
@@ -1927,6 +1929,29 @@ function resetCharacterTools() {
   pathClassFilter = ''; pathOnly = ''; growthSection = 'paths';
   selectedSection.play = 'roll';
   sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
+}
+
+const ledgerEffects = {
+  'ability-bard-diplomat-0': 'Hold a Debt for favors and leverage, or cash it in.',
+  'ability-bard-diplomat-3': 'Advantage if you owe a favor or hold a Debt.',
+  'ability-bard-diplomat-4': 'Advantage if the parties owe you a Debt.',
+  'ability-fighter-tactician-3': 'Choose two if you already owe them.',
+  'ability-rogue-spy-3': 'An unpaid debt can give you disadvantage.',
+  'ability-druid-animist-0': 'Spirits may demand a favor or sacrifice.',
+  'struggle-untrusting': 'Record a debt to keep your full Comfort or Support options.',
+  'struggle-indebted': 'Track the debt tied to your Struggle.'
+};
+
+function renderLedger() {
+  const c = current();
+  const entries = characterAbilities(c).map(({ability}) => ability);
+  const struggle = currentStruggle(c);
+  if (struggle && !struggle.resolved) entries.push(referenceById.get(struggle.id));
+  const buttons = entries.filter(entry => ledgerEffects[entry?.id])
+    .map(entry => referenceButton(entry, entry.name, ledgerEffects[entry.id])).join('');
+  return '<div class="block-stack">' + debtCard(c) + infoCard('Debt abilities',
+    buttons ? '<div class="reference-grid">' + buttons + '</div>'
+      : '<p class="small muted">No current abilities use debts or favors.</p>') + '</div>';
 }
 
 function debtCard(c) {

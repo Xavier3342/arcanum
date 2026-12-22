@@ -1368,3 +1368,31 @@ test('Untrusting is only available to Vykk', () => {
     assert.equal(app.state().characters[0].struggle?.id === 'struggle-untrusting',name !== 'Other');
   }
 });
+
+test('Ledger is Vykk-only and follows known moves, debts and active Struggle', () => {
+  const state = bardApp().state();
+  const c = state.characters[0];
+  const ledger = () => {
+    const app = openApp(state);
+    app.click('nav',{screen:'ledger'});
+    return app;
+  };
+  let app = ledger();
+  assert.match(app.element('nav-mobile').innerHTML,/Equipment.*Ledger.*More/s);
+  assert.match(app.screen(),/Add debt.*The Oldest Game/s);
+  assert.doesNotMatch(app.screen(),/Friends in High Places|Parley!|Untrusting|Countercharm/);
+  c.moves.push('Bard::diplomat::friends-in-high-places','Bard::diplomat::parley');
+  c.struggle = {id:'struggle-untrusting',resolved:false};
+  c.debts = [{id:'d1',name:'Marla',size:'Big',direction:'owe'}];
+  app = ledger();
+  for (const title of ['Marla','Big favor','Friends in High Places','Parley!','Untrusting'])
+    assert.ok(app.screen().includes(title),title);
+  app.click('reference-open',{id:'ability-bard-diplomat-3'});
+  assert.match(app.element('modal-title').textContent,/Friends in High Places/);
+  c.struggle.resolved = true;
+  assert.doesNotMatch(ledger().screen(),/Untrusting/);
+  c.name = 'Other';
+  app = ledger();
+  assert.doesNotMatch(app.element('nav-mobile').innerHTML,/Ledger/);
+  assert.doesNotMatch(app.screen(),/Debt abilities/);
+});
