@@ -1080,17 +1080,63 @@ test('noncasters start on Trade Blows and gain Spellbook from actual magic acces
   }
 });
 
-test('Trade Blows resolves both sides using the result and equipped weapon', () => {
+test('Trade Blows shows a single damage result with equipped weapon and outcome', () => {
   const app = bardApp();
-  for (const [total,label,mode] of [[6,'Inflict min','minimum'],[8,'Mark condition','normal'],[10,'Inflict max','maximum']]) {
+  for (const [total,label,choice,value,mode] of [
+    [6,'Inflict minimum damage','0',2,'Minimum'],[6,'Suffer maximum damage','1',6,''],
+    [8,'Mark a Condition','0',6,''],[10,'Inflict maximum damage','0',9,'Maximum'],
+    [10,'Suffer minimum damage','1',6,''],[10,'Ally gets opportunity','2',6,''],
+  ]) {
     app.click('trade-damage',{total:String(total)});
     const html = app.element('modal-content').innerHTML;
     assert.ok(html.includes(label));
-    assert.match(html,/name="outgoing" required value="1d8\+1"/);
-    app.submit('exchange',{outgoing:'1d8+1',incoming:'1d6'},{total});
-    assert.ok(app.element('exchange-result').innerHTML.includes('Inflict · '+mode));
-    assert.match(app.element('exchange-result').innerHTML,/Suffer · normal/);
+    assert.match(html,/value="cane" selected>Sword cane · 1d8\+1/);
+    assert.match(html,/id="trade-custom" hidden/);
+    assert.doesNotMatch(html,/name="outgoing"|name="incoming"|Foe damage|Your damage/);
+    app.submit('exchange',{weapon:'cane',outcome:choice},{total});
+    const result=app.element('exchange-result').innerHTML;
+    assert.ok(result.includes('Damage inflicted'));
+    assert.ok(result.includes('class="dice-result">'+value+'</strong>'));
+    assert.ok(!mode||result.includes(mode));
   }
+});
+
+test('Trade Blows supports the same custom dice controls and excludes unequipped weapons', () => {
+  const app=bardApp();
+  app.submit('character-record-form',{name:'Stowed blade',equipped:'false',weapon:'true',damage:'1d12'},
+    {key:'inventory',id:'stowed'});
+  app.click('trade-damage',{total:'10'});
+  const html=app.element('modal-content').innerHTML;
+  assert.doesNotMatch(html,/Stowed blade/);
+  assert.match(html,/name="count" data-roll-select/);
+  assert.match(html,/name="sides" data-roll-select/);
+  assert.match(html,/name="modifier" data-roll-select/);
+  app.submit('exchange',{weapon:'custom',outcome:'0',count:'2',sides:'8',modifier:'3'},{total:'10'});
+  assert.match(app.element('exchange-result').innerHTML,/class="dice-result">19<\/strong>/);
+  app.submit('exchange',{weapon:'custom',outcome:'',count:'2',sides:'8',modifier:'3'},{total:'10'});
+  assert.match(app.element('exchange-result').innerHTML,/trade-placeholder/);
+  assert.equal(app.element('exchange-roll').disabled,true);
+  app.submit('character-record-form',{name:'Sword cane',equipped:'false',weapon:'true',damage:'1d8+1'},
+    {key:'inventory',id:'cane'});
+  app.click('trade-damage',{total:'10'});
+  assert.match(app.element('modal-content').innerHTML,/value="custom" selected>Custom dice/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/id="trade-custom" hidden/);
+});
+
+test('Damage is hidden until Trade Blows has a valid result and clears if roll fields change', () => {
+  const app=bardApp();
+  app.click('nav',{screen:'play'});
+  assert.match(app.screen(),/value="DEX" selected>DEX<\/option>/);
+  assert.doesNotMatch(app.screen(),/ranged or precise|STR · melee/);
+  assert.match(app.screen(),/id="play-roll-damage"[^>]*hidden disabled/);
+  app.submit('play-roll-form',{choice:'DEX',extra:'normal'},{id:'move-trade-blows'});
+  assert.equal(app.element('play-roll-damage').hidden,false);
+  assert.equal(app.element('play-roll-damage').dataset.total,10);
+  app.click('nav',{screen:'sheet'});
+  app.click('nav',{screen:'play'});
+  assert.doesNotMatch(app.screen(),/id="play-roll-damage"[^>]*hidden/);
+  app.change('',{form:{id:'play-roll-form',dataset:{id:'move-trade-blows'},fields:{choice:'STR',extra:'normal'}}});
+  assert.equal(app.element('play-roll-damage').hidden,true);
 });
 
 test('Limited uses persist across Moves and reload, with separate reset periods', () => {

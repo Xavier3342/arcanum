@@ -1,5 +1,5 @@
-const CACHE = 'arcanum-dw2-growth-tracking-2';
-const RELEASE = '20261222-2';
+const CACHE = 'arcanum-dw2-trade-damage-ui-3';
+const RELEASE = '20261222-3';
 const ASSETS = ['./', './index.html', './privacy.html', './icon.svg', './manifest.webmanifest',
   ...['styles.css', 'alwyn.css', 'app.js', 'rules-data.js', 'reference-data.js', 'drive-config.js', 'drive-sync.js'].map(path => './' + path + '?v=' + RELEASE)];
 
