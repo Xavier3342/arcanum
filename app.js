@@ -434,7 +434,7 @@ function createAlwyn(root, selection) {
   }
 
   const merged = db.characters.filter(entry => mergedIds.has(entry.id));
-  for (const key of ['inventory', 'journalEntries']) {
+  for (const key of ['inventory', 'journalEntries', 'debts']) {
     const records = new Map((root[key] || []).map(record => [record.id, record]));
     for (const record of merged.flatMap(source => source[key] || [])) {
       const existing = records.get(record.id);
@@ -567,6 +567,7 @@ function openRecord(key, id) {
   const inventory = key === 'inventory';
   const noun = inventory ? 'item' : 'entry';
   const record = (current()[key] || []).find(entry => entry.id === id);
+  if (key === 'debts') return debtModal(record);
   modal(`${record ? 'Edit' : 'Add'} ${noun}`, `<form id="character-record-form" data-key="${key}" data-id="${esc(record?.id || '')}">
     <div class="field-grid"><label class="full"><span class="field-label">${inventory ? 'Item name' : 'Entry title'}</span>
     <input class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"></label>
@@ -586,6 +587,11 @@ function cleanRecord(key, record, id) {
   const name = typeof record?.name === 'string' ? record.name.trim().slice(0, 120) : '';
   if (!name) return null;
   const details = typeof record.details === 'string' ? record.details : '';
+  if (key === 'debts') {
+    if (!details.trim() || !['owe','owed'].includes(record.direction)) return null;
+    return {id, name, details: details.trim(), direction: record.direction,
+      settled: record.settled === true || record.settled === 'yes'};
+  }
   if (key === 'inventory') {
     const location = typeof record.location === 'string' ? record.location.trim().slice(0, 100) : '';
     const equipped = record.equipped === true || record.equipped === 'true';
@@ -900,6 +906,8 @@ function renderPlay() {
 }
 // Alwyn's shared library and independent age state, migrated once from earlier saves.
 function migrateCharacter(character) {
+  character.debts = (Array.isArray(character.debts) ? character.debts : [])
+    .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
   migrateInventory(character);
   applyTreasureMarks(character, treasureMarks(character));
   character.className = CLASS_RULES[character.className] ? character.className : 'Wizard';
@@ -1900,11 +1908,45 @@ function resetCharacterTools() {
   sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
 }
 
+function debtCard(c) {
+  const debts = c.debts || [];
+  function group(title, entries) {
+    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(debt =>
+      `<div class="group-item"><div class="record-content">
+        <strong>${esc(debt.name)}</strong>
+        ${debt.settled ? `<div class="micro muted">${debt.direction === 'owe' ? 'I owed' : 'Owed to me'}</div>` : ''}
+        <div class="small record-details">${esc(debt.details)}</div></div>
+        <button class="icon-btn" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}" aria-label="Edit debt with ${esc(debt.name)}">${ico('edit')}</button></div>`
+    ).join('')}</div>`;
+  }
+  const settled = debts.filter(d => d.settled);
+  return infoCard('Debt', `<div class="block-stack">
+    ${group('I owe', debts.filter(d => !d.settled && d.direction === 'owe'))}
+    ${group('Owed to me', debts.filter(d => !d.settled && d.direction === 'owed'))}
+    <div><button class="btn" data-action="record-edit" data-key="debts">${ico('plus')} Add debt</button></div>
+    ${settled.length ? `<details><summary>Settled · ${settled.length}</summary>${group('Past debts', settled)}</details>` : ''}
+  </div>`);
+}
+
+function debtModal(record) {
+  modal(record ? 'Edit debt' : 'Add debt', `<form id="character-record-form" data-key="debts" data-id="${esc(record?.id || '')}">
+    <div class="block-stack">
+      <label><span class="field-label">Direction</span><select name="direction">
+        ${diceOption('owe',record?.direction || 'owe','I owe')}${diceOption('owed',record?.direction,'Owed to me')}</select></label>
+      <label><span class="field-label">Person or group</span><input class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"></label>
+      <label><span class="field-label">What's owed</span><textarea required name="details" placeholder="A favor, a promise, or an amount">${esc(record?.details || '')}</textarea></label>
+      <label><input type="checkbox" name="settled" value="yes" ${record?.settled ? 'checked' : ''}> Settled</label>
+    </div>
+    <div class="modal-actions">${record ? `<button type="button" class="btn danger" data-action="record-delete" data-key="debts" data-id="${esc(record.id)}">Delete</button>` : ''}
+      <button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">Save debt</button>
+    </div></form>`);
+}
+
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
   const journal = () => recordCard(c, 'journalEntries') + (c.alwyn && c.notes
     ? infoCard('Earlier notes for this age', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(c.notes)+'</textarea>') : '');
-  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<p class="para small">Record PCs, relationship descriptions, and Depth (0–3).</p><div class="group-list">${c.relationships.length?c.relationships.map((rel,i)=>`<div class="group-item"><div style="flex:1"><strong>${esc(rel.name)}</strong><div class="micro muted">${esc(rel.description)}</div><div class="micro muted">Depth: ${clamp(rel.depth||0,0,3)}</div></div><button class="icon-btn" data-action="relationship-edit" data-index="${i}" aria-label="Edit relationship">${ico('edit')}</button></div>`).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`)};
+  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<p class="para small">Record PCs, relationship descriptions, and Depth (0–3).</p><div class="group-list">${c.relationships.length?c.relationships.map((rel,i)=>`<div class="group-item"><div style="flex:1"><strong>${esc(rel.name)}</strong><div class="micro muted">${esc(rel.description)}</div><div class="micro muted">Depth: ${clamp(rel.depth||0,0,3)}</div></div><button class="icon-btn" data-action="relationship-edit" data-index="${i}" aria-label="Edit relationship">${ico('edit')}</button></div>`).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
   return workspaceNav('notes')
     + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
 }
@@ -2340,7 +2382,7 @@ function exportChar(){save();exportJSON({format:'Arcanum DW2 Wizard Keeper',vers
 function normalizeImported(x, includeAlwyn = true){if(!x||typeof x!=='object'||Array.isArray(x))return null;x=migrateCharacter(structuredClone(x));const d=fresh(String(x.name||'Imported wizard').slice(0,120));const safe=(key,defaultVal)=>Array.isArray(x[key])?x[key]:defaultVal;
 Object.assign(d,{...x,id:uid(),name:String(x.name||'Imported wizard').slice(0,120),level:clamp(Number(x.level)||1,1,99),stats:{...d.stats,...(x.stats||{})},origins:{...d.origins,...(x.origins||{})},conditions:{...d.conditions,...(x.conditions||{})},hp:Math.max(0,Number(x.hp)||0),paths:safe('paths',[]).filter(p=>PATHS.some(q=>q.id===p)||classPathByKey(p)),moves:safe('moves',[]).filter(m=>PATHS.some(q=>q.moves.some(v=>v.id===m))||Object.values(CLASS_RULES).some(rule=>rule.paths.some(path=>path.moves.some(move=>m===rule.name+'::'+path.id+'::'+move.id)))),prepared:safe('prepared',[]).filter(p=>SCHOOLS.some(q=>q.id===p)).slice(0,3),forgotten:safe('forgotten',[]),equipment:safe('equipment',[]).filter(e=>EQUIPMENT.some(q=>q.id===e)),used:{...d.used,...(x.used||{})},spells:safe('spells',[]).slice(0,300).filter(sp=>sp&&typeof sp==='object').map(sp=>({...sp,id:uid()})),relationships:safe('relationships',[]).slice(0,40).filter(r=>r&&typeof r==='object'),createdAt:Date.now(),updatedAt:Date.now()});
   d.backstory = Object.fromEntries(storyFields.map(([key]) => [key, typeof x.backstory?.[key] === "string" ? x.backstory[key] : ""]));
-  for (const key of ["inventory", "journalEntries"]) {
+  for (const key of ["inventory", "journalEntries", "debts"]) {
     d[key] = safe(key, []).map(record => cleanRecord(key, record, uid())).filter(Boolean);
   }
   delete d.alwyn;
@@ -2388,7 +2430,7 @@ case 'record-edit':
   break;
 case 'record-delete': {
   const {key, id} = a.dataset;
-  if (!confirm('Delete this ' + (key === 'inventory' ? 'item' : 'entry') + '?')) break;
+  if (!confirm('Delete this ' + (key === 'inventory' ? 'item' : key === 'debts' ? 'debt' : 'entry') + '?')) break;
   c[key] = c[key].filter(record => record.id !== id);
   if (key === 'inventory') refreshInventoryEffects(c);
   save();
@@ -2647,7 +2689,7 @@ if(e.target.id === 'character-record-form') {
   e.preventDefault();
   const {key, id} = e.target.dataset;
   const record = cleanRecord(key, Object.fromEntries(new FormData(e.target)), id || uid());
-  if (!record) { toast('Enter a name or title.'); return; }
+  if (!record) { toast(key === 'debts' ? 'Enter who and what is owed.' : 'Enter a name or title.'); return; }
   const records = current()[key] ||= [];
   const index = records.findIndex(entry => entry.id === id);
   if (index < 0) records.unshift(record);
