@@ -1130,7 +1130,7 @@ function renderRules() {
 function rulesResults() {
   const category = playRulesCategory, family = playRulesFamily;
   if (category === 'Your moves') {
-    return `<div class="reference-grid">${coreMoves.map(entry => referenceButton(entry)).join('')}</div>`;
+    return characterClassMoves(current(), coreMoves.map(entry => referenceButton(entry)));
   }
   if (category === 'Class moves') return characterClassMoves(current());
   const groups = playReferenceGroups[category];
@@ -1153,8 +1153,8 @@ const referenceMoveAliases = {
   'ability-bard-swashbuckler-2': 'amnotlefthanded',
 };
 
-function characterClassMoves(c) {
-  const known = [];
+function characterClassMoves(c, core = []) {
+  const known = [...core];
   const classEntry = referenceById.get('class-' + c.className.toLowerCase());
   if (classEntry) known.push(referenceButton(classEntry, classEntry.group, c.className));
   for (const {ability,name,group} of characterAbilities(c)) known.push(referenceButton(ability,name,group));
