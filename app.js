@@ -128,7 +128,7 @@ let castTrigger;
 let libraryTrigger;
 let libraryReturn;
 let hideUnavailable = false;
-let playDamage = {}, playDamagePreset = '', pathClassFilter = 'All';
+let playDamage = {}, playDamagePreset = '', pathClassFilter = '', equipmentQuery = '', toolOwner = '', trade = null;
 const spellCategories = ['Defense', 'Mobility', 'Control', 'Attack', 'Utility', 'Other'];
 const diceSides = [3, 4, 6, 8, 10, 12, 20];
 const currentCharacter=()=>db.characters.find(c=>c.id===db.activeId)||db.characters[0];
@@ -137,7 +137,7 @@ const ages = [
   {id: 'noble', name: 'The Noble', years: '25–30', style: 'Grand Illusionist', stat: 'CHA', schools: ['Illusion', 'Enchantment', 'Evocation']},
   {id: 'sage', name: 'The Sage', years: '60–70', style: 'Immovable Archmage', stat: 'WIS', schools: ['Illusion', 'Divination', 'Abjuration']},
 ];
-const ageFields = ['name', 'stats', 'origins', 'prepared', 'paths', 'moves', 'conditions', 'permanentConditions', 'forgotten', 'notes', 'backstory', 'sessionNotes', 'advancements', 'advancementNotes'];
+const ageFields = ['name', 'stats', 'origins', 'prepared', 'paths', 'moves', 'conditions', 'permanentConditions', 'forgotten', 'notes', 'backstory', 'sessionNotes', 'advancements', 'advancementNotes', 'buildPlan'];
 const activeAge = () => ages.find(age => age.id === db.age) || ages[0];
 function characterName(c) {
   if (!c.alwyn) return c.name || 'Unnamed Wizard';
@@ -251,13 +251,23 @@ const availableSubs=c=>SCHOOLS.filter(s=>allPrepared(c).includes(s.id)).map(s=>s
 const conditionStat=c=>Object.fromEntries(CONDITIONS.map(x=>[x.stat,c.conditions[x.name]!== 'clear']));
 const conditionCount=c=>Object.values(c.conditions).filter(v=>v==='marked'||v==='locked').length;
 const fmtSign=n=>n>0?'+'+n:String(n);
+function hasMagic(c) {
+  return ['Wizard','Cleric'].includes(c.className) || c.spells.length > 0 ||
+    c.paths.some(key => ['Wizard','Cleric'].includes(classPathByKey(key)?.className) || key === 'Druid::animist') ||
+    c.moves.some(key => ['Bard::dabbler::a-kind-of-magic','Paladin::inquisitor::nomosmancy'].includes(key));
+}
+
 function renderNav() {
+  const magic = hasMagic(current());
+  const visible = entry => entry.id !== 'magic' || magic;
   const button = (entry, mobile = false) => `<button class="${mobile ? 'mobile-tab' : 'nav-item'} ${screen === entry.id ? 'active' : ''}" data-action="nav" data-screen="${entry.id}" aria-current="${screen === entry.id ? 'page' : 'false'}">${ico(entry.icon)}<span>${entry.label}</span></button>`;
-  document.getElementById('nav-desktop').innerHTML = NAV.map(entry => button(entry)).join('');
-  document.getElementById('nav-mobile').innerHTML = PRIMARY_NAV.map(entry => button(entry,true)).join('') + `<button class="mobile-tab ${MORE_NAV.some(entry => entry.id === screen) ? 'active' : ''}" data-action="more-nav" aria-haspopup="dialog">${ico('layers')}<span>More</span></button>`;
+  document.getElementById('nav-desktop').innerHTML = NAV.filter(visible).map(entry => button(entry)).join('');
+  document.getElementById('nav-mobile').innerHTML = PRIMARY_NAV.filter(visible).map(entry => button(entry,true)).join('') + `<button class="mobile-tab ${MORE_NAV.some(entry => entry.id === screen) ? 'active' : ''}" data-action="more-nav" aria-haspopup="dialog">${ico('layers')}<span>More</span></button>`;
 }
 function render() {
   const root = currentCharacter();
+  if (toolOwner !== root.id + ':' + root.className) resetCharacterTools();
+  if (screen === 'magic' && !hasMagic(current())) screen = 'sheet';
   if (screen === 'alwyn' && !root.alwyn) screen = 'sheet';
   document.documentElement.dataset.theme = db.theme === 'light' ? 'light' : 'dark';
   document.getElementById('page-title').textContent = pageTitles[screen];
@@ -502,8 +512,8 @@ function inventoryRow(item) {
     <button type="button" class="inventory-open" data-action="inventory-open" data-id="${esc(item.id)}" aria-label="View ${esc(item.name)}" aria-haspopup="dialog">
       <strong>${esc(item.name)}</strong>${preview ? `<span class="small muted">${esc(preview)}</span>` : ''}
       <span class="inventory-meta">
-        <span>Qty ${item.quantity}</span>
-        ${item.maxUses ? `<span id="inventory-row-uses-${esc(item.id)}">${item.uses}/${item.maxUses} uses</span>` : ''}
+        <span>Qty ${item.quantity}</span>${item.equipped ? '<span class="inventory-keyword">Equipped</span>' : ""}
+        ${item.maxUses ? `<span class="uses-badge" id="inventory-row-uses-${esc(item.id)}">${item.uses}/${item.maxUses} uses</span>` : ''}
         ${item.keywords.map(tag => `<span class="inventory-keyword">${esc(tag)}</span>`).join('')}
       </span>
     </button>
@@ -544,6 +554,7 @@ function itemFields(record) {
     <label><span class="field-label">Item type</span><select name="weapon" id="inventory-type">
       ${diceOption('false', Boolean(record?.weapon), 'Item')}${diceOption('true', Boolean(record?.weapon), 'Weapon')}</select></label>
     ${itemNumberField('Uses remaining', 'uses', record?.maxUses ? record.uses : '', 0, 999)}
+    <label><span class="field-label">Refill uses</span><select name="refresh">${[["","Manually"],["scene","Next scene"],["session","New session"]].map(([v,t]) => diceOption(v,record?.refresh || "",t)).join("")}</select></label>
     ${itemNumberField('Maximum uses', 'maxUses', record?.maxUses || '', 0, 999)}
     <label class="full"><span class="field-label">Keywords</span><input class="input" name="keywords" maxlength="240" placeholder="#precise, #thrown" value="${esc(record?.keywords.join(', ') || '')}"></label>
     <div id="inventory-damage" class="full" ${record?.weapon ? '' : 'hidden'}>${damageDiceControls('damage', record?.damage, 'Has damage dice')}</div>
@@ -560,7 +571,8 @@ function openRecord(key, id) {
     <div class="field-grid"><label class="full"><span class="field-label">${inventory ? 'Item name' : 'Entry title'}</span>
     <input class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"></label>
     ${inventory ? itemFields(record) : `<label><span class="field-label">Session date</span><input class="input" name="date" type="date" value="${esc(record?.date || '')}"></label>`}
-    <label class="full"><span class="field-label">${inventory ? 'Notes' : 'Entry'}</span><textarea name="details">${esc(record?.details || '')}</textarea></label></div>
+    <label class="full"><span class="field-label">${inventory ? 'Short notes on card' : 'Entry'}</span><textarea name="details">${esc(record?.details || '')}</textarea></label>
+    ${inventory ? `<label class="full"><span class="field-label">Description · details only</span><textarea rows="6" name="description">${esc(record?.description || "")}</textarea></label>` : ""}</div>
     <div class="modal-actions">${record ? `<button type="button" class="btn danger" data-action="record-delete" data-key="${key}" data-id="${esc(record.id)}">Delete</button>` : ''}
     <button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">Save ${noun}</button></div></form>`);
 }
@@ -578,15 +590,19 @@ function cleanRecord(key, record, id) {
     const location = typeof record.location === 'string' ? record.location.trim().slice(0, 100) : '';
     const equipped = record.equipped === true || record.equipped === 'true';
     const weapon = record.weapon === true || record.weapon === 'true';
+    const inferred = details.match(/once per (session|scene)/i)?.[1]?.toLowerCase();
+    const refresh = ['scene','session',''].includes(record.refresh) ? record.refresh : inferred;
     const remaining = itemInteger(record.uses, 0, 999);
-    const maxUses = record.maxUses === '' || record.maxUses == null ? remaining : itemInteger(record.maxUses, 0, 999);
-    const uses = record.uses === '' || record.uses == null ? maxUses : Math.min(remaining, maxUses);
+    const capacity = record.maxUses === '' || record.maxUses == null ? remaining : itemInteger(record.maxUses, 0, 999);
+    const maxUses = capacity || (refresh ? 1 : 0);
+    const uses = !capacity || record.uses === '' || record.uses == null ? maxUses : Math.min(remaining, maxUses);
     const keywords = [...new Set((Array.isArray(record.keywords) ? record.keywords.join(' ') : String(record.keywords ?? ''))
       .split(/[\s,]+/).map(word => word.replace(/^#+/, '').slice(0, 40)).filter(Boolean).map(word => '#' + word))].slice(0, 20);
     const bonuses = Object.fromEntries(Object.keys(itemBonusLabels).map(stat =>
       [stat, itemInteger(record.bonuses?.[stat] ?? record['bonus-' + stat], -20, 20)]).filter(([, value]) => value));
     return {
-      id, name, details, location, quantity: itemInteger(record.quantity, 1, 999999) || 1,
+      id, name, details, location, ...(typeof record.description === 'string' && record.description ? {description:record.description} : {}), quantity: itemInteger(record.quantity, 1, 999999) || 1,
+      ...(refresh || inferred ? {refresh} : {}),
       equipped, weapon, maxUses, uses, keywords, bonuses, damage: weapon ? parseDamageFormula(record.damage)?.formula || '' : '',
     };
   }
@@ -648,7 +664,7 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
-  play: [['roll', 'Roll'], ['damage', 'Damage'], ['moves', 'Moves']],
+  play: [['roll', 'Roll'], ['ready', 'Ready'], ['moves', 'Moves']],
   notes: [['journal', 'Shared journal'], ['struggle', 'Struggle'], ['relationships', 'Relationships']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
@@ -745,11 +761,153 @@ function playRollCard(popup = false) {
   </section>`;
 }
 
+function bestAttack(c) {
+  const difference = effectiveStat(c, 'STR') - effectiveStat(c, 'DEX');
+  return difference > 0 ? 'STR' : difference < 0 ? 'DEX' : '';
+}
+
+function tradeChoices(total) {
+  if (total >= 10) return [['Inflict max','maximum','normal'], ['Suffer min','normal','minimum'], ['Ally opportunity','normal','normal']];
+  if (total >= 7) return [['Mark condition','normal','normal'], ['Foe opportunity','normal','normal'], ['Lose or break','normal','normal']];
+  return [['Inflict min','minimum','normal'], ['Suffer max','normal','maximum']];
+}
+
+function openTrade(total) {
+  if (!Number.isFinite(total)) return;
+  const weapons = current().inventory.filter(i => i.weapon && i.damage).sort((a,b) => Number(b.equipped)-Number(a.equipped));
+  const choices = tradeChoices(total);
+  const presets = weapons.map(i => diceOption(i.id, weapons[0].id, i.name + ' · ' + i.damage)).join('');
+  modal('Trade Blows · ' + total, `<form id="exchange" class="block-stack" data-total="${total}">
+    <div class="trade-choices">${choices.map(([label],i) => `<button type="submit" class="btn primary" value="${i}">${label}</button>`).join('')}</div>
+    <div class="small muted">Tap a choice to resolve damage before armor. HP stays unchanged.</div>
+    <div id="exchange-result" aria-live="polite"></div>
+    ${presets ? rollSelect('Weapon', 'id="trade-weapon"', presets + '<option value="">Custom dice</option>') : ''}
+    <div class="field-grid">
+      <label><span class="field-label">Your damage</span><input class="input" name="outgoing" required value="${esc(weapons[0]?.damage || '1d6')}"></label>
+      <label><span class="field-label">Foe damage</span><input class="input" name="incoming" placeholder="GM rolls" value="${esc(trade?.foe || '')}"></label>
+    </div><small class="muted">Use dice like 1d8+2. Leave the foe blank for the GM.</small>
+    <div class="reference-body">${moveOutcome(referenceById.get('move-trade-blows'), total)}</div>
+  </form>`, 'exchange');
+}
+
+function resolveTrade(form, index) {
+  const [,outMode,inMode] = tradeChoices(Number(form.dataset.total))[index];
+  const data = new FormData(form);
+  const outgoing = parseDamageFormula(data.get('outgoing'));
+  const foe = data.get('incoming')?.trim();
+  const incoming = parseDamageFormula(foe);
+  const output = document.getElementById('exchange-result');
+  if (!outgoing || (foe && !incoming)) {
+    output.textContent = 'Check dice, e.g. 1d6 or 2d4+1.';
+    return;
+  }
+  trade = {foe};
+  const show = (label, dice, mode) => `<div class="reference-outcome"><strong>${label} · ${mode}</strong>${dice ? damageResultContent(damageRoll(dice, mode), dice.formula) : '<p>GM resolves</p>'}</div>`;
+  output.innerHTML = show('Inflict', outgoing, outMode) + show('Suffer', incoming, inMode);
+  form.querySelectorAll?.('button').forEach(button => button.setAttribute('aria-pressed', String(Number(button.value) === index)));
+}
+
+// Stable reference IDs keep one counter across the rules, shortcuts and character saves.
+const limitNames = {
+  'ability-cleric-warpriest-0': ['Divine Shield','Rebuke'],
+  'ability-cleric-caregiver-0': ['Battlefield Medic'],
+  'ability-wizard-illusionist-0': ['Trickster'],
+  'ability-bard-swashbuckler-0': ['Reset Panache'],
+  'struggle-amnesia': ['Shards'],
+  'struggle-innocent': ['Wide-Eyed','Impressionable'],
+  'bond-student-teacher': ['Words of Wisdom','Just Like We Practiced']
+};
+
+const abilityPools = {
+  'ability-bard-swashbuckler-0': ['Panache',3],
+  'ability-druid-animist-3': ['Lifeforce',2],
+  'ability-fighter-tactician-0': ['Prep',3],
+  'ability-paladin-questing-knight-4': ['Squire XP',5],
+  'ability-ranger-beastmaster-1': ['Loyalty',3],
+  'ability-ranger-deadeye-0': ['Aim',4],
+  'ability-rogue-burglar-1': ['Luck',3],
+  'ability-rogue-spy-0': ['Mask',3],
+};
+
+function limitsFor(entry, c) {
+  if (!entry || !/^(move|ability|struggle|bond)-/.test(entry.id)) return [];
+  const limits = Array.from(entry.body.matchAll(/\b(?:once per|times per) (scene|session)\b/gi), ([,period], index) => {
+    const key = entry.id + ':' + index;
+    const max = entry.id === 'ability-bard-dabbler-0' ? Math.max(1, effectiveStat(c,'INT')) : 1;
+    const struggle = currentStruggle(c);
+    const shards = entry.id === 'struggle-amnesia' && struggle?.id === entry.id;
+    const spent = shards ? Number(Boolean(struggle.used)) : Number(c.spent?.[key]) || 0;
+    return {key, id:entry.id, label:limitNames[entry.id]?.[index] || entry.name, period:period.toLowerCase(),
+      left:clamp(max-spent,0,max), max, shards};
+  });
+  if (abilityPools[entry.id]) {
+    const [label,max] = abilityPools[entry.id];
+    const key = entry.id + ':pool';
+    const start = label === 'Luck' ? Math.max(1,effectiveStat(c,'WIS')) : 0;
+    const left = clamp(Number(c.pools?.[key] ?? start) || 0,0,max);
+    limits.push({id:entry.id, label, key, max, left, period:'pool'});
+  }
+  return limits;
+}
+
+function setSpent(c, limit, spent) {
+  if (limit.period === 'pool') (c.pools ||= {})[limit.key] = limit.max - spent;
+  else if (limit.shards) c.struggle = {...currentStruggle(c), used:Boolean(spent)};
+  else (c.spent ||= {})[limit.key] = spent;
+}
+
+function limitRow(limit, link = false) {
+  const label = esc(limit.label);
+  const counter = limit.period === "pool";
+  return `<div class="limit-row">
+    ${link ? `<button class="limit-link" data-action="reference-open" data-id="${esc(limit.id)}">${label}</button>` : `<strong>${label}</strong>`}
+    <span class="uses-badge">${limit.left}/${limit.max}${counter || link ? "" : " · "+limit.period}</span>
+    ${counter ? `<div class="pool-controls">${[-1,1].map(delta => `<button class="btn" data-action="limit-use" data-key="${esc(limit.key)}" data-delta="${delta}" aria-label="${delta > 0 ? "Add" : "Remove"} one ${label}" ${limit.left + delta < 0 || limit.left + delta > limit.max ? "disabled" : ""}>${delta > 0 ? "+" : "−"}</button>`).join("")}</div>` : `<button class="btn" data-action="limit-use" data-key="${esc(limit.key)}">${limit.left ? "Use" : "Reset"}</button>`}
+  </div>`;
+}
+
+function readyCard(c) {
+  const known = new Set(['move-make-camp', ...coreMoves.map(e => e.id)]);
+  characterAbilities(c).forEach(({ability}) => known.add(ability.id));
+  const struggle = currentStruggle(c);
+  if (struggle && !struggle.resolved) known.add(struggle.id);
+  const limits = tableReference
+    .filter(entry => known.has(entry.id) || entry.id.startsWith('bond-'))
+    .flatMap(entry => limitsFor(entry,c))
+    .filter(l => known.has(l.id) || c.spent?.[l.key] != null);
+  const items = c.inventory.filter(i => i.maxUses);
+  return `<section class="card block-stack ready-card">
+    <div class="flex-spread"><h2>Ready actions</h2><button class="btn primary" data-action="renew" data-period="scene">Next scene</button></div>
+    ${['scene','session','pool'].map(period => {
+      const rows = limits.filter(l => l.period === period);
+      return rows.length ? `<div class="group-list"><span class="field-label">${period === "pool" ? "Class resources" : "Per "+period}</span>${rows.map(l => limitRow(l,true)).join('')}</div>` : '';
+    }).join('')}
+    <button class="btn" data-action="renew" data-period="session">New session</button>
+    <h2>Limited items</h2>
+    <div class="group-list">${items.map(i => `<div class="limit-row">
+      <button class="limit-link" data-action="inventory-open" data-id="${esc(i.id)}">${esc(i.name)}</button>
+      <span class="uses-badge">${i.uses}/${i.maxUses}${i.refresh ? ' · '+i.refresh : ''}</span>
+      <button class="btn" data-action="inventory-use" data-id="${esc(i.id)}" ${i.uses ? '' : 'disabled'}>Use</button>
+    </div>`).join('') || '<span class="muted">No limited items in inventory.</span>'}</div>
+  </section>`;
+}
+
+function renew(c, period) {
+  if (period === 'session' && !confirm('Refresh session and scene uses? Consumables stay unchanged.')) return;
+  for (const entry of tableReference) for (const limit of limitsFor(entry,c)) {
+    if (limit.period !== 'pool' && limit.left < limit.max && (period === 'session' || limit.period === 'scene')) setSpent(c,limit,0);
+  }
+  for (const item of c.inventory) {
+    if (item.refresh && (period === 'session' || item.refresh === 'scene')) item.uses = item.maxUses;
+  }
+  save(); render(); toast(period === 'scene' ? 'Scene uses refreshed.' : 'New session started.');
+}
+
 function renderPlay() {
   return `<div class="play-workspace">
     <div class="play-layout">
       ${workspacePanel('play', 'roll', playRollCard())}
-      ${workspacePanel('play', 'damage', playDamageCard(current()))}
+      ${selectedSection.play === 'ready' ? readyCard(current()) : ''}
       ${selectedSection.play === 'moves' ? renderRules() : ''}
     </div>
     ${workspaceNav('play')}
@@ -940,9 +1098,9 @@ function damagePresets(c) {
   ];
 }
 
-const sharedDamageForms = ['play-damage-form', 'quick-damage-form'];
+const damageForms = ['quick-damage-form', 'spell-damage-form'];
 
-function playDamageCard(c, popup = false) {
+function quickDamageCard(c) {
   const presets = damagePresets(c);
   const preset = presets.find(entry => entry.id === playDamagePreset);
   if (playDamagePreset && !preset) {
@@ -952,9 +1110,8 @@ function playDamageCard(c, popup = false) {
   const values = {formula: preset?.formula || '1d6', ...playDamage};
   const options = diceOption('', playDamagePreset, 'Choose dice manually') + presets.map(entry =>
     diceOption(entry.id, playDamagePreset, `${entry.name} · ${entry.formula}`)).join('');
-  const prefix = popup ? 'quick-damage' : 'play-damage';
-  return `<section class="${popup ? '' : 'card '}play-roll-card">
-    ${popup ? '' : '<div class="card-title"><h2>Damage roll</h2></div>'}
+  const prefix = 'quick-damage';
+  return `<section class="play-roll-card">
     ${diceResultPanel(`${prefix}-form-result`, damageResultContent(values.result, values.formula))}
     ${rollSelect('Damage preset', `id="${prefix}-preset"`, options)}
     ${damageRoller(`${prefix}-form`, values)}
@@ -979,7 +1136,7 @@ function renderRules() {
         <nav class="tabset rules-tabs" aria-label="Reference categories">${playReferenceTabs.map(tab =>
           `<button class="tab ${category === tab ? 'active' : ''}" aria-pressed="${category === tab}"
             data-action="rules-category" data-category="${tab}">${tab}</button>`).join('')}</nav>
-        ${families.length ? `<label><span class="field-label">${familyLabel}</span><select id="rules-family">${opts(['All', ...families], family)}</select></label>` : ''}
+        ${category === "Equipment" ? `<div class="equipment-search"><input class="input" type="search" id="equipment-search" aria-label="Search equipment" placeholder="Search gear" value="${esc(equipmentQuery)}"><select id="rules-family" aria-label="Equipment type">${opts(["All", ...families], family)}</select></div>` : families.length ? `<label><span class="field-label">${familyLabel}</span><select id="rules-family">${opts(['All', ...families], family)}</select></label>` : ''}
       </div>
       <div id="rules-results">${rulesResults()}</div>
     </section>`;
@@ -994,14 +1151,15 @@ function rulesResults() {
   const groups = playReferenceGroups[category];
   const matches = tableReference.filter(entry =>
     (groups ? groups.includes(entry.group) : category === 'All' || entry.category === category) &&
-    (family === 'All' || entry.family === family));
+    (family === 'All' || entry.family === family) &&
+    (category !== 'Equipment' || [entry.name, entry.group, entry.body, ...entry.item?.tags || []].join(' ').toLowerCase().includes(equipmentQuery.trim().toLowerCase())));
   return `<p class="small muted">${matches.length} matching entries</p><div class="reference-grid">${matches.map(entry => referenceButton(entry)).join('')
     || '<div class="empty">No matching rules.</div>'}</div>`;
 }
 
 function referenceButton(entry, name = entry.name, detail = entry.ability ? entry.group + ' · ' + entry.ability : entry.group) {
   return `<button class="reference-entry reference-open" data-action="reference-open" data-id="${esc(entry.id)}" aria-haspopup="dialog">
-    <span><strong>${esc(name)}</strong>${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${ico('chevron')}
+    <span><strong>${esc(name)}</strong>${limitsFor(entry,current()).map(l => `<small class="uses-badge">${l.left}/${l.max} · ${esc(l.period === "pool" ? l.label : l.period)}</small>`).join("")}${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${ico('chevron')}
   </button>`;
 }
 
@@ -1014,6 +1172,12 @@ function characterClassMoves(c) {
   const known = [];
   const classEntry = referenceById.get('class-' + c.className.toLowerCase());
   if (classEntry) known.push(referenceButton(classEntry, classEntry.group, c.className));
+  for (const {ability,name,group} of characterAbilities(c)) known.push(referenceButton(ability,name,group));
+  return '<div class="reference-grid">' + known.join('') + '</div>';
+}
+
+function characterAbilities(c) {
+  const known = [];
   for (const key of c.paths) {
     const path = classPathByKey(key);
     if (!path) continue;
@@ -1023,11 +1187,11 @@ function characterClassMoves(c) {
       const move = path.moves.find(move => normalizeMoveName(move.name) ===
         (referenceMoveAliases[id] || normalizeMoveName(name)));
       if (ability && (index === 0 || (move && c.moves.includes(pathMoveKey(path, move))))) {
-        known.push(referenceButton(ability, name, path.name));
+        known.push({ability,name,group:path.name});
       }
     });
   }
-  return `<div class="reference-grid">${known.join('') || '<div class="empty">No class moves available for this character.</div>'}</div>`;
+  return known;
 }
 
 function referenceParagraphs(body) {
@@ -1290,7 +1454,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
   const choice = referenceRollChoices[code];
   const {
     mag = '', extra = 'normal', source = castingSource(current()), answers = '0',
-    choice: selected = choice?.[1][0][0],
+    choice: selected = code === 'trade' ? bestAttack(current()) : choice?.[1][0][0],
   } = fields;
   const label = code === 'cast' ? 'Roll to cast' : code === 'unmodified' ? 'Gamble with Death' : code === 'fate-die' ? 'Roll Fate Die' : 'Roll ' +
     (entry.category === 'Classes' ? entry.group : entry.name);
@@ -1307,7 +1471,8 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
       ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, answers))}</div>` : ''}
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
-    <button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
+    <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
+      ${code === "trade" ? `<button type="button" class="btn" id="${prefix}-damage" data-action="trade-damage" data-total="${result?.total ?? ""}" ${result ? "" : "disabled"}>Damage</button>` : ""}</div>
     <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
 }
@@ -1339,6 +1504,11 @@ function updateReferenceRoll(form, roll = false) {
       result = resolveMoveRoll(spec);
     }
   }
+  if (code === 'trade') {
+    const button = document.getElementById(prefix + '-damage');
+    button.disabled = !result;
+    button.dataset.total = result?.total ?? '';
+  }
   const output = document.getElementById(`${prefix}-result`);
   output.innerHTML = diceResultContent(result, referenceRollCaption(spec));
   const outcome = document.getElementById(`${prefix}-outcome`);
@@ -1369,6 +1539,7 @@ function openReference(id, trigger) {
   ].filter(Boolean) : [];
   modal(entry.name, `<div class="reference-dialog">
     <p class="small muted">${esc(entry.ability ? entry.group + ' · ' + entry.ability : entry.group)}</p>
+    <div id="limit-controls">${limitsFor(entry,current()).map(l => limitRow(l)).join("")}</div>
     ${chips.length ? `<div class="pillbar">${chips.map(chip => pill(chip)).join('')}</div>` : ''}
     <div class="reference-body">${referenceText(entry.body)}</div>
     ${entry.notes ? `<section class="reference-body reference-notes" id="reference-notes"><h3>${entry.category === "Classes" ? "Advancement choices" : "At the table"}</h3>${entry.category === "Classes" ? advancementTiers(entry.notes) : referenceText(entry.notes)}</section>` : ''}
@@ -1419,6 +1590,7 @@ function openInventoryItem(item, trigger) {
       <button class="btn" data-action="inventory-refill" data-id="${esc(item.id)}" ${item.uses >= item.maxUses ? 'disabled' : ''}>Refill</button>
     </div>` : ''}
     ${item.details ? `<div class="reference-body">${referenceText(item.details)}</div>` : ''}
+    ${item.description ? `<div class="item-description">${esc(item.description)}</div>` : ""}
     ${keywords ? `<div class="reference-body"><h3>Keywords</h3>${keywords}</div>` : ''}
   </div>`, 'reference');
   document.getElementById('modal-close').focus?.({preventScroll: true});
@@ -1487,17 +1659,34 @@ function renderClassPaths() {
   const c = current();
   const ownClass = c.className || 'Wizard';
   const paths = Object.values(CLASS_RULES).flatMap(rule => rule.paths.map(path => ({...path, className:rule.name, key:rule.name === 'Wizard' ? path.name : rule.name + '::' + path.id})));
-  return infoCard('Advancement plan', `<p class="small muted">Level ${c.level} · ${esc(ownClass)}. Choose Paths through level-up advancements or GM approval.</p><p><button class="btn tiny" data-action="reference-open" data-id="class-${esc(ownClass.toLowerCase())}" data-jump="advancements" aria-haspopup="dialog">Advancement choices</button></p><label><span class="field-label">Advancement history / choices</span><textarea data-bind="advancementNotes">${esc(c.advancementNotes || '')}</textarea></label>`) +
-    `<div class="tabset path-filters">${['All', ...Object.keys(CLASS_RULES)].map(name => `<button class="tab ${pathClassFilter === name ? 'active' : ''}" data-action="path-class" data-class="${name}">${name}</button>`).join('')}</div><div class="reference-grid">${paths.filter(path => pathClassFilter === 'All' || path.className === pathClassFilter).map(path => {
+  const plan = Array.isArray(c.buildPlan) ? c.buildPlan : [];
+  const planButton = key => `<button class="btn plan-btn" data-action="plan" data-key="${esc(key)}" aria-pressed="${plan.includes(key)}">${plan.includes(key) ? 'Planned' : '+ Plan'}</button>`;
+  const options = new Map();
+  for (const path of paths) {
+    if (!c.paths.includes(path.key)) options.set(path.key,path.name);
+    for (const move of path.moves) {
+      const id = pathMoveKey(path,move);
+      if (!c.moves.includes(id)) options.set(id,path.name+' · '+move.name);
+    }
+  }
+  const others = Object.keys(CLASS_RULES).filter(name => name !== ownClass);
+  const planned = plan.filter(key => options.has(key));
+  return infoCard(esc(ownClass)+' · Level '+c.level, `<div class="flex-spread">
+    <button class="btn" data-action="reference-open" data-id="class-${esc(ownClass.toLowerCase())}" data-jump="advancements" aria-haspopup="dialog">Level-up options</button>
+    <button class="btn" data-action="path-class" data-class="${pathClassFilter ? '' : others[0]}">${pathClassFilter ? 'Back to '+esc(ownClass) : 'Multiclass'}</button></div>
+    <h3>Build plan</h3>
+    ${planned.length ? `<ol class="build-list">${planned.map(key => `<li>${esc(options.get(key))} ${planButton(key)}</li>`).join('')}</ol>` : '<p class="small muted">Plan paths and moves in the order you want them. Only Acquire and Learn change your abilities.</p>'}
+    ${pathClassFilter ? `<label><span class="field-label">Multiclass paths</span><select id="multiclass-filter">${opts(others,pathClassFilter)}</select></label>` : ''}`) +
+    `<div class="reference-grid build-grid">${paths.filter(path => pathClassFilter ? path.className === pathClassFilter : path.className === ownClass || c.paths.includes(path.key)).map(path => {
       const owned = c.paths.includes(path.key);
       const wizard = path.className === 'Wizard' ? PATHS.find(entry => entry.id === path.name) : null;
-      return `<section class="card"><div class="flex-spread"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div><button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
+      return `<section class="card"><div class="flex-spread"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div>${!owned ? planButton(path.key) : ""}<button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
         <p class="small muted"><strong>${esc(ownClass === 'Wizard' ? wizard?.starting || path.starter.name : path.starter.name)}</strong> · ${esc(ownClass === 'Wizard' ? wizard?.startingDesc || path.starter.hint : path.starter.hint)}</p>
         <button class="btn tiny" data-action="reference-open" data-id="path-${esc(path.className.toLowerCase() + '-' + path.id)}" aria-haspopup="dialog">Full Path rules</button>
         ${path.moves.map(move => {
           const id = pathMoveKey(path, move);
           const description = wizard?.moves.find(entry => entry.id === id)?.desc || move.hint;
-          return `<div class="path-move"><div class="flex-spread"><strong>${esc(move.name)}</strong><button class="btn tiny ${c.moves.includes(id) ? 'primary' : ''}" data-action="class-move" data-move="${esc(id)}" data-path="${esc(path.key)}" ${owned ? '' : 'disabled'}>${c.moves.includes(id) ? 'Learned' : 'Learn'}</button></div><p>${esc(description)}</p></div>`;
+          return `<div class="path-move"><div class="flex-spread"><strong>${esc(move.name)}</strong>${!c.moves.includes(id) ? planButton(id) : ""}<button class="btn tiny ${c.moves.includes(id) ? 'primary' : ''}" data-action="class-move" data-move="${esc(id)}" data-path="${esc(path.key)}" ${owned ? '' : 'disabled'}>${c.moves.includes(id) ? 'Learned' : 'Learn'}</button></div><p>${esc(description)}</p></div>`;
         }).join('')}</section>`;
     }).join('')}</div>`;
 }
@@ -1530,6 +1719,7 @@ function classPathToggle(key) {
     c.moves = c.moves.filter(id => !id.startsWith(key + '::') && !wizard?.moves.some(move => move.id === id));
   } else {
     c.paths.push(key);
+    if (Array.isArray(c.buildPlan)) c.buildPlan = c.buildPlan.filter(k => k !== key);
     const wizard = PATHS.find(entry => entry.id === key);
     if (wizard) c.prepared = c.prepared.filter(school => school !== wizard.school);
   }
@@ -1607,6 +1797,12 @@ function createCharacter(data) {
 }
 
 function resetCharacterTools() {
+  const c = currentCharacter();
+  toolOwner = c.id + ':' + c.className;
+  rollType = c.className === 'Wizard' ? 'move-cast-a-spell' : 'move-trade-blows';
+  pathClassFilter = '';
+  selectedSection.play = 'roll';
+  trade = null;
   sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
 }
 
@@ -1659,10 +1855,10 @@ function treasureTrackCard(c) {
   return `<section class="card" aria-label="Treasure Track"><div class="block-stack treasure-track">
     <div class="treasure-summary">
       <div class="treasure-standing"><span class="field-label">Current Wealth</span><strong>${currentTier.name}</strong>
-        <span class="small muted">${summary}</span></div>
+        <span class="small muted">${summary}</span><progress max="${currentTier.boxes || 1}" value="${currentTier.boxes ? marks-currentTier.start : 1}" aria-label="Progress to next Wealth tier"></progress></div>
       <div class="treasure-actions">
-        <button class="btn" type="button" data-action="treasure-step" data-delta="-1" aria-label="Remove one Treasure" ${marks === 0 ? 'disabled' : ''}>−1</button>
-        <button class="btn primary" type="button" data-action="treasure-step" data-delta="1" aria-label="Mark one Treasure" ${marks === maxTreasureMarks ? 'disabled' : ''}>${ico('plus')} Mark Treasure</button>
+        <button class="btn" type="button" data-action="treasure-step" data-delta="-1" aria-label="Remove one Treasure" ${marks === 0 ? 'disabled' : ''}>−1 Spend</button>
+        <button class="btn primary" type="button" data-action="treasure-step" data-delta="1" aria-label="Mark one Treasure" ${marks === maxTreasureMarks ? 'disabled' : ''}>+1 Gain</button>
       </div>
     </div>
     <ul class="treasure-tiers">${wealthTiers.map(tier => {
@@ -1675,7 +1871,7 @@ function treasureTrackCard(c) {
           `<span class="treasure-box${i < filled ? ' filled' : ''}">${i < filled ? ico('check') : ''}</span>`).join('')}</div>` : ''}
       </li>`;
     }).join('')}</ul>
-    <p class="footnote treasure-help">${c.alwyn ? 'One track shared by Alwyn’s three ages. ' : ''}Fill a tier to advance. Remove the rightmost mark when you spend Treasure.
+    <p class="footnote treasure-help">${c.alwyn ? 'One track shared by Alwyn’s three ages. ' : ''}Fill a tier to advance. Spending moves you back one mark.
       <button class="btn tiny ghost" type="button" data-action="reference-open" data-id="rules-wealth" aria-haspopup="dialog">Wealth rules</button></p>
   </div></section>`;
 }
@@ -1852,9 +2048,8 @@ function damageRoller(id, {formula = '', mode = 'normal'} = {}, spellId = '') {
 }
 
 function updateDamagePreview(form, formula, mode) {
-  if (sharedDamageForms.includes(form.id)) playDamage = {formula, mode, result: null};
+  if (form.id === 'quick-damage-form') playDamage = {formula, mode, result: null};
   document.getElementById(form.id + '-result').innerHTML = diceResultContent(null, formula);
-  if (form.id === 'quick-damage-form' && screen === 'play') render();
 }
 
 function rollDamage(form) {
@@ -1862,8 +2057,6 @@ function rollDamage(form) {
   const formula = parseDamageFormula(data.get('formula'));
   const mode = data.get('mode');
   const output = document.getElementById(form.id + '-result');
-  const inPlayTools = form.id === 'play-damage-form';
-  if (inPlayTools) window.scrollTo({top: 0, behavior: 'instant'});
   if (!formula || !damageModes.some(([value]) => value === mode)) {
     output.textContent = 'Choose the damage dice and roll mode.';
     return;
@@ -1873,12 +2066,11 @@ function rollDamage(form) {
     return;
   }
   const result = damageRoll(formula, mode);
-  if (sharedDamageForms.includes(form.id)) playDamage = {formula: formula.formula, mode, result};
+  if (form.id === 'quick-damage-form') playDamage = {formula: formula.formula, mode, result};
   const spell = current().spells.find(spell => spell.id === form.dataset?.spellId);
   if (spell && spell.damage !== formula.formula) { spell.damage = formula.formula; save(); }
   output.innerHTML = damageResultContent(result, formula.formula);
-  if (!inPlayTools) document.getElementById('modal-content').scrollTop = 0;
-  if (form.id === 'quick-damage-form' && screen === 'play') render();
+  document.getElementById('modal-content').scrollTop = 0;
 }
 
 const spellcastingStat = c => ['Cleric', 'Druid'].includes(c.className) ? 'WIS' : 'INT';
@@ -2083,6 +2275,20 @@ function refreshInventoryEffects(c) {
   playDamage = {};
 }
 function handleAction(a){const c=current(),kind=a.dataset.action;switch(kind){
+case 'trade-damage': if (a.dataset.total !== '') openTrade(Number(a.dataset.total)); break;
+case 'renew': renew(c,a.dataset.period); break;
+case 'limit-use': {
+  const entry = referenceById.get(a.dataset.key.split(':')[0]);
+  const limit = limitsFor(entry,c).find(l => l.key === a.dataset.key);
+  if (!limit) break;
+  const spent = limit.period === 'pool' ? clamp(limit.max-limit.left-Number(a.dataset.delta),0,limit.max)
+    : limit.left ? limit.max-limit.left+1 : 0;
+  setSpent(c,limit,spent);
+  save(); render();
+  const controls = document.getElementById('limit-controls');
+  if (controls) controls.innerHTML = limitsFor(entry,c).map(l => limitRow(l)).join('');
+  break;
+}
 case 'record-edit':
   openRecord(a.dataset.key, a.dataset.id);
   break;
@@ -2103,6 +2309,7 @@ case 'inventory-refill': {
   if (!item?.maxUses || (refill ? item.uses >= item.maxUses : item.uses <= 0)) break;
   item.uses = refill ? item.maxUses : item.uses - 1;
   save();
+  if (screen === 'play') render();
   const uses = `${item.uses}/${item.maxUses} uses`;
   const rowCount = document.getElementById('inventory-row-uses-' + item.id);
   if (rowCount) rowCount.textContent = uses;
@@ -2131,12 +2338,13 @@ case 'quick-roll':
   libraryReturn = undefined; libraryTrigger = undefined; castTrigger = a;
   modal('Roll dice', `${renderRollerTabs('quick-roll')}
     <section id="quick-roll-panel-roll">${playRollCard(true)}</section>
-    <section id="quick-roll-panel-damage" hidden>${playDamageCard(c, true)}</section>`, 'quick-roll');
+    <section id="quick-roll-panel-damage" hidden>${quickDamageCard(c)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
 case 'more-nav': modal('Navigate', '<div class="group-list">'+MORE_NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
 case 'rules-category':
   if (screen !== 'play' || !playReferenceTabs.includes(a.dataset.category)) break;
+  equipmentQuery = '';
   playRulesCategory = a.dataset.category;
   playRulesFamily = 'All';
   render();
@@ -2148,9 +2356,15 @@ case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
 case 'edit-struggle': editStruggle(a); break;
 case 'journal-struggles': playRulesCategory='Struggles'; playRulesFamily='All'; selectedSection.play='moves'; screen='play'; render(); window.scrollTo({top:0}); break;
+case 'plan': {
+  const key = a.dataset.key;
+  const plan = Array.isArray(c.buildPlan) ? c.buildPlan : [];
+  c.buildPlan = plan.includes(key) ? plan.filter(k => k !== key) : [...plan,key];
+  save(); render(); break;
+}
 case 'path-class': pathClassFilter=a.dataset.class; render(); break;
 case 'class-path': classPathToggle(a.dataset.path); break;
-case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
+case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; if (Array.isArray(c.buildPlan)) c.buildPlan = c.buildPlan.filter(k => k !== id); c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
 case 'permanent-conditions':permanentConditionsModal();break;
 case 'alwyn-edit':alwynModal();break;
 case 'morning-roll': {
@@ -2187,7 +2401,7 @@ case 'cycle-condition':{if(c.permanentConditions?.includes(a.dataset.condition))
 case 'reach-limit':limitModal();break;
 case 'limit-confirm':{const locked=document.getElementById('limit-condition').value;for(const key of Object.keys(c.conditions)){if(c.conditions[key]==='marked'&&!c.permanentConditions?.includes(key))c.conditions[key]='clear';}c.conditions[locked]='locked';save();closeModal();render();toast('Reach Your Limit resolved. Roleplay the outburst.');break}
 case 'make-camp':campModal();break;
-case 'camp-confirm':{const k=document.getElementById('camp-condition').value;c.hp=maxHp(c);if(k!=='None'&&c.conditions[k]==='marked'&&!c.permanentConditions?.includes(k))c.conditions[k]='clear';c.forgotten=[];save();closeModal();render();toast('Made Camp: HP recovered and one marked Condition cleared.');break}
+case 'camp-confirm':{setSpent(c,limitsFor(referenceById.get('move-make-camp'),c)[0],1);const k=document.getElementById('camp-condition').value;c.hp=maxHp(c);if(k!=='None'&&c.conditions[k]==='marked'&&!c.permanentConditions?.includes(k))c.conditions[k]='clear';c.forgotten=[];save();closeModal();render();toast('Made Camp: HP recovered and one marked Condition cleared.');break}
 
 case 'remember':c.forgotten=c.forgotten.filter(x=>x!==a.dataset.school);save();render();break;
 case 'forget':if(!c.forgotten.includes(a.dataset.school))c.forgotten.push(a.dataset.school);save();render();break;
@@ -2226,6 +2440,8 @@ if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   document.getElementById(a.id)?.focus?.({preventScroll: true});
   return;
 }
+if (a.id === 'multiclass-filter') { pathClassFilter = a.value; render(); return; }
+if (a.id === 'trade-weapon') a.form.elements.outgoing.value = current().inventory.find(i => i.id === a.value)?.damage || '';
 if (a.id === 'rules-family' && screen === 'play') {
   playRulesFamily = a.value;
   document.getElementById('rules-results').innerHTML = rulesResults();
@@ -2238,14 +2454,13 @@ if(a.id==='new-character-class'){
   document.getElementById('new-character-gear').innerHTML=startingGearFields(a.value);
 }
 if(a.id==='inventory-type')document.getElementById('inventory-damage').hidden=a.value!=='true';
-if (a.id === 'play-damage-preset' || a.id === 'quick-damage-preset') {
+if (a.id === 'quick-damage-preset') {
   playDamagePreset = a.value;
   playDamage = {};
-  if (screen === 'play') render();
-  if (a.id === 'quick-damage-preset') document.getElementById('quick-roll-panel-damage').innerHTML = playDamageCard(current(), true);
+  document.getElementById('quick-roll-panel-damage').innerHTML = quickDamageCard(current());
   document.getElementById(a.id).focus?.({preventScroll: true});
 }
-if (a.name === 'mode' && [...sharedDamageForms, 'spell-damage-form'].includes(a.form?.id)) {
+if (a.name === 'mode' && damageForms.includes(a.form?.id)) {
   const formula = a.form.elements.formula.value;
   updateDamagePreview(a.form, formula, a.value);
 }
@@ -2258,6 +2473,15 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
+  if (e.target.name === 'outgoing' && e.target.form?.id === 'exchange') {
+    const weapon = document.getElementById('trade-weapon');
+    if (weapon) weapon.value = '';
+  }
+  if (e.target.id === 'equipment-search') {
+    equipmentQuery = e.target.value;
+    document.getElementById('rules-results').innerHTML = rulesResults();
+    return;
+  }
   const input = e.target;
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
 });
@@ -2278,7 +2502,7 @@ if (e.target.id === 'struggle-form') {
   document.querySelector('[data-action="edit-struggle"]')?.focus({preventScroll: true});
   return;
 }
-if ([...sharedDamageForms, 'spell-damage-form'].includes(e.target.id)) {
+if (damageForms.includes(e.target.id)) {
   e.preventDefault();
   rollDamage(e.target);
   return;
@@ -2304,6 +2528,7 @@ if (e.target.id === 'alwyn-form') {
   saveAlwynProfile(e.target);
   return;
 }
+if (e.target.id === 'exchange') { e.preventDefault(); resolveTrade(e.target, Number(e.submitter?.value || 0)); return; }
 if(e.target.id === 'character-record-form') {
   e.preventDefault();
   const {key, id} = e.target.dataset;
