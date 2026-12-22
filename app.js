@@ -128,7 +128,7 @@ let castTrigger;
 let libraryTrigger;
 let libraryReturn;
 let hideUnavailable = false;
-let playDamage = {}, playDamagePreset = '', pathClassFilter = '', pathOnly = '', growthSection = 'paths', equipmentQuery = '', toolOwner = '', trade = null;
+let playDamage = {}, playDamagePreset = '', pathClassFilter = '', pathOnly = '', growthSection = 'paths', equipmentQuery = '', toolOwner = '';
 const spellCategories = ['Defense', 'Mobility', 'Control', 'Attack', 'Utility', 'Other'];
 const diceSides = [3, 4, 6, 8, 10, 12, 20];
 const currentCharacter=()=>db.characters.find(c=>c.id===db.activeId)||db.characters[0];
@@ -766,46 +766,57 @@ function bestAttack(c) {
 }
 
 function tradeChoices(total) {
-  if (total >= 10) return [['Inflict max','maximum','normal'], ['Suffer min','normal','minimum'], ['Ally opportunity','normal','normal']];
-  if (total >= 7) return [['Mark condition','normal','normal'], ['Foe opportunity','normal','normal'], ['Lose or break','normal','normal']];
-  return [['Inflict min','minimum','normal'], ['Suffer max','normal','maximum']];
+  if (total >= 10) return [['Inflict maximum damage','maximum'], ['Suffer minimum damage','normal'], ['Ally gets opportunity','normal']];
+  if (total >= 7) return [['Mark a Condition','normal'], ['Foe gets opportunity','normal'], ['Lose or break something','normal']];
+  return [['Inflict minimum damage','minimum'], ['Suffer maximum damage','normal']];
+}
+
+function tradeWeapons(c) {
+  return c.inventory.filter(i => i.equipped && i.weapon && parseDamageFormula(i.damage));
+}
+
+function tradeFormula(data) {
+  const source = data.get('weapon');
+  if (source !== 'custom') return parseDamageFormula(tradeWeapons(current()).find(i=>i.id===source)?.damage);
+  const count = Number(data.get('count')), sides = Number(data.get('sides')), modifier = Number(data.get('modifier'));
+  if (!Number.isInteger(count) || count < 1 || count > diceCountMax || !diceSides.includes(sides)
+    || !Number.isInteger(modifier) || modifier < diceBonusMin || modifier > diceBonusMax) return null;
+  return parseDamageFormula(`${count}d${sides}${modifier ? fmtSign(modifier) : ''}`);
+}
+
+function tradeResult(result, formula) {
+  return `<span class="trade-result-label">Damage inflicted</span>${result ? damageResultContent(result,formula)
+    : `<strong class="dice-result trade-placeholder">—</strong><div class="dice-minor">${esc(formula || 'Choose dice')}</div>`}`;
 }
 
 function openTrade(total) {
   if (!Number.isFinite(total)) return;
-  const weapons = current().inventory.filter(i => i.weapon && i.damage).sort((a,b) => Number(b.equipped)-Number(a.equipped));
+  const weapons = tradeWeapons(current());
   const choices = tradeChoices(total);
-  const presets = weapons.map(i => diceOption(i.id, weapons[0].id, i.name + ' · ' + i.damage)).join('');
-  modal('Trade Blows · ' + total, `<form id="exchange" class="block-stack" data-total="${total}">
-    <div class="trade-choices">${choices.map(([label],i) => `<button type="submit" class="btn primary" value="${i}">${label}</button>`).join('')}</div>
-    <div class="small muted">Tap a choice to resolve damage before armor. HP stays unchanged.</div>
-    <div id="exchange-result" aria-live="polite"></div>
-    ${presets ? rollSelect('Weapon', 'id="trade-weapon"', presets + '<option value="">Custom dice</option>') : ''}
-    <div class="field-grid">
-      <label><span class="field-label">Your damage</span><input class="input" name="outgoing" required value="${esc(weapons[0]?.damage || '1d6')}"></label>
-      <label><span class="field-label">Foe damage</span><input class="input" name="incoming" placeholder="GM rolls" value="${esc(trade?.foe || '')}"></label>
-    </div><small class="muted">Use dice like 1d8+2. Leave the foe blank for the GM.</small>
-    <div class="reference-body">${moveOutcome(referenceById.get('move-trade-blows'), total)}</div>
-  </form>`, 'exchange');
+  const selected = weapons[0]?.id || 'custom';
+  const presets = weapons.map(i => diceOption(i.id, selected, i.name+' · '+i.damage)).join('') + diceOption('custom',selected,'Custom dice');
+  modal('Trade Blows · '+total, `<form id="exchange" class="trade-form" data-total="${total}">
+    ${diceResultPanel('exchange-result', tradeResult(null,weapons[0]?.damage || '1d6'))}
+    ${rollSelect('Weapon', 'id="trade-weapon" name="weapon"', presets)}
+    <div id="trade-custom" ${selected==='custom'?'':'hidden'}>${dicePoolControls({count:1,sides:6,modifier:0})}</div>
+    <div class="trade-options">
+      ${rollSelect('Outcome choice', 'name="outcome" required', diceOption('','', 'Choose an outcome')+choices.map(([label],index)=>diceOption(index,'',label)).join(''))}
+      <button type="submit" class="btn primary btn-wide" id="exchange-roll" disabled>${ico('dice')} Roll Damage</button>
+    </div>
+  </form>`,'exchange');
 }
 
-function resolveTrade(form, index) {
-  const [,outMode,inMode] = tradeChoices(Number(form.dataset.total))[index];
+function updateTrade(form, roll = false) {
   const data = new FormData(form);
-  const outgoing = parseDamageFormula(data.get('outgoing'));
-  const foe = data.get('incoming')?.trim();
-  const incoming = parseDamageFormula(foe);
+  const choice = data.get('outcome');
+  const option = choice != null && choice !== '' ? tradeChoices(Number(form.dataset.total))[Number(choice)] : null;
+  const formula = tradeFormula(data);
   const output = document.getElementById('exchange-result');
-  if (!outgoing || (foe && !incoming)) {
-    output.textContent = 'Check dice, e.g. 1d6 or 2d4+1.';
-    return;
-  }
-  trade = {foe};
-  const show = (label, dice, mode) => `<div class="reference-outcome"><strong>${label} · ${mode}</strong>${dice ? damageResultContent(damageRoll(dice, mode), dice.formula) : '<p>GM resolves</p>'}</div>`;
-  output.innerHTML = show('Inflict', outgoing, outMode) + show('Suffer', incoming, inMode);
-  form.querySelectorAll?.('button').forEach(button => button.setAttribute('aria-pressed', String(Number(button.value) === index)));
+  document.getElementById('trade-custom').hidden = data.get('weapon') !== 'custom';
+  document.getElementById('exchange-roll').disabled = !option || !formula;
+  const result = roll && option && formula ? damageRoll(formula,option[1]) : null;
+  output.innerHTML = tradeResult(result, formula?.formula);
 }
-
 // Stable reference IDs keep one counter across the rules, shortcuts and character saves.
 const limitNames = {
   'ability-cleric-warpriest-0': ['Divine Shield','Rebuke'],
@@ -1380,7 +1391,7 @@ const referenceRolls = new Map([
 
 const referenceRollChoices = {
   'choose-stat': ['Stat', [['', 'Choose a stat'], ...attributes.map(stat => [stat, stat])]],
-  trade: ['Attack stat', [['', 'Choose an attack stat'], ['STR', 'STR · melee'], ['DEX', 'DEX · ranged or precise']]],
+  trade: ['Attack stat', [['', 'Choose stat'], ['STR', 'STR'], ['DEX', 'DEX']]],
   questions: ['Yes answers', [[0, '0'], [1, '1'], [2, '2'], [3, '3']]],
   pace: ['Travel pace', [['', 'Choose a pace'], [-1, 'Quickly · −1'], [1, 'Regular · +1'], [2, 'Slow & careful · +2']]],
   conditions: ['Conditions marked', [[1, '1'], [2, '2'], [3, '3']]],
@@ -1446,7 +1457,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
     <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
-      ${code === "trade" ? `<button type="button" class="btn" id="${prefix}-damage" data-action="trade-damage" data-total="${result?.total ?? ""}" ${result ? "" : "disabled"}>Damage</button>` : ""}</div>
+      ${code === "trade" ? `<button type="button" class="btn primary btn-wide" id="${prefix}-damage" data-action="trade-damage" data-total="${result?.total ?? ""}" ${result && !spec.problem ? "" : "hidden disabled"}>${ico("dice")} Damage</button>` : ""}</div>
     <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
 }
@@ -1481,6 +1492,7 @@ function updateReferenceRoll(form, roll = false) {
   if (code === 'trade') {
     const button = document.getElementById(prefix + '-damage');
     button.disabled = !result;
+    button.hidden = !result;
     button.dataset.total = result?.total ?? '';
   }
   const output = document.getElementById(`${prefix}-result`);
@@ -1890,7 +1902,6 @@ function resetCharacterTools() {
   rollType = c.className === 'Wizard' ? 'move-cast-a-spell' : 'move-trade-blows';
   pathClassFilter = ''; pathOnly = ''; growthSection = 'paths';
   selectedSection.play = 'roll';
-  trade = null;
   sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
 }
 
@@ -2363,7 +2374,7 @@ function refreshInventoryEffects(c) {
   playDamage = {};
 }
 function handleAction(a){const c=current(),kind=a.dataset.action;switch(kind){
-case 'trade-damage': if (a.dataset.total !== '') openTrade(Number(a.dataset.total)); break;
+case 'trade-damage': if (a.dataset.total !== '') { if (!a.closest('#modal')) castTrigger = a; openTrade(Number(a.dataset.total)); } break;
 case 'renew': renew(c,a.dataset.period); break;
 case 'limit-use': {
   const entry = referenceById.get(a.dataset.key.split(':')[0]);
@@ -2542,7 +2553,7 @@ if (a.id === 'advancement-kind') {
 }
 if (a.id === 'single-path-filter') { pathOnly = a.value; render(); return; }
 if (a.id === 'multiclass-filter') { pathOnly = ''; pathClassFilter = a.value; render(); return; }
-if (a.id === 'trade-weapon') a.form.elements.outgoing.value = current().inventory.find(i => i.id === a.value)?.damage || '';
+if (a.form?.id === 'exchange') { updateTrade(a.form); return; }
 if (a.id === 'rules-family' && screen === 'play') {
   playRulesFamily = a.value;
   document.getElementById('rules-results').innerHTML = rulesResults();
@@ -2574,10 +2585,6 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
-  if (e.target.name === 'outgoing' && e.target.form?.id === 'exchange') {
-    const weapon = document.getElementById('trade-weapon');
-    if (weapon) weapon.value = '';
-  }
   if (e.target.id === 'equipment-search') {
     equipmentQuery = e.target.value;
     document.getElementById('rules-results').innerHTML = rulesResults();
@@ -2640,7 +2647,7 @@ if (e.target.id === 'alwyn-form') {
   saveAlwynProfile(e.target);
   return;
 }
-if (e.target.id === 'exchange') { e.preventDefault(); resolveTrade(e.target, Number(e.submitter?.value || 0)); return; }
+if (e.target.id === 'exchange') { e.preventDefault(); updateTrade(e.target, true); return; }
 if(e.target.id === 'character-record-form') {
   e.preventDefault();
   const {key, id} = e.target.dataset;

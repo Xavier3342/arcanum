@@ -510,7 +510,7 @@ html { -webkit-tap-highlight-color: transparent; }
 .inventory-meta { align-items: center; }
 .inventory-meta .uses-badge { order: -1; font-size: 15px; }
 .item-description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
-.limit-row, .roll-actions, .equipment-search, .trade-choices, #exchange-result {
+.limit-row, .roll-actions, .equipment-search {
   display: grid;
   align-items: center;
   gap: 8px;
@@ -525,13 +525,6 @@ html { -webkit-tap-highlight-color: transparent; }
 .limit-link { text-align: left; font: inherit; font-weight: 600; color: var(--text); border: 0; background: transparent; padding: 0; cursor: pointer; min-height: 44px; }
 .limit-link:hover { color: var(--accent); }
 .limit-row .btn { min-width: 62px; padding-inline: 10px; }
-.roll-actions:has(> :only-child) { grid-template-columns: 1fr; }
-.trade-choices { grid-template-columns: repeat(auto-fit,minmax(80px,1fr)); }
-.trade-choices .btn { padding: 8px; height: 100%; white-space: normal; }
-.trade-choices:has([aria-pressed]) [aria-pressed=false] { background: var(--surface-2); color: var(--muted); }
-#exchange-result { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; }
-#exchange-result:empty { display:none; }
-#exchange-result .dice-result { font-size: 36px; }
 .equipment-search { grid-template-columns: 1.2fr 1fr; }
 .equipment-search > * { min-width: 0; width: 100%; }
 .build-grid { margin-top: 16px; align-items: start; }
@@ -571,10 +564,7 @@ html { -webkit-tap-highlight-color: transparent; }
   }
 }
 @media (max-width: 370px) {
-  .trade-choices { grid-template-columns: 1fr; gap: 5px; }
-  .trade-choices .btn { min-height: 44px; }
-  #exchange-result .reference-outcome > strong { display: block; min-height: 40px; }
-}
+      }
 
 /* Compact move counters, level-by-level advancements and path selection. */
 #limit-controls:empty { display: none; }
@@ -607,3 +597,28 @@ html { -webkit-tap-highlight-color: transparent; }
 .growth-nav button { flex: 1; min-height: 44px; font: inherit; font-weight: 650; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .growth-nav button[aria-pressed=true] { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
 #limit-controls .limit-row { grid-template-columns: minmax(0,1fr) auto auto; }
+
+/* One damage result, with the choices and roll at the bottom of the dialog. */
+.roll-actions { grid-template-columns: minmax(0,1fr); }
+.roll-actions:has(> [data-action="trade-damage"]:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; }
+.roll-actions > button { min-width: 0; justify-content: center; }
+.roll-actions > [hidden] { display: none !important; }
+.modal[data-view="exchange"] { width: min(100%,430px); }
+.trade-form { display: grid; gap: 12px; }
+.trade-form select { width: 100%; min-width: 0; }
+.trade-form .dice-controls > label { min-width: 0; }
+.trade-result-label { color: var(--muted); font-size: 13px; font-weight: 600; }
+#exchange-result { min-height: 154px; align-content: center; }
+#exchange-result .trade-placeholder { opacity: .6; }
+.trade-options { display: grid; gap: 10px; }
+.trade-options .btn { min-height: 46px; }
+.trade-options .field-label { color: var(--muted); font-size: 12px; }
+@media(max-width: 720px) {
+  #modal-scrim:has(.modal[data-view="exchange"]) { align-items: flex-end; }
+  .modal[data-view="exchange"] { padding: 16px; }
+  .modal[data-view="exchange"] .modal-head { margin-bottom: 12px; }
+}
+@media(max-width: 420px) {
+  .roll-actions:has(> [data-action="trade-damage"]:not([hidden])) .btn { padding-inline: 5px; font-size: 12px; }
+  .roll-actions:has(> [data-action="trade-damage"]:not([hidden])) .btn svg { display: none; }
+}
