@@ -137,7 +137,8 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   roll('ability-paladin-inquisitor-2', {extra: 'normal'});
   assert.match(outcome(), /Partial success.*speak or cast spells/s);
   roll('move-trade-blows', {choice: 'STR', extra: 'normal'});
-  assert.match(outcome(), /Partial success.*fleeting opportunity.*inflict your dmg/s);
+  assert.match(outcome(), /Partial success.*data-action="trade-damage".*fleeting opportunity/s);
+  assert.doesNotMatch(outcome(), /After choices have been made/);
   roll('ability-ranger-scout-3', {extra: 'normal'});
   assert.match(outcome(), /Full success.*overcome it flawlessly.*gain 2 Uses/s);
 });
@@ -492,7 +493,7 @@ test('a spell can save a damage formula and roll separately from weapon moves', 
   app.click('close-modal');
   app.click('nav', {screen: 'play'});
   app.change('', {id: 'dice-type', value: 'move-trade-blows'});
-  assert.match(app.screen(), /data-action="trade-damage"/);
+  assert.doesNotMatch(app.screen(), /data-action="trade-damage"/);
   app.click('quick-roll');
   app.submit('quick-damage-form', {formula: 'd8+2', mode: 'minimum'});
   assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">3</);
@@ -1123,20 +1124,26 @@ test('Trade Blows supports the same custom dice controls and excludes unequipped
   assert.doesNotMatch(app.element('modal-content').innerHTML,/id="trade-custom" hidden/);
 });
 
-test('Damage is hidden until Trade Blows has a valid result and clears if roll fields change', () => {
+test('Trade Blows result opens damage, omits the follow-up line and clears when fields change', () => {
   const app=bardApp();
   app.click('nav',{screen:'play'});
   assert.match(app.screen(),/value="DEX" selected>DEX<\/option>/);
   assert.doesNotMatch(app.screen(),/ranged or precise|STR · melee/);
-  assert.match(app.screen(),/id="play-roll-damage"[^>]*hidden disabled/);
+  assert.doesNotMatch(app.screen(),/data-action="trade-damage"/);
   app.submit('play-roll-form',{choice:'DEX',extra:'normal'},{id:'move-trade-blows'});
-  assert.equal(app.element('play-roll-damage').hidden,false);
-  assert.equal(app.element('play-roll-damage').dataset.total,10);
+  const outcome = () => app.element('play-roll-outcome');
+  assert.equal(outcome().hidden,false);
+  assert.match(outcome().innerHTML,/reference-outcome hit.*data-action="trade-damage" data-total="10"/s);
+  assert.doesNotMatch(outcome().innerHTML,/After choices have been made/);
+  app.click('trade-damage',{total:'10'});
+  assert.equal(app.element('modal').dataset.view,'exchange');
+  app.click('close-modal');
   app.click('nav',{screen:'sheet'});
   app.click('nav',{screen:'play'});
-  assert.doesNotMatch(app.screen(),/id="play-roll-damage"[^>]*hidden/);
+  assert.match(app.screen(),/id="play-roll-outcome".*data-action="trade-damage" data-total="10"/s);
   app.change('',{form:{id:'play-roll-form',dataset:{id:'move-trade-blows'},fields:{choice:'STR',extra:'normal'}}});
-  assert.equal(app.element('play-roll-damage').hidden,true);
+  assert.equal(outcome().hidden,true);
+  assert.equal(outcome().innerHTML,'');
 });
 
 test('Limited uses persist across Moves and reload, with separate reset periods', () => {

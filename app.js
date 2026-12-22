@@ -1267,11 +1267,11 @@ function referenceSections(body) {
   return {intro, outcomes};
 }
 
-function referenceOutcomeCard(range, content) {
+function referenceOutcomeCard(range, content, action = '') {
   const label = {'10+': 'Full success', '7-9': 'Partial success', '6-': 'Miss'}[range];
   const type = {'10+': 'hit', '7-9': 'partial', '6-': 'miss'}[range] || '';
   return '<section class="reference-outcome ' + type + '"><h3>' + esc(range) +
-    (label ? ' \u00b7 ' + label : '') + '</h3>' + content + '</section>';
+    (label ? ' \u00b7 ' + label : '') + action + '</h3>' + content + '</section>';
 }
 
 function referenceText(body) {
@@ -1352,12 +1352,14 @@ function moveOutcome(entry, total) {
       const partial = outcomes.find(outcome => outcome.range === '7-9')?.text || '';
       details += referenceParagraphs(partial.replace(/^only one:\s*/i, 'Available tags: '));
     }
-    return referenceOutcomeCard(part.range, details);
+    const action = entry.id === 'move-trade-blows'
+      ? `<button type="button" class="trade-outcome-trigger" data-action="trade-damage" data-total="${total}" aria-haspopup="dialog">Damage ${ico('chevron')}</button>` : '';
+    return referenceOutcomeCard(part.range, details, action);
   });
   if (['ability-paladin-questing-knight-4', 'ability-ranger-scout-3'].includes(entry.id)) {
     cards.unshift(moveOutcome(referenceById.get('move-defy-danger'), total));
   }
-  if (after) cards.push(referenceParagraphs(after));
+  if (after && entry.id !== 'move-trade-blows') cards.push(referenceParagraphs(after));
   if (entry.id === 'move-unearth-secrets') cards.push('<p>You discover something on every result. The GM tells you what.</p>');
   if (cards.length) return cards.join('');
   if (entry.id === 'ability-cleric-oracle-0') return '<p>Keep this result as your Fate Die.</p>';
@@ -1456,8 +1458,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
       ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, answers))}</div>` : ''}
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
-    <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button>
-      ${code === "trade" ? `<button type="button" class="btn primary btn-wide" id="${prefix}-damage" data-action="trade-damage" data-total="${result?.total ?? ""}" ${result && !spec.problem ? "" : "hidden disabled"}>${ico("dice")} Damage</button>` : ""}</div>
+    <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button></div>
     <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
 }
@@ -1488,12 +1489,6 @@ function updateReferenceRoll(form, roll = false) {
     } else {
       result = resolveMoveRoll(spec);
     }
-  }
-  if (code === 'trade') {
-    const button = document.getElementById(prefix + '-damage');
-    button.disabled = !result;
-    button.hidden = !result;
-    button.dataset.total = result?.total ?? '';
   }
   const output = document.getElementById(`${prefix}-result`);
   output.innerHTML = diceResultContent(result, referenceRollCaption(spec));
