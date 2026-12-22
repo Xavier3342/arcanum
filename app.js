@@ -128,7 +128,7 @@ let castTrigger;
 let libraryTrigger;
 let libraryReturn;
 let hideUnavailable = false;
-let playDamage = {}, playDamagePreset = '', pathClassFilter = '', equipmentQuery = '', toolOwner = '', trade = null;
+let playDamage = {}, playDamagePreset = '', pathClassFilter = '', pathOnly = '', growthSection = 'paths', equipmentQuery = '', toolOwner = '', trade = null;
 const spellCategories = ['Defense', 'Mobility', 'Control', 'Attack', 'Utility', 'Other'];
 const diceSides = [3, 4, 6, 8, 10, 12, 20];
 const currentCharacter=()=>db.characters.find(c=>c.id===db.activeId)||db.characters[0];
@@ -137,7 +137,7 @@ const ages = [
   {id: 'noble', name: 'The Noble', years: '25–30', style: 'Grand Illusionist', stat: 'CHA', schools: ['Illusion', 'Enchantment', 'Evocation']},
   {id: 'sage', name: 'The Sage', years: '60–70', style: 'Immovable Archmage', stat: 'WIS', schools: ['Illusion', 'Divination', 'Abjuration']},
 ];
-const ageFields = ['name', 'stats', 'origins', 'prepared', 'paths', 'moves', 'conditions', 'permanentConditions', 'forgotten', 'notes', 'backstory', 'sessionNotes', 'advancements', 'advancementNotes', 'buildPlan'];
+const ageFields = ['name', 'stats', 'origins', 'prepared', 'paths', 'moves', 'conditions', 'permanentConditions', 'forgotten', 'notes', 'backstory', 'sessionNotes', 'advancements', 'advancementNotes', 'buildPlan', 'levelChoices'];
 const activeAge = () => ages.find(age => age.id === db.age) || ages[0];
 function characterName(c) {
   if (!c.alwyn) return c.name || 'Unnamed Wizard';
@@ -650,21 +650,20 @@ function migrateInventory(character) {
 }
 
 function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),stats=CONDITIONS.reduce((a,x)=>(a[x.stat]=x.name,a),{});return `<div class="page-actions hide-mobile"><button class="btn" data-action="print">${ico('printer')} Print</button></div>` +
-`<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div><div class="hero-controls">${field('Character name','name',c.name,'Your Wizard')}${field('Pronouns','pronouns',c.pronouns,'they/them')}${field('Player name','player',c.player,'Optional')}</div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
+`<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div><div class="hero-controls">${field('Character name','name',c.name,'Your Wizard')}</div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
 `<div class="cols-2" style="margin-top:18px"><div class="block-stack">
-${ageRoleplay()}${!c.alwyn ? backstoryCard(c) : ''}${CLASS_RULES[c.className || 'Wizard'] ? infoCard(CLASS_RULES[c.className || 'Wizard'].startingMove || 'Starting move', '<p class="para">' + esc(CLASS_RULES[c.className || 'Wizard'].startingDescription) + '</p>') : ''}
+${ageRoleplay()}${CLASS_RULES[c.className || 'Wizard'] ? infoCard(CLASS_RULES[c.className || 'Wizard'].startingMove || 'Starting move', '<p class="para">' + esc(CLASS_RULES[c.className || 'Wizard'].startingDescription) + '</p>') : ''}
 ${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>`<div class="stat"><div class="stat-name">${stat}</div><div class="stat-value"><button data-action="stat" data-stat="${stat}" data-delta="-1" aria-label="Decrease ${stat}">−</button><span>${fmtSign(effectiveStat(c, stat))}</span><button data-action="stat" data-stat="${stat}" data-delta="1" aria-label="Increase ${stat}">+</button></div>${equipmentBonus(c, stat) ? `<div class="micro muted">Gear ${fmtSign(equipmentBonus(c, stat))}</div>` : ''}${c.conditions[stats[stat]]!=='clear'?'<div class="stat-penalty">Disadvantage</div>':'<div class="micro subtle">&nbsp;</div>'}</div>`).join('')}</div><div class="footnote" style="margin-top:11px">The level-1 starting spread is +2, +1, 0, 0, −1. Adjust values when you gain stat advancements; allocation is not enforced automatically.</div>`)}
-${infoCard('Character background',`<div class="field-grid">${field('Ancestry','origins.ancestry',c.origins.ancestry,'Elf, dwarf, human…')}${field('Community','origins.community',c.origins.community,'Arcane academy…')}${field('Background','origins.background',c.origins.background,'Former occupation…')}<label class="input-wrap full"><span class="field-label">Appearance / look</span><textarea data-bind="origins.look" placeholder="Outfit, eyes, markings, focus, demeanor…">${esc(c.origins.look)}</textarea></label></div>`)}
 </div><div class="block-stack">
 ${infoCard('Hit points & armor',`<div class="meter-row"><div><div class="field-label">Current HP</div><div class="meter-value">${clamp(c.hp,0,mx)} <span>/ ${mx}</span></div></div><div class="hp-ctrl"><button class="step-btn" data-action="hp" data-delta="-1" aria-label="Lose one HP">−</button><button class="step-btn" data-action="hp" data-delta="1" aria-label="Gain one HP">+</button></div></div><div class="progress"><div class="progress-fill" style="width:${clamp(c.hp/mx*100,0,100)}%"></div></div><div class="flex-spread"><span class="micro muted">Armor: <strong style="color:var(--text)">${armor(c)}</strong></span><span class="micro muted">Max HP: ${mx}</span></div><div class="field-grid" style="margin-top:15px">${field('Extra max HP modifier','hpBonus',c.hpBonus,'0','number')}${field('Extra Armor modifier','armorBonus',c.armorBonus,'0','number')}</div><div class="flex-row" style="margin-top:12px"><button class="btn" data-action="heal-full">${ico('heart')} Full heal</button><button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button></div>`)}
 ${conditionsPanel(c)}
-${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · Five XP to level up</div><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div><div class="flex-row" style="margin-top:14px"><button class="btn tiny" data-action="xp-minus">−1 XP</button><button class="btn tiny" data-action="xp-plus">+1 XP</button><div class="spacer"></div>${c.xp>=5?`<button class="btn primary tiny" data-action="level-up">Level up</button>`:''}</div><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
+${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · Five XP to level up</div><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div><div class="flex-row" style="margin-top:14px"><button class="btn tiny" data-action="xp-minus">−1 XP</button><button class="btn tiny" data-action="xp-plus">+1 XP</button><div class="spacer"></div>${c.xp>=5?`<button class="btn primary tiny" data-action="level-up">Level up</button>`:''}</div><button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
 </div></div>`;
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
-  play: [['roll', 'Roll'], ['ready', 'Ready'], ['moves', 'Moves']],
+  play: [['roll', 'Roll'], ['moves', 'Moves']],
   notes: [['journal', 'Shared journal'], ['struggle', 'Struggle'], ['relationships', 'Relationships']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
@@ -856,40 +855,14 @@ function setSpent(c, limit, spent) {
   else (c.spent ||= {})[limit.key] = spent;
 }
 
-function limitRow(limit, link = false) {
+function limitRow(limit) {
   const label = esc(limit.label);
   const counter = limit.period === "pool";
   return `<div class="limit-row">
-    ${link ? `<button class="limit-link" data-action="reference-open" data-id="${esc(limit.id)}">${label}</button>` : `<strong>${label}</strong>`}
-    <span class="uses-badge">${limit.left}/${limit.max}${counter || link ? "" : " · "+limit.period}</span>
+    <span>${label}</span>
+    <span class="small muted limit-counter">${limit.left}/${limit.max}${counter ? "" : " · "+limit.period}</span>
     ${counter ? `<div class="pool-controls">${[-1,1].map(delta => `<button class="btn" data-action="limit-use" data-key="${esc(limit.key)}" data-delta="${delta}" aria-label="${delta > 0 ? "Add" : "Remove"} one ${label}" ${limit.left + delta < 0 || limit.left + delta > limit.max ? "disabled" : ""}>${delta > 0 ? "+" : "−"}</button>`).join("")}</div>` : `<button class="btn" data-action="limit-use" data-key="${esc(limit.key)}">${limit.left ? "Use" : "Reset"}</button>`}
   </div>`;
-}
-
-function readyCard(c) {
-  const known = new Set(['move-make-camp', ...coreMoves.map(e => e.id)]);
-  characterAbilities(c).forEach(({ability}) => known.add(ability.id));
-  const struggle = currentStruggle(c);
-  if (struggle && !struggle.resolved) known.add(struggle.id);
-  const limits = tableReference
-    .filter(entry => known.has(entry.id) || entry.id.startsWith('bond-'))
-    .flatMap(entry => limitsFor(entry,c))
-    .filter(l => known.has(l.id) || c.spent?.[l.key] != null);
-  const items = c.inventory.filter(i => i.maxUses);
-  return `<section class="card block-stack ready-card">
-    <div class="flex-spread"><h2>Ready actions</h2><button class="btn primary" data-action="renew" data-period="scene">Next scene</button></div>
-    ${['scene','session','pool'].map(period => {
-      const rows = limits.filter(l => l.period === period);
-      return rows.length ? `<div class="group-list"><span class="field-label">${period === "pool" ? "Class resources" : "Per "+period}</span>${rows.map(l => limitRow(l,true)).join('')}</div>` : '';
-    }).join('')}
-    <button class="btn" data-action="renew" data-period="session">New session</button>
-    <h2>Limited items</h2>
-    <div class="group-list">${items.map(i => `<div class="limit-row">
-      <button class="limit-link" data-action="inventory-open" data-id="${esc(i.id)}">${esc(i.name)}</button>
-      <span class="uses-badge">${i.uses}/${i.maxUses}${i.refresh ? ' · '+i.refresh : ''}</span>
-      <button class="btn" data-action="inventory-use" data-id="${esc(i.id)}" ${i.uses ? '' : 'disabled'}>Use</button>
-    </div>`).join('') || '<span class="muted">No limited items in inventory.</span>'}</div>
-  </section>`;
 }
 
 function renew(c, period) {
@@ -900,14 +873,15 @@ function renew(c, period) {
   for (const item of c.inventory) {
     if (item.refresh && (period === 'session' || item.refresh === 'scene')) item.uses = item.maxUses;
   }
-  save(); render(); toast(period === 'scene' ? 'Scene uses refreshed.' : 'New session started.');
+  save(); render();
+  if (document.getElementById("modal").dataset.view === "quick-status") document.getElementById("modal-content").innerHTML = quickStatusContent();
+  toast(period === 'scene' ? 'Scene uses refreshed.' : 'New session started.');
 }
 
 function renderPlay() {
   return `<div class="play-workspace">
     <div class="play-layout">
       ${workspacePanel('play', 'roll', playRollCard())}
-      ${selectedSection.play === 'ready' ? readyCard(current()) : ''}
       ${selectedSection.play === 'moves' ? renderRules() : ''}
     </div>
     ${workspaceNav('play')}
@@ -970,7 +944,7 @@ function quickStatusContent() {
     ${conditionsPanel(c, true)}
     <div class="quick-status-actions">
       <button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button>
-      <button class="btn" data-action="permanent-conditions">Permanent conditions</button>
+      <button class="btn" data-action="renew" data-period="scene">Next scene</button>
       ${conditionCount(c) >= CONDITIONS.length ? '<button class="btn danger" data-action="reach-limit">Reach Your Limit</button>' : ''}
     </div>
   </div>`;
@@ -1159,7 +1133,7 @@ function rulesResults() {
 
 function referenceButton(entry, name = entry.name, detail = entry.ability ? entry.group + ' · ' + entry.ability : entry.group) {
   return `<button class="reference-entry reference-open" data-action="reference-open" data-id="${esc(entry.id)}" aria-haspopup="dialog">
-    <span><strong>${esc(name)}</strong>${limitsFor(entry,current()).map(l => `<small class="uses-badge">${l.left}/${l.max} · ${esc(l.period === "pool" ? l.label : l.period)}</small>`).join("")}${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${ico('chevron')}
+    <span><strong>${esc(name)}</strong>${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${ico('chevron')}
   </button>`;
 }
 
@@ -1539,9 +1513,9 @@ function openReference(id, trigger) {
   ].filter(Boolean) : [];
   modal(entry.name, `<div class="reference-dialog">
     <p class="small muted">${esc(entry.ability ? entry.group + ' · ' + entry.ability : entry.group)}</p>
-    <div id="limit-controls">${limitsFor(entry,current()).map(l => limitRow(l)).join("")}</div>
     ${chips.length ? `<div class="pillbar">${chips.map(chip => pill(chip)).join('')}</div>` : ''}
     <div class="reference-body">${referenceText(entry.body)}</div>
+    <div id="limit-controls">${limitsFor(entry,current()).map(l => limitRow(l)).join("")}</div>
     ${entry.notes ? `<section class="reference-body reference-notes" id="reference-notes"><h3>${entry.category === "Classes" ? "Advancement choices" : "At the table"}</h3>${entry.category === "Classes" ? advancementTiers(entry.notes) : referenceText(entry.notes)}</section>` : ''}
     ${entry.links ? `<div class="group-list">${entry.links.map(([target, name]) =>
       `<button class="btn reference-open" data-action="reference-open" data-id="${esc(target)}">${esc(name)}${ico('chevron')}</button>`).join('')}</div>` : ''}
@@ -1655,38 +1629,153 @@ function trackStruggle(id) {
 }
 
 
+// Level records are separate from the character sheet, so recording an older
+// advancement can never accidentally apply the same stat or ability twice.
+const advancementLabels = {
+  stat2: '+1 Stat (max +2)', path: 'Gain a class Path', struggle: 'Reveal a Struggle',
+  move: 'Gain a Path Move', multiclass: 'Multiclass Path', item: 'Obtain a magic item',
+  stat3: '+1 Stat (max +3)', artifact: 'Obtain an Artifact', class: 'Change your Class'
+};
+
+function advancementSlots(c) {
+  const notes = referenceById.get('class-' + c.className.toLowerCase())?.notes || '';
+  let unlock = 2;
+  return notes.split(/\n\s*\n/).flatMap(line => {
+    const tier = line.match(/^From Level (\d+) onwards/i);
+    if (tier) unlock = Number(tier[1]);
+    const count = (line.match(/☐/g) || []).length;
+    if (!count && !line.includes('✦ Change your Class')) return [];
+    const kind = line.includes('+1 to any Stat') ? (line.includes('max +3') ? 'stat3' : 'stat2')
+      : line.includes('Multiclass') ? 'multiclass'
+      : line.includes('Gain a Path Move') ? 'move'
+      : line.includes('Gain a Path from your Class') ? 'path'
+      : line.includes('Reveal a Struggle') ? 'struggle'
+      : line.includes('Obtain a magic item') ? 'item'
+      : line.includes('Obtain an Artifact') ? 'artifact'
+      : line.includes('Change your Class') ? 'class' : null;
+    return kind ? [{kind, unlock, count: kind === 'class' ? Infinity : count}] : [];
+  });
+}
+
+function levelRecords(c) {
+  const raw = c.levelChoices || {};
+  return Object.fromEntries(Object.entries(raw).filter(([level,v]) =>
+    Number.isInteger(Number(level)) && Number(level) >= 2 && Number(level) <= 99 &&
+    Object.hasOwn(advancementLabels,v?.kind) && typeof v.detail === 'string'));
+}
+
+function tallyAdvancements(c, records = levelRecords(c), through = c.level) {
+  const slots = advancementSlots(c);
+  const capacity = {}, used = {};
+  for (const slot of slots) if (slot.unlock <= through)
+    capacity[slot.kind] = (capacity[slot.kind] || 0) + slot.count;
+  let valid = true;
+  for (const [level,record] of Object.entries(records).sort(([a],[b])=>Number(a)-Number(b))) {
+    if (Number(level) > through) continue;
+    used[record.kind] = (used[record.kind] || 0) + 1;
+    const eligible = slots.filter(slot => slot.kind === record.kind && slot.unlock <= Number(level))
+      .reduce((sum,slot)=>sum+slot.count,0);
+    if (used[record.kind] > eligible) valid = false;
+  }
+  return {capacity,used,valid};
+}
+
+function legalLevelChoices(c, level) {
+  const records = levelRecords(c);
+  delete records[level];
+  return Object.keys(advancementLabels).filter(kind =>
+    tallyAdvancements(c,{...records,[level]:{kind,detail:''}}).valid);
+}
+
+function advancementSuggestions(c, kind) {
+  const paths = allClassPaths();
+  switch(kind) {
+    case 'stat2': case 'stat3': return attributes;
+    case 'path': return paths.filter(p=>p.className===c.className).map(p=>p.name);
+    case 'multiclass': return paths.filter(p=>p.className!==c.className).map(p=>p.className+' · '+p.name);
+    case 'move': return paths.filter(p=>p.className===c.className || c.paths.includes(p.key))
+      .flatMap(p=>p.moves.map(m=>p.name+' · '+m.name));
+    case 'struggle': return tableReference.filter(e=>e.group==='Struggle').map(e=>e.name);
+    case 'item': case 'artifact': return tableReference.filter(e=>e.family===(kind==='item'?'Magic items':'Artifacts')).map(e=>e.name);
+    case 'class': return Object.keys(CLASS_RULES).filter(k=>k!==c.className);
+    default: return [];
+  }
+}
+
+function detailSuggestions(c, kind) {
+  return advancementSuggestions(c,kind).map(s=>`<option value="${esc(s)}"></option>`).join('');
+}
+
+function openLevelChoice(level) {
+  const c = current();
+  if (!Number.isInteger(level) || level < 2 || level > c.level) return;
+  const record = levelRecords(c)[level];
+  const legal = legalLevelChoices(c,level);
+  const selected = record?.kind || '';
+  modal('Level ' + level + ' advancement', `<form id="advancement-form" data-level="${level}" class="block-stack">
+    <label><span class="field-label">Advancement</span><select name="kind" id="advancement-kind" required>
+      <option value="">Choose an advancement</option>
+      ${Object.entries(advancementLabels).map(([kind,label])=>`<option value="${kind}" ${kind===selected?'selected':''} ${legal.includes(kind)?'':'disabled'}>${esc(label)}${legal.includes(kind)?'':' · unavailable'}</option>`).join('')}
+    </select></label>
+    <label><span class="field-label">Specific choice</span><input class="input" name="detail" id="advancement-detail" list="advancement-suggestions" maxlength="240" placeholder="e.g. DEX or Diplomat" value="${esc(record?.detail || '')}" required>
+      <datalist id="advancement-suggestions">${detailSuggestions(c,selected)}</datalist></label>
+    <p class="small muted">Records your choice. Apply stat and ability changes on the Sheet or Paths if needed.</p>
+    <div class="modal-actions">${record ? `<button type="button" class="btn" data-action="advancement-clear" data-level="${level}">Clear record</button>` : ''}
+      <button class="btn primary" type="submit">Record choice</button></div>
+    <p id="advancement-error" class="small muted" role="status"></p>
+  </form>`,'advancement');
+}
+
+function advancementCard(c) {
+  const records = levelRecords(c);
+  const levels = Array.from({length:Math.max(0,c.level-1)},(_,i)=>i+2);
+  const recorded = levels.filter(level=>records[level]).length;
+  const {capacity,used,valid} = tallyAdvancements(c);
+  const slots = advancementSlots(c);
+  return infoCard('Advancements', `<div class="flex-spread"><span class="small muted">${recorded}/${levels.length} level-up choices recorded</span>
+    <button class="btn tiny" data-action="reference-open" data-id="class-${esc(c.className.toLowerCase())}" data-jump="advancements">Full rules</button></div>
+    ${recorded<levels.length ? '<p class="small muted">Record past level-ups for accurate remaining picks.</p>' : ''}
+    ${!valid ? '<p class="small muted">Some recorded choices exceed their level requirements. Review your records.</p>' : ''}
+    <div class="level-records">${levels.map(level=>`<button type="button" class="level-record" data-action="advancement-edit" data-level="${level}">
+      <span class="level-record-number">Lv ${level}</span>
+      <span>${records[level] ? `<strong>${esc(records[level].detail)}</strong><small class="muted">${esc(advancementLabels[records[level].kind])}</small>` : '<span class="muted">Choose advancement</span>'}</span>
+      ${ico('chevron')}
+    </button>`).join('') || '<p class="small muted">Your first advancement is at level 2.</p>'}</div>
+    <h3 class="advancement-heading">Remaining options</h3>
+    <div class="advancement-options">${Object.entries(advancementLabels).map(([kind,label])=>{
+      const total=capacity[kind]||0, spent=used[kind]||0;
+      const next=slots.find(s=>s.kind===kind&&s.unlock>c.level);
+      if (!total&&!next) return '';
+      return `<div class="advancement-option"><span>${esc(label)}${next&&total?`<small class="muted">More at level ${next.unlock}</small>`:''}</span>
+        <span class="small ${total>spent?'':'muted'}">${total===Infinity?'Available':total ? Math.max(0,total-spent)+' / '+total+' left' : 'Level '+next.unlock}</span></div>`;
+    }).join('')}</div>`);
+}
+
+function allClassPaths() {
+  return Object.values(CLASS_RULES).flatMap(rule => rule.paths.map(path => ({...path, className:rule.name, key:rule.name === 'Wizard' ? path.name : rule.name + '::' + path.id})));
+}
+
 function renderClassPaths() {
   const c = current();
   const ownClass = c.className || 'Wizard';
-  const paths = Object.values(CLASS_RULES).flatMap(rule => rule.paths.map(path => ({...path, className:rule.name, key:rule.name === 'Wizard' ? path.name : rule.name + '::' + path.id})));
-  const plan = Array.isArray(c.buildPlan) ? c.buildPlan : [];
-  const planButton = key => `<button class="btn plan-btn" data-action="plan" data-key="${esc(key)}" aria-pressed="${plan.includes(key)}">${plan.includes(key) ? 'Planned' : '+ Plan'}</button>`;
-  const options = new Map();
-  for (const path of paths) {
-    if (!c.paths.includes(path.key)) options.set(path.key,path.name);
-    for (const move of path.moves) {
-      const id = pathMoveKey(path,move);
-      if (!c.moves.includes(id)) options.set(id,path.name+' · '+move.name);
-    }
-  }
   const others = Object.keys(CLASS_RULES).filter(name => name !== ownClass);
-  const planned = plan.filter(key => options.has(key));
-  return infoCard(esc(ownClass)+' · Level '+c.level, `<div class="flex-spread">
-    <button class="btn" data-action="reference-open" data-id="class-${esc(ownClass.toLowerCase())}" data-jump="advancements" aria-haspopup="dialog">Level-up options</button>
-    <button class="btn" data-action="path-class" data-class="${pathClassFilter ? '' : others[0]}">${pathClassFilter ? 'Back to '+esc(ownClass) : 'Multiclass'}</button></div>
-    <h3>Build plan</h3>
-    ${planned.length ? `<ol class="build-list">${planned.map(key => `<li>${esc(options.get(key))} ${planButton(key)}</li>`).join('')}</ol>` : '<p class="small muted">Plan paths and moves in the order you want them. Only Acquire and Learn change your abilities.</p>'}
-    ${pathClassFilter ? `<label><span class="field-label">Multiclass paths</span><select id="multiclass-filter">${opts(others,pathClassFilter)}</select></label>` : ''}`) +
-    `<div class="reference-grid build-grid">${paths.filter(path => pathClassFilter ? path.className === pathClassFilter : path.className === ownClass || c.paths.includes(path.key)).map(path => {
+  const paths = allClassPaths().filter(path => pathClassFilter ? path.className === pathClassFilter : path.className === ownClass || c.paths.includes(path.key));
+  const selected = paths.some(p=>p.key===pathOnly) ? pathOnly : '';
+  const nav = `<nav class="workspace-nav growth-nav" aria-label="Growth sections">${["paths","advancements"].map(section=>`<button type="button" data-action="growth-section" data-section="${section}" aria-pressed="${growthSection===section}">${section==="paths"?"Paths":"Advancements"}</button>`).join("")}</nav>`;
+  if (growthSection === 'advancements') return nav + advancementCard(c);
+  return nav + infoCard(esc(pathClassFilter || ownClass)+' paths', `<div class="flex-spread"><button class="btn" data-action="path-class" data-class="${pathClassFilter ? '' : others[0]}">${pathClassFilter ? 'Back to '+esc(ownClass) : 'Multiclass'}</button></div>
+    <div class="path-selectors">${pathClassFilter ? `<label><span class="field-label">Multiclass</span><select id="multiclass-filter">${opts(others,pathClassFilter)}</select></label>` : ''}
+    <label><span class="field-label">Show path</span><select id="single-path-filter">${diceOption('',selected,'All paths')}${paths.map(p=>diceOption(p.key,selected,p.name)).join('')}</select></label></div>`) +
+    `<div class="reference-grid build-grid">${paths.filter(path=>!selected||path.key===selected).map(path => {
       const owned = c.paths.includes(path.key);
       const wizard = path.className === 'Wizard' ? PATHS.find(entry => entry.id === path.name) : null;
-      return `<section class="card"><div class="flex-spread"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div>${!owned ? planButton(path.key) : ""}<button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
-        <p class="small muted"><strong>${esc(ownClass === 'Wizard' ? wizard?.starting || path.starter.name : path.starter.name)}</strong> · ${esc(ownClass === 'Wizard' ? wizard?.startingDesc || path.starter.hint : path.starter.hint)}</p>
+      return `<section class="card"><div class="flex-spread"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div><button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
+        <p class="small muted"><strong>${esc(wizard?.starting || path.starter.name)}</strong> · ${esc(wizard?.startingDesc || path.starter.hint)}</p>
         <button class="btn tiny" data-action="reference-open" data-id="path-${esc(path.className.toLowerCase() + '-' + path.id)}" aria-haspopup="dialog">Full Path rules</button>
         ${path.moves.map(move => {
           const id = pathMoveKey(path, move);
           const description = wizard?.moves.find(entry => entry.id === id)?.desc || move.hint;
-          return `<div class="path-move"><div class="flex-spread"><strong>${esc(move.name)}</strong>${!c.moves.includes(id) ? planButton(id) : ""}<button class="btn tiny ${c.moves.includes(id) ? 'primary' : ''}" data-action="class-move" data-move="${esc(id)}" data-path="${esc(path.key)}" ${owned ? '' : 'disabled'}>${c.moves.includes(id) ? 'Learned' : 'Learn'}</button></div><p>${esc(description)}</p></div>`;
+          return `<div class="path-move"><div class="flex-spread"><strong>${esc(move.name)}</strong><button class="btn tiny ${c.moves.includes(id) ? 'primary' : ''}" data-action="class-move" data-move="${esc(id)}" data-path="${esc(path.key)}" ${owned ? '' : 'disabled'}>${c.moves.includes(id) ? 'Learned' : 'Learn'}</button></div><p>${esc(description)}</p></div>`;
         }).join('')}</section>`;
     }).join('')}</div>`;
 }
@@ -1719,7 +1808,6 @@ function classPathToggle(key) {
     c.moves = c.moves.filter(id => !id.startsWith(key + '::') && !wizard?.moves.some(move => move.id === id));
   } else {
     c.paths.push(key);
-    if (Array.isArray(c.buildPlan)) c.buildPlan = c.buildPlan.filter(k => k !== key);
     const wizard = PATHS.find(entry => entry.id === key);
     if (wizard) c.prepared = c.prepared.filter(school => school !== wizard.school);
   }
@@ -1800,7 +1888,7 @@ function resetCharacterTools() {
   const c = currentCharacter();
   toolOwner = c.id + ':' + c.className;
   rollType = c.className === 'Wizard' ? 'move-cast-a-spell' : 'move-trade-blows';
-  pathClassFilter = '';
+  pathClassFilter = ''; pathOnly = ''; growthSection = 'paths';
   selectedSection.play = 'roll';
   trade = null;
   sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
@@ -2356,15 +2444,22 @@ case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
 case 'edit-struggle': editStruggle(a); break;
 case 'journal-struggles': playRulesCategory='Struggles'; playRulesFamily='All'; selectedSection.play='moves'; screen='play'; render(); window.scrollTo({top:0}); break;
-case 'plan': {
-  const key = a.dataset.key;
-  const plan = Array.isArray(c.buildPlan) ? c.buildPlan : [];
-  c.buildPlan = plan.includes(key) ? plan.filter(k => k !== key) : [...plan,key];
-  save(); render(); break;
+case 'growth-section':
+  if (['paths','advancements'].includes(a.dataset.section)) {
+    growthSection = a.dataset.section;
+    render(); window.scrollTo({top:0,behavior:'instant'});
+  }
+  break;
+case 'advancement-edit': openLevelChoice(Number(a.dataset.level)); break;
+case 'advancement-clear': {
+  const records = levelRecords(c);
+  delete records[a.dataset.level];
+  c.levelChoices = records;
+  save(); closeModal(); render(); break;
 }
-case 'path-class': pathClassFilter=a.dataset.class; render(); break;
+case 'path-class': pathOnly = ''; pathClassFilter=a.dataset.class; render(); break;
 case 'class-path': classPathToggle(a.dataset.path); break;
-case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; if (Array.isArray(c.buildPlan)) c.buildPlan = c.buildPlan.filter(k => k !== id); c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
+case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
 case 'permanent-conditions':permanentConditionsModal();break;
 case 'alwyn-edit':alwynModal();break;
 case 'morning-roll': {
@@ -2395,7 +2490,7 @@ case 'xp':c.xp=c.xp===Number(a.dataset.value)?Number(a.dataset.value)-1:Number(a
 case 'xp-minus':c.xp=clamp(c.xp-1,0,5);save();render();break;
 case 'xp-plus':c.xp=clamp(c.xp+1,0,5);save();render();break;
 case 'level':{const old=maxHp(c);c.level=clamp(c.level+Number(a.dataset.delta),1,99);c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));save();render();break}
-case 'level-up':if(c.xp<5)return;{const old=maxHp(c);c.level++;c.xp=0;c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));screen='paths';save();render();toast('Level gained. Record your advancement on the Paths page.');break}
+case 'level-up':if(c.xp<5 || c.level>=99)return;{const old=maxHp(c);c.level++;c.xp=0;c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));screen='paths';growthSection='advancements';save();render();openLevelChoice(c.level);break}
 case 'condition':if(!CONDITIONS.some(entry=>entry.name===a.dataset.condition)||!['clear','marked','locked'].includes(a.dataset.state)||c.permanentConditions?.includes(a.dataset.condition))break;c.conditions[a.dataset.condition]=a.dataset.state;updateCombatStatus(a);break;
 case 'cycle-condition':{if(c.permanentConditions?.includes(a.dataset.condition))break;let prev=c.conditions[a.dataset.condition];c.conditions[a.dataset.condition]=prev==='clear'?'marked':prev==='marked'?'locked':'clear';save();render();break}
 case 'reach-limit':limitModal();break;
@@ -2440,7 +2535,13 @@ if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   document.getElementById(a.id)?.focus?.({preventScroll: true});
   return;
 }
-if (a.id === 'multiclass-filter') { pathClassFilter = a.value; render(); return; }
+if (a.id === 'advancement-kind') {
+  document.getElementById('advancement-suggestions').innerHTML = detailSuggestions(current(),a.value);
+  document.getElementById('advancement-detail').value = '';
+  return;
+}
+if (a.id === 'single-path-filter') { pathOnly = a.value; render(); return; }
+if (a.id === 'multiclass-filter') { pathOnly = ''; pathClassFilter = a.value; render(); return; }
 if (a.id === 'trade-weapon') a.form.elements.outgoing.value = current().inventory.find(i => i.id === a.value)?.damage || '';
 if (a.id === 'rules-family' && screen === 'play') {
   playRulesFamily = a.value;
@@ -2517,6 +2618,17 @@ if (e.target.id === 'spell-cast-form' || ['quick-dice-form', 'play-custom-dice-f
   if (e.target.id === 'spell-cast-form') updateSpellCast(e.target, true);
   else updateCustomDice(e.target, true);
   return;
+}
+if (e.target.id === 'advancement-form') {
+  e.preventDefault();
+  const c = current(), data = new FormData(e.target), level = Number(e.target.dataset.level);
+  const kind = data.get('kind'), detail = String(data.get('detail') || '').trim().slice(0,240);
+  if (!Number.isInteger(level) || level < 2 || level > c.level || !legalLevelChoices(c,level).includes(kind) || !detail) {
+    document.getElementById('advancement-error').textContent = 'Choose an available advancement and enter your choice.';
+    return;
+  }
+  c.levelChoices = {...levelRecords(c), [level]:{kind,detail}};
+  save(); closeModal(); render(); return;
 }
 if(e.target.id==='permanent-conditions-form'){
   e.preventDefault();const c=current(),data=new FormData(e.target);

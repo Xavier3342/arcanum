@@ -195,7 +195,7 @@ test('quick roller has a Damage tab and retains results across navigation', () =
   assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">4</);
 });
 
-test('mobile workspace switches preserve spell filters, ready actions, and move rolls', () => {
+test('mobile workspace switches preserve spell filters, move lists, and move rolls', () => {
   const app = openApp(null, () => 0.5);
   const selected = name => new RegExp(`data-section="${name}" aria-pressed="true"`);
   app.click('nav', {screen: 'magic'});
@@ -210,19 +210,19 @@ test('mobile workspace switches preserve spell filters, ready actions, and move 
   app.click('nav', {screen: 'play'});
   assert.match(app.screen(), selected('roll'));
   const tabs = app.screen().match(/<nav class="workspace-nav play-nav"[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'ready', 'moves']);
+  assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'moves']);
   assert.doesNotMatch(app.screen(), /id="play-damage-form"/);
   assert.match(app.screen(), /id="play-roll-result" class="dice-area dice-result-panel"[\s\S]*id="dice-type"/);
 
   assert.doesNotMatch(app.screen(), /Quick combat tracker|Move reference|Spellcasting checklist/);
   app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
-  app.click('workspace-section', {section: 'ready'});
-  assert.match(app.screen(), selected('ready'));
-  assert.match(app.screen(), /Ready actions/);
+  app.click('workspace-section', {section: 'moves'});
+  assert.match(app.screen(), selected('moves'));
+  assert.match(app.screen(), /Comfort or Support/);
 
   app.click('quick-status');
   app.click('hp', {delta: '-1'});
-  assert.match(app.screen(), selected('ready'));
+  assert.match(app.screen(), selected('moves'));
   assert.equal(app.state().characters[0].hp, 6);
   app.click('close-modal');
   assert.match(app.screen(), /Comfort or Support/);
@@ -230,9 +230,9 @@ test('mobile workspace switches preserve spell filters, ready actions, and move 
   assert.match(app.screen(), /class="dice-result">10/);
 
   app.change('', {id: 'dice-type', value: 'move-sneak-past'});
-  app.click('workspace-section', {section: 'ready'});
-  assert.match(app.screen(), selected('ready'));
-  assert.match(app.screen(), /Ready actions/);
+  app.click('workspace-section', {section: 'moves'});
+  assert.match(app.screen(), selected('moves'));
+  assert.match(app.screen(), /Comfort or Support/);
   assert.match(app.screen(), /Comfort or Support/);
 });
 
@@ -241,14 +241,14 @@ test('mobile swipe switches adjacent sections and ignores vertical scrolling and
   const selected = name => new RegExp(`data-section="${name}" aria-pressed="true"`);
   app.click('nav', {screen: 'play'});
   app.swipe({dx: -128, dy: 10});
-  assert.match(app.screen(), selected('ready'));
+  assert.match(app.screen(), selected('moves'));
   app.swipe({dx: -128, dy: 10});
   assert.match(app.screen(), selected('moves'));
   app.swipe({dx: 128, dy: 10});
-  assert.match(app.screen(), selected('ready'));
+  assert.match(app.screen(), selected('roll'));
   for (const gesture of [{dx: -90, dy: 140}, {dx: -45, dy: 3}, {dx: -100, dy: 9, scrollDelta: 24},
     {dx: -100, dy: 6, elapsed: 1100}, {dx: -100, dy: 4, fromInput: true}]) app.swipe(gesture);
-  assert.match(app.screen(), selected('ready'));
+  assert.match(app.screen(), selected('roll'));
   app.swipe({dx: 115, dy: 18});
   assert.match(app.screen(), selected('roll'));
   app.swipe({dx: 115, dy: 18});
@@ -280,7 +280,7 @@ test('quick status updates the active age and backstory stays with its profile',
   app.click('quick-status');
   assert.match(app.element('modal-content').innerHTML, /The Noble/);
   assert.match(app.element('modal-content').innerHTML, /data-action="make-camp"/);
-  assert.match(app.element('modal-content').innerHTML, /data-action="permanent-conditions"/);
+  assert.match(app.element('modal-content').innerHTML, /data-action="renew" data-period="scene"/);
   assert.doesNotMatch(app.element('modal-content').innerHTML, /data-action="reach-limit"/);
   app.click('hp', {delta: '-1'});
   app.click('condition', {condition: 'Insecure', state: 'marked'});
@@ -1093,24 +1093,35 @@ test('Trade Blows resolves both sides using the result and equipped weapon', () 
   }
 });
 
-test('Ready uses persist across Moves and reload, with separate reset periods', () => {
+test('Limited uses persist across Moves and reload, with separate reset periods', () => {
   let app = bardApp();
   app.click('nav',{screen:'play'});
-  app.click('workspace-section',{section:'ready'});
+  app.click('workspace-section',{section:'moves'});
+  app.click('rules-category',{category:'Class moves'});
   assert.match(app.screen(),/Countercharm/);
-  assert.match(app.screen(),/Make Camp/);
+  app.click('reference-open',{id:'ability-bard-diplomat-2'});
   app.click('limit-use',{key:'ability-bard-diplomat-2:0'});
+  app.click('reference-open',{id:'move-comfort-or-support'});
   app.click('limit-use',{key:'move-comfort-or-support:0'});
   app.click('inventory-use',{id:'samples'});
   app = openApp(app.state());
   app.click('nav',{screen:'play'});
   app.click('workspace-section',{section:'moves'});
   app.click('rules-category',{category:'Your moves'});
-  assert.match(app.screen(),/Comfort or Support<\/strong><small class="uses-badge">0\/1/);
+  assert.doesNotMatch(app.screen(), /uses-badge|limit-counter/);
+  app.click('reference-open',{id:'move-comfort-or-support'});
+  assert.match(app.element('modal-content').innerHTML,/0\/1 · session/);
+  app.click('close-modal');
+  app.click('quick-status');
+  assert.match(app.element('modal-content').innerHTML,/Next scene/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/Permanent conditions/);
   app.click('renew',{period:'scene'});
   const c = () => app.state().characters[0];
   assert.equal(c().spent['ability-bard-diplomat-2:0'],0);
   assert.equal(c().spent['move-comfort-or-support:0'],1);
+  app.click('close-modal');
+  app.click('nav',{screen:'sheet'});
+  assert.match(app.screen(),/New session/);
   app.click('renew',{period:'session'});
   assert.equal(c().spent['move-comfort-or-support:0'],0);
   assert.equal(c().inventory[1].uses,1);
@@ -1121,17 +1132,16 @@ test('Ready uses persist across Moves and reload, with separate reset periods', 
   assert.equal(app.normalizeImported(c()).inventory[1].description,'Private performance notes');
 });
 
-test('planning preserves character abilities until a path is acquired', () => {
+test('class paths have a single-path filter and retain multiclass choices', () => {
   const app = bardApp();
   app.click('nav',{screen:'paths'});
-  assert.doesNotMatch(app.screen(),/Berserker|Advancement history/);
-  app.click('plan',{key:'Bard::dabbler'});
-  assert.deepEqual(app.state().characters[0].paths,['Bard::diplomat']);
-  assert.deepEqual(app.state().characters[0].buildPlan,['Bard::dabbler']);
-  app.click('class-path',{path:'Bard::dabbler'});
-  assert.deepEqual(app.state().characters[0].buildPlan,[]);
+  assert.doesNotMatch(app.screen(),/Berserker|Build plan|Advancement history/);
+  app.change('',{id:'single-path-filter',value:'Bard::diplomat'});
+  assert.match(app.screen(),/Countercharm/);
+  assert.doesNotMatch(app.screen(),/A Kind of Magic|Style Is Everything/);
   app.click('path-class',{class:'Barbarian'});
   assert.match(app.screen(),/Berserker/);
+  assert.doesNotMatch(app.screen(),/Countercharm/);
 });
 
 test('equipment search intersects family and leaves other references alone', () => {
@@ -1160,4 +1170,58 @@ test('item descriptions and scene refills survive edits and reloads', () => {
   const item = restored.state().characters[0].inventory.find(i => i.id === 'samples');
   assert.equal(item.uses,2);
   assert.equal(item.description,'Secret');
+});
+
+test('advancement tracking respects level gates, cumulative quotas, and saved history', () => {
+  let app = bardApp();
+  const record = (level,kind,detail) => app.submit('advancement-form',{kind,detail},{level:String(level)});
+  const c = () => app.state().characters[0];
+  app.click('nav',{screen:'paths'});
+  app.click('growth-section',{section:'advancements'});
+  assert.match(app.screen(),/0\/1 level-up choices recorded/);
+  app.click('advancement-edit',{level:'2'});
+  assert.match(app.element('modal-content').innerHTML,/value="multiclass"\s+disabled/);
+  record(2,'multiclass','Illusionist');
+  assert.equal(c().levelChoices,undefined);
+  record(2,'stat2','DEX');
+  assert.equal(c().levelChoices[2].detail,'DEX');
+  assert.equal(c().stats.DEX,2);
+  assert.match(app.screen(),/1\/1 level-up choices recorded/);
+  app.click('level',{delta:'1'});
+  record(3,'stat2','CHA');
+  app.click('level',{delta:'1'});
+  record(4,'stat2','STR');
+  assert.equal(c().levelChoices[4],undefined);
+  record(4,'path','Diplomat');
+  app.click('level',{delta:'1'});
+  record(5,'stat2','STR');
+  assert.equal(c().levelChoices[5].detail,'STR');
+  app = openApp(app.state());
+  app.click('nav',{screen:'paths'});
+  app.click('growth-section',{section:'advancements'});
+  assert.match(app.screen(),/4\/4 level-up choices recorded/);
+  assert.deepEqual(app.normalizeImported(c()).levelChoices,c().levelChoices);
+  app.click('advancement-edit',{level:'4'});
+  record(4,'stat2','STR');
+  assert.equal(c().levelChoices[4].kind,'path');
+  app.click('advancement-clear',{level:'3'});
+  assert.equal(c().levelChoices[3],undefined);
+});
+
+test('sheet hides profile sections but keeps saved information and session reset', () => {
+  const c = openApp().fresh('Test');
+  Object.assign(c,{pronouns:'they/them',player:'Test user',backstory:{history:'Hidden history'},origins:{background:'Hidden origin'}});
+  const app = openApp({activeId:c.id,characters:[c]});
+  assert.doesNotMatch(app.screen(),/Pronouns|Player name|Character backstory|Character background|Hidden history|Hidden origin/);
+  assert.match(app.screen(),/New session/);
+  assert.equal(app.state().characters[0].backstory.history,'Hidden history');
+});
+
+test('leveling up opens the advancement record with the new level', () => {
+  const c = openApp().fresh('Test');
+  c.xp = 5;
+  const app = openApp({activeId:c.id,characters:[c]});
+  app.click('level-up');
+  assert.equal(app.state().characters[0].level,3);
+  assert.match(app.element('modal-content').innerHTML,/data-level="3"/);
 });

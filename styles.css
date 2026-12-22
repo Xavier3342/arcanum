@@ -575,3 +575,35 @@ html { -webkit-tap-highlight-color: transparent; }
   .trade-choices .btn { min-height: 44px; }
   #exchange-result .reference-outcome > strong { display: block; min-height: 40px; }
 }
+
+/* Compact move counters, level-by-level advancements and path selection. */
+#limit-controls:empty { display: none; }
+#limit-controls .limit-row { border-top: 1px solid var(--line); border-bottom: 0; }
+#limit-controls .limit-row .btn { min-height: 42px; }
+.limit-counter { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hero-controls:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.level-records { display: grid; gap: 6px; margin-top: 10px; }
+.level-record {
+  display: grid; grid-template-columns: 48px minmax(0,1fr) 18px; align-items: center; gap: 10px;
+  background: var(--surface-2); color: var(--text); text-align: left;
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  min-height: 50px; font: inherit; cursor: pointer; overflow-wrap: anywhere;
+}
+.level-record:hover { border-color: var(--accent); }
+.level-record-number { color: var(--accent); font-weight: 600; }
+.level-record small, .advancement-option small { display: block; margin-top: 2px; }
+.advancement-heading { font-size: 15px; margin: 20px 0 7px; }
+.advancement-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.advancement-option > :last-child { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.path-selectors { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 10px; margin-top: 12px; }
+.path-selectors select { width: 100%; min-width: 0; }
+.card:has(.path-selectors) { margin-top: 16px; }
+@media(max-width:720px) {
+  .advancement-option { font-size: 13px; }
+  .level-record { gap: 6px; }
+}
+
+.growth-nav { display: flex; gap: 5px; padding: 5px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.growth-nav button { flex: 1; min-height: 44px; font: inherit; font-weight: 650; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.growth-nav button[aria-pressed=true] { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
+#limit-controls .limit-row { grid-template-columns: minmax(0,1fr) auto auto; }
