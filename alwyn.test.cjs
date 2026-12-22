@@ -1338,3 +1338,33 @@ test('Countercharm separates the scene protection from the miss and roll', () =>
   assert.match(outcome,/Miss.*GM makes a Move/s);
   assert.doesNotMatch(outcome,/Once per scene|external influence|limit-use/);
 });
+
+test('Favor sizes work without notes and survive import', () => {
+  const app = openApp(bardApp().state());
+  app.click('nav', {screen:'notes'});
+  app.click('workspace-section', {section:'relationships'});
+  for (const size of ['Small','Average','Big','Outstanding']) {
+    app.submit('character-record-form',{name:'Captain',direction:'owe',size},{key:'debts',id:''});
+    assert.match(app.screen(),new RegExp(size+' favor'));
+    const debt = app.normalizeImported(app.state().characters[0]).debts[0];
+    assert.equal(debt.size,size);
+    assert.equal(debt.settled,false);
+  }
+});
+
+test('Untrusting is only available to Vykk', () => {
+  for (const name of ['Vykk-draygo','Vykk','Other']) {
+    const state = bardApp().state();
+    state.characters[0].name = name;
+    const app = openApp(state);
+    app.click('record-edit',{key:'debts'});
+    const form = app.element('modal-content').innerHTML;
+    assert.equal(form.includes('Outstanding favor'),name !== 'Other');
+    assert.equal(form.includes('textarea required name="details"'),name === 'Other');
+    app.click('close-modal');
+    app.click('journal-struggles');
+    assert.equal(app.screen().includes('Untrusting'),name !== 'Other');
+    app.click('reference-track-struggle',{id:'struggle-untrusting'});
+    assert.equal(app.state().characters[0].struggle?.id === 'struggle-untrusting',name !== 'Other');
+  }
+});

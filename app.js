@@ -583,13 +583,21 @@ function itemInteger(value, min, max) {
   return Number.isInteger(number) ? clamp(number, min, max) : 0;
 }
 
+function isVykk(c) {
+  return /^vykk(?:[- ]draygo)?(?: \\(device copy\\))?$/i.test(characterName(c).trim());
+}
+function visibleReference(entry, c) {
+  return entry.id !== 'struggle-untrusting' || isVykk(c);
+}
+const favorSizes = ['Small', 'Average', 'Big', 'Outstanding'];
 function cleanRecord(key, record, id) {
   const name = typeof record?.name === 'string' ? record.name.trim().slice(0, 120) : '';
   if (!name) return null;
   const details = typeof record.details === 'string' ? record.details : '';
   if (key === 'debts') {
-    if (!details.trim() || !['owe','owed'].includes(record.direction)) return null;
-    return {id, name, details: details.trim(), direction: record.direction,
+    const size = favorSizes.includes(record.size) ? record.size : '';
+    if ((!size && !details.trim()) || !['owe','owed'].includes(record.direction)) return null;
+    return {id, name, details: details.trim(), ...(size ? {size} : {}), direction: record.direction,
       settled: record.settled === true || record.settled === 'yes'};
   }
   if (key === 'inventory') {
@@ -1143,7 +1151,7 @@ function rulesResults() {
   }
   if (category === 'Class moves') return characterClassMoves(current());
   const groups = playReferenceGroups[category];
-  const matches = tableReference.filter(entry =>
+  const matches = tableReference.filter(entry => visibleReference(entry,current()) &&
     (groups ? groups.includes(entry.group) : category === 'All' || entry.category === category) &&
     (family === 'All' || entry.family === family) &&
     (category !== 'Equipment' || [entry.name, entry.group, entry.body, ...entry.item?.tags || []].join(' ').toLowerCase().includes(equipmentQuery.trim().toLowerCase())));
@@ -1523,7 +1531,7 @@ function updateReferenceRoll(form, roll = false) {
 
 function openReference(id, trigger) {
   const entry = referenceById.get(id);
-  if (!entry) return;
+  if (!entry || !visibleReference(entry,current())) return;
   if (trigger && !trigger.closest('#modal')) castTrigger = trigger;
   const chips = entry.item ? [
     entry.cost ? 'Cost ' + entry.cost : '',
@@ -1598,6 +1606,7 @@ function openInventoryItem(item, trigger) {
 }
 
 function currentStruggle(c) {
+  if (c.struggle?.id === 'struggle-untrusting' && !isVykk(c)) return null;
   if (c.struggle !== undefined) return c.struggle;
   return /\balwyn\b/i.test(c.alwyn?.name || c.name) && referenceById.has('struggle-amnesia')
     ? {id: 'struggle-amnesia', progress: 0, notes: '', prompts: '', used: false, resolved: false} : null;
@@ -1640,7 +1649,7 @@ function editStruggle(trigger) {
 
 function trackStruggle(id) {
   const entry = referenceById.get(id);
-  if (entry?.group !== 'Struggle') return;
+  if (entry?.group !== 'Struggle' || !visibleReference(entry,current())) return;
   const c = current();
   const old = currentStruggle(c);
   if (old?.id !== id) {
@@ -1722,7 +1731,7 @@ function advancementSuggestions(c, kind) {
     case 'multiclass': return paths.filter(p=>p.className!==c.className).map(p=>p.className+' · '+p.name);
     case 'move': return paths.filter(p=>p.className===c.className || c.paths.includes(p.key))
       .flatMap(p=>p.moves.map(m=>p.name+' · '+m.name));
-    case 'struggle': return tableReference.filter(e=>e.group==='Struggle').map(e=>e.name);
+    case 'struggle': return tableReference.filter(e=>e.group==='Struggle' && visibleReference(e,c)).map(e=>e.name);
     case 'item': case 'artifact': return tableReference.filter(e=>e.family===(kind==='item'?'Magic items':'Artifacts')).map(e=>e.name);
     case 'class': return Object.keys(CLASS_RULES).filter(k=>k!==c.className);
     default: return [];
@@ -1927,7 +1936,8 @@ function debtCard(c) {
       `<div class="group-item"><div class="record-content">
         <strong>${esc(debt.name)}</strong>
         ${debt.settled ? `<div class="micro muted">${debt.direction === 'owe' ? 'I owed' : 'Owed to me'}</div>` : ''}
-        <div class="small record-details">${esc(debt.details)}</div></div>
+        ${isVykk(c) && debt.size ? pill(debt.size + ' favor', 'accent') : ''}
+        ${debt.details ? `<div class="small record-details">${esc(debt.details)}</div>` : ''}</div>
         <button class="icon-btn" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}" aria-label="Edit debt with ${esc(debt.name)}">${ico('edit')}</button></div>`
     ).join('')}</div>`;
   }
@@ -1946,7 +1956,10 @@ function debtModal(record) {
       <label><span class="field-label">Direction</span><select name="direction">
         ${diceOption('owe',record?.direction || 'owe','I owe')}${diceOption('owed',record?.direction,'Owed to me')}</select></label>
       <label><span class="field-label">Person or group</span><input class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"></label>
-      <label><span class="field-label">What's owed</span><textarea required name="details" placeholder="A favor, a promise, or an amount">${esc(record?.details || '')}</textarea></label>
+      ${isVykk(current()) ? `<label><span class="field-label">Favor size</span><select name="size">
+        ${diceOption('',record ? record.size : 'Average','Other (describe below)')}
+        ${favorSizes.map(size => diceOption(size,record ? record.size : 'Average',size + ' favor')).join('')}</select></label>
+      <label><span class="field-label">Notes (optional for favors)</span><textarea name="details" placeholder="What happened?">${esc(record?.details || '')}</textarea></label>` : `<label><span class="field-label">What's owed</span><textarea required name="details" placeholder="A favor, a promise, or an amount">${esc(record?.details || '')}</textarea></label>`}
       <label><input type="checkbox" name="settled" value="yes" ${record?.settled ? 'checked' : ''}> Settled</label>
     </div>
     <div class="modal-actions">${record ? `<button type="button" class="btn danger" data-action="record-delete" data-key="debts" data-id="${esc(record.id)}">Delete</button>` : ''}
@@ -2701,7 +2714,7 @@ if(e.target.id === 'character-record-form') {
   e.preventDefault();
   const {key, id} = e.target.dataset;
   const record = cleanRecord(key, Object.fromEntries(new FormData(e.target)), id || uid());
-  if (!record) { toast(key === 'debts' ? 'Enter who and what is owed.' : 'Enter a name or title.'); return; }
+  if (!record) { toast(key === 'debts' ? (isVykk(current()) ? 'Enter a name and choose a favor size or add notes.' : 'Enter who and what is owed.') : 'Enter a name or title.'); return; }
   const records = current()[key] ||= [];
   const index = records.findIndex(entry => entry.id === id);
   if (index < 0) records.unshift(record);
