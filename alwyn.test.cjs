@@ -1291,7 +1291,7 @@ test('leveling up opens the advancement record with the new level', () => {
 });
 
 test('Relationships keeps debts separate by direction, with settlement, import and deletion', () => {
-  let app = bardApp();
+  let app = openApp(bardApp().state());
   const open = () => {
     app.click('nav', {screen:'notes'});
     app.click('workspace-section', {section:'relationships'});
@@ -1317,4 +1317,24 @@ test('Relationships keeps debts separate by direction, with settlement, import a
   app.click('record-delete',{key:'debts',id});
   assert.equal(app.state().characters[0].debts.length,1);
   assert.doesNotMatch(app.screen(), /Captain/);
+});
+
+test('Countercharm separates the scene protection from the miss and roll', () => {
+  const app = bardApp();
+  const id = 'ability-bard-diplomat-2';
+  app.click('reference-open', {id});
+  const html = app.element('modal-content').innerHTML;
+  assert.match(html, /reference-outcome miss.*GM makes a Move\.<\/p><\/section>.*<h3>Once per scene · No roll<\/h3>.*external influence.*emotional magic.*Prevent a Condition.*1\/1 · scene/s);
+  assert.equal(html.match(/data-action="limit-use"/g).length, 1);
+  app.click('limit-use', {key:id + ':0'});
+  assert.match(app.element('limit-controls').innerHTML,/Prevent a Condition.*0\/1 · scene/s);
+  app.click('reference-roll-open', {id});
+  app.submit('reference-roll-form', {extra:'normal'}, {id});
+  assert.match(app.element('reference-roll-outcome').innerHTML,/Full success/);
+  assert.equal(app.state().characters[0].spent[id + ':0'],1);
+  const miss = openApp(app.state(), () => 0);
+  miss.submit('reference-roll-form', {extra:'normal'}, {id});
+  const outcome = miss.element('reference-roll-outcome').innerHTML;
+  assert.match(outcome,/Miss.*GM makes a Move/s);
+  assert.doesNotMatch(outcome,/Once per scene|external influence|limit-use/);
 });

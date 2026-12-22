@@ -825,6 +825,7 @@ function updateTrade(form, roll = false) {
 }
 // Stable reference IDs keep one counter across the rules, shortcuts and character saves.
 const limitNames = {
+  'ability-bard-diplomat-2': ['Prevent a Condition'],
   'ability-cleric-warpriest-0': ['Divine Shield','Rebuke'],
   'ability-cleric-caregiver-0': ['Battlefield Medic'],
   'ability-wizard-illusionist-0': ['Trickster'],
@@ -1308,8 +1309,14 @@ function outcomeList(title, lines) {
     lines.map(line => '<li>' + esc(line.trim()) + '</li>').join('') + '</ul>';
 }
 
+function moveParts(entry) {
+  const boundary = entry.id === 'ability-bard-diplomat-2' ? entry.body.indexOf('\nOnce per scene') : -1;
+  return boundary < 0 ? {roll: entry.body} :
+    {roll: entry.body.slice(0, boundary), passive: entry.body.slice(boundary).trim()};
+}
+
 function moveOutcome(entry, total) {
-  const {intro, outcomes} = referenceSections(entry.body);
+  const {intro, outcomes} = referenceSections(moveParts(entry).roll);
   const followupStarts = {
     'move-trade-blows': 'After choices have been made',
     'class-druid': 'While shapeshifted',
@@ -1328,7 +1335,6 @@ function moveOutcome(entry, total) {
   const cards = matches.map(part => {
     let text = part.text;
     if (entry.id === 'move-face-death') text = text.split('\nGo Out in a Blaze of Glory')[0];
-    if (entry.id === 'ability-bard-diplomat-2') text = text.split('\nOnce per scene')[0];
     if (entry.id === 'ability-druid-animist-1' && part.range === '6-') text = text.split('\n')[0];
     if (entry.id === 'ability-ranger-scout-3') text = text.split(/\n\n/)[0];
     if (part.range === sourceRange) text = text.split('\n')[0];
@@ -1526,11 +1532,17 @@ function openReference(id, trigger) {
     entry.item.armor ? '+' + entry.item.armor + ' Armor' : '',
     ...entry.item.tags,
   ].filter(Boolean) : [];
+  const {roll, passive} = moveParts(entry);
+  const controls = `<div id="limit-controls">${limitsFor(entry,current()).map(l => limitRow(l)).join("")}</div>`;
   modal(entry.name, `<div class="reference-dialog">
     <p class="small muted">${esc(entry.ability ? entry.group + ' · ' + entry.ability : entry.group)}</p>
     ${chips.length ? `<div class="pillbar">${chips.map(chip => pill(chip)).join('')}</div>` : ''}
-    <div class="reference-body">${referenceText(entry.body)}</div>
-    <div id="limit-controls">${limitsFor(entry,current()).map(l => limitRow(l)).join("")}</div>
+    <div class="reference-body">${referenceText(roll)}</div>
+    ${passive ? `<section class="reference-body reference-notes">
+      <h3>Once per scene · No roll</h3>
+      ${referenceText(passive)}
+      ${controls}
+    </section>` : controls}
     ${entry.notes ? `<section class="reference-body reference-notes" id="reference-notes"><h3>${entry.category === "Classes" ? "Advancement choices" : "At the table"}</h3>${entry.category === "Classes" ? advancementTiers(entry.notes) : referenceText(entry.notes)}</section>` : ''}
     ${entry.links ? `<div class="group-list">${entry.links.map(([target, name]) =>
       `<button class="btn reference-open" data-action="reference-open" data-id="${esc(target)}">${esc(name)}${ico('chevron')}</button>`).join('')}</div>` : ''}
