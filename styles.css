@@ -600,9 +600,14 @@ html { -webkit-tap-highlight-color: transparent; }
 
 /* One damage result, with the choices and roll at the bottom of the dialog. */
 .roll-actions { grid-template-columns: minmax(0,1fr); }
-.roll-actions:has(> [data-action="trade-damage"]:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: stretch; }
 .roll-actions > button { min-width: 0; justify-content: center; }
-.roll-actions > [hidden] { display: none !important; }
+.reference-outcome:has(.trade-outcome-trigger) { position: relative; cursor: pointer; }
+.reference-outcome:has(.trade-outcome-trigger) > h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trade-outcome-trigger { display: inline-flex; flex-shrink: 0; align-items: center; gap: 2px; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+.trade-outcome-trigger svg { width: 14px; height: 14px; }
+.trade-outcome-trigger::before { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+.trade-outcome-trigger:focus-visible::before { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reference-outcome:has(.trade-outcome-trigger:hover) { filter: brightness(1.09); }
 .modal[data-view="exchange"] { width: min(100%,430px); }
 .trade-form { display: grid; gap: 12px; }
 .trade-form select { width: 100%; min-width: 0; }
@@ -614,11 +619,6 @@ html { -webkit-tap-highlight-color: transparent; }
 .trade-options .btn { min-height: 46px; }
 .trade-options .field-label { color: var(--muted); font-size: 12px; }
 @media(max-width: 720px) {
-  #modal-scrim:has(.modal[data-view="exchange"]) { align-items: flex-end; }
   .modal[data-view="exchange"] { padding: 16px; }
   .modal[data-view="exchange"] .modal-head { margin-bottom: 12px; }
-}
-@media(max-width: 420px) {
-  .roll-actions:has(> [data-action="trade-damage"]:not([hidden])) .btn { padding-inline: 5px; font-size: 12px; }
-  .roll-actions:has(> [data-action="trade-damage"]:not([hidden])) .btn svg { display: none; }
 }
