@@ -168,7 +168,7 @@ test('top bar roller offers each rollable core move and shows its outcome', () =
   assert.match(content(), /Partial success.*fleeting opportunity/s);
 });
 
-test('quick roller has a Damage tab with the same presets and results as Play tools', () => {
+test('quick roller has a Damage tab and retains results across navigation', () => {
   const kid = openApp().fresh('Alwyn');
   const spell = kid.spells.find(entry => entry.name === 'Arcane Dart');
   const app = openApp({characters: [kid], activeId: kid.id}, () => 0.5);
@@ -191,10 +191,11 @@ test('quick roller has a Damage tab with the same presets and results as Play to
   app.click('close-modal');
   assert.match(app.screen(), /Spellbook/);
   app.click('nav', {screen: 'play'});
-  assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">4</);
+  app.click('quick-roll');
+  assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">4</);
 });
 
-test('mobile workspace switches preserve spell filters, damage mode, and move rolls', () => {
+test('mobile workspace switches preserve spell filters, ready actions, and move rolls', () => {
   const app = openApp(null, () => 0.5);
   const selected = name => new RegExp(`data-section="${name}" aria-pressed="true"`);
   app.click('nav', {screen: 'magic'});
@@ -209,30 +210,30 @@ test('mobile workspace switches preserve spell filters, damage mode, and move ro
   app.click('nav', {screen: 'play'});
   assert.match(app.screen(), selected('roll'));
   const tabs = app.screen().match(/<nav class="workspace-nav play-nav"[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'damage', 'moves']);
-  assert.ok(app.screen().indexOf('id="play-damage-form"') < app.screen().indexOf(tabs));
+  assert.deepEqual([...tabs.matchAll(/data-section="([^"]+)"/g)].map(tab => tab[1]), ['roll', 'ready', 'moves']);
+  assert.doesNotMatch(app.screen(), /id="play-damage-form"/);
   assert.match(app.screen(), /id="play-roll-result" class="dice-area dice-result-panel"[\s\S]*id="dice-type"/);
-  assert.match(app.screen(), /id="play-damage-form-result" class="dice-area dice-result-panel"[\s\S]*id="play-damage-preset"/);
+
   assert.doesNotMatch(app.screen(), /Quick combat tracker|Move reference|Spellcasting checklist/);
   app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
-  app.click('workspace-section', {section: 'damage'});
-  assert.match(app.screen(), selected('damage'));
-  assert.match(app.screen(), /id="play-damage-form"/);
-  app.change('', {form: {id: 'play-damage-form', elements: {formula: {value: '1d6'}}}, name: 'mode', value: 'maximum'});
+  app.click('workspace-section', {section: 'ready'});
+  assert.match(app.screen(), selected('ready'));
+  assert.match(app.screen(), /Ready actions/);
+
   app.click('quick-status');
   app.click('hp', {delta: '-1'});
-  assert.match(app.screen(), selected('damage'));
+  assert.match(app.screen(), selected('ready'));
   assert.equal(app.state().characters[0].hp, 6);
   app.click('close-modal');
-  assert.match(app.screen(), /value="maximum" selected/);
+  assert.match(app.screen(), /Comfort or Support/);
   app.click('workspace-section', {section: 'roll'});
   assert.match(app.screen(), /class="dice-result">10/);
 
   app.change('', {id: 'dice-type', value: 'move-sneak-past'});
-  app.click('workspace-section', {section: 'damage'});
-  assert.match(app.screen(), selected('damage'));
-  assert.match(app.screen(), /id="play-damage-form"/);
-  assert.match(app.screen(), /value="maximum" selected/);
+  app.click('workspace-section', {section: 'ready'});
+  assert.match(app.screen(), selected('ready'));
+  assert.match(app.screen(), /Ready actions/);
+  assert.match(app.screen(), /Comfort or Support/);
 });
 
 test('mobile swipe switches adjacent sections and ignores vertical scrolling and controls', () => {
@@ -240,14 +241,14 @@ test('mobile swipe switches adjacent sections and ignores vertical scrolling and
   const selected = name => new RegExp(`data-section="${name}" aria-pressed="true"`);
   app.click('nav', {screen: 'play'});
   app.swipe({dx: -128, dy: 10});
-  assert.match(app.screen(), selected('damage'));
+  assert.match(app.screen(), selected('ready'));
   app.swipe({dx: -128, dy: 10});
   assert.match(app.screen(), selected('moves'));
   app.swipe({dx: 128, dy: 10});
-  assert.match(app.screen(), selected('damage'));
+  assert.match(app.screen(), selected('ready'));
   for (const gesture of [{dx: -90, dy: 140}, {dx: -45, dy: 3}, {dx: -100, dy: 9, scrollDelta: 24},
     {dx: -100, dy: 6, elapsed: 1100}, {dx: -100, dy: 4, fromInput: true}]) app.swipe(gesture);
-  assert.match(app.screen(), selected('damage'));
+  assert.match(app.screen(), selected('ready'));
   app.swipe({dx: 115, dy: 18});
   assert.match(app.screen(), selected('roll'));
   app.swipe({dx: 115, dy: 18});
@@ -491,14 +492,15 @@ test('a spell can save a damage formula and roll separately from weapon moves', 
   app.click('close-modal');
   app.click('nav', {screen: 'play'});
   app.change('', {id: 'dice-type', value: 'move-trade-blows'});
-  assert.match(app.screen(), /Damage roll/);
-  app.submit('play-damage-form', {formula: 'd8+2', mode: 'minimum'});
-  assert.match(app.element('play-damage-form-result').innerHTML, /class="dice-result">3</);
+  assert.match(app.screen(), /data-action="trade-damage"/);
+  app.click('quick-roll');
+  app.submit('quick-damage-form', {formula: 'd8+2', mode: 'minimum'});
+  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">3</);
   app.submit('play-roll-form', {choice: 'STR', extra: 'normal'}, {id: 'move-trade-blows'});
-  app.click('workspace-section', {section: 'damage'});
-  assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">3</);
-  app.submit('play-damage-form', {formula: '0d6', mode: 'normal'});
-  assert.match(app.element('play-damage-form-result').textContent, /Choose the damage dice/);
+  app.click('quick-roll');
+  assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">3</);
+  app.submit('quick-damage-form', {formula: '0d6', mode: 'normal'});
+  assert.match(app.element('quick-damage-form-result').textContent, /Choose the damage dice/);
   assert.equal(app.state().characters[0].hp, kid.hp);
 });
 
@@ -575,32 +577,35 @@ test('permanent conditions belong to one age and survive clearing, camp, outburs
   assert.match(app.element('play-roll-result').innerHTML,/Discarded die/);
 });
 
-test('Play tools rolls saved and legacy spell damage and remembers chosen dice', () => {
+test('Quick Roll rolls saved and legacy spell damage and remembers chosen dice', () => {
   const kid=openApp().fresh('Alwyn');
   const spell=kid.spells.find(spell=>spell.name==='Arcane Dart');
   const app=openApp({characters:[kid],activeId:kid.id},()=>0.5);
   app.click('nav',{screen:'play'});
-  assert.doesNotMatch(app.screen(), /<optgroup|Attack spells|Equipped weapons/);
-  assert.match(app.screen(),/>Arcane Dart · 1d4<\/option>/);
-  app.change('',{id:'play-damage-preset',value:'spell:'+spell.id});
-  assert.match(app.screen(),/name="formula" value="1d4"/);
-  assert.match(app.screen(),/<option value="4" selected>d4<\/option>/);
-  app.submit('play-damage-form',{formula:'2d4+1',mode:'normal'});
-  assert.match(app.element('play-damage-form-result').innerHTML, /class="dice-result">7</);
+  app.click('quick-roll');
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /<optgroup|Attack spells|Equipped weapons/);
+  assert.match(app.element('modal-content').innerHTML,/>Arcane Dart · 1d4<\/option>/);
+  app.change('',{id:'quick-damage-preset',value:'spell:'+spell.id});
+  assert.match(app.element('quick-roll-panel-damage').innerHTML,/name="formula" value="1d4"/);
+  assert.match(app.element('quick-roll-panel-damage').innerHTML,/<option value="4" selected>d4<\/option>/);
+  app.submit('quick-damage-form',{formula:'2d4+1',mode:'normal'});
+  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">7</);
   assert.equal(app.state().characters[0].spells.find(entry=>entry.id===spell.id).damage,spell.damage);
   app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
-  app.click('workspace-section', {section: 'damage'});
-  assert.match(app.screen(), /id="play-damage-form-result"[^>]*><strong class="dice-result">7</);
+  app.click('quick-roll');
+  assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">7</);
   app.click('spell-open',{id:spell.id});
   app.click('spell-roll-open',{id:spell.id});
   assert.match(app.element('modal-content').innerHTML,/name="formula" value="1d4"/);
   app.click('close-modal');
   app.click('forget', {school: 'Evocation'});
-  assert.doesNotMatch(app.screen(), /Arcane Dart|School unavailable|id="play-damage-form-result"[^>]*><strong/);
-  assert.match(app.screen(), /name="formula" value="1d6"/);
+  app.click('quick-roll');
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /Arcane Dart|School unavailable|id="quick-damage-form-result"[^>]*><strong/);
+  assert.match(app.element('modal-content').innerHTML, /name="formula" value="1d6"/);
   app.click('remember', {school: 'Evocation'});
-  assert.match(app.screen(), />Arcane Dart · 1d4<\/option>/);
-  assert.match(app.screen(), /name="formula" value="1d6"/);
+  app.click('quick-roll');
+  assert.match(app.element('modal-content').innerHTML, />Arcane Dart · 1d4<\/option>/);
+  assert.match(app.element('modal-content').innerHTML, /name="formula" value="1d6"/);
 });
 
 test('dice selectors contain only 1–5 dice and −1 to +5 without option groups', () => {
@@ -619,12 +624,12 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
   check(quickRoll, /<select name="count" data-roll-select>([\s\S]*?)<\/select>/, /<select name="modifier" data-roll-select>([\s\S]*?)<\/select>/);
   const freeSides = quickRoll.match(/<select name="sides" data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(freeSides), [3, 4, 6, 8, 10, 12, 20]);
-  app.click('nav', {screen: 'play'});
-  check(app.screen(), /<select data-damage-count data-roll-select>([\s\S]*?)<\/select>/, /<select data-damage-modifier data-roll-select>([\s\S]*?)<\/select>/);
-  const damageSides = app.screen().match(/<select data-damage-sides data-roll-select>([\s\S]*?)<\/select>/)[1];
+  app.click('quick-roll');
+  check(app.element('modal-content').innerHTML, /<select data-damage-count data-roll-select>([\s\S]*?)<\/select>/, /<select data-damage-modifier data-roll-select>([\s\S]*?)<\/select>/);
+  const damageSides = app.element('modal-content').innerHTML.match(/<select data-damage-sides data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(damageSides), [3, 4, 6, 8, 10, 12, 20]);
-  app.submit('play-damage-form', {formula: '6d6', mode: 'normal'});
-  assert.match(app.element('play-damage-form-result').textContent, /Choose up to 5 dice/);
+  app.submit('quick-damage-form', {formula: '6d6', mode: 'normal'});
+  assert.match(app.element('quick-damage-form-result').textContent, /Choose up to 5 dice/);
 });
 
 test('Play tools and the top bar share move choices, inputs, and outcomes', () => {
@@ -678,10 +683,12 @@ test('legacy Alwyn gear migrates once and only equipped items grant effects or p
   assert.equal(get('Charm Bow').uses, 2);
   assert.deepEqual(get('Charm Bow').keywords, ['#precise', '#far']);
   app.click('nav', {screen: 'play'});
-  assert.match(app.screen(), /Small acupuncture needles · 1d4/);
-  assert.match(app.screen(), /Charm Bow · 1d8/);
-  app.change('', {id: 'play-damage-preset', value: 'weapon:charm-bow'});
-  assert.match(app.screen(), /name="formula" value="1d8"/);
+  app.click('quick-roll');
+  assert.match(app.element('modal-content').innerHTML, /Small acupuncture needles · 1d4/);
+  assert.match(app.element('modal-content').innerHTML, /Charm Bow · 1d8/);
+  app.change('', {id: 'quick-damage-preset', value: 'weapon:charm-bow'});
+  assert.match(app.element('quick-roll-panel-damage').innerHTML, /name="formula" value="1d8"/);
+  app.click('close-modal');
   app.change('', {id: 'dice-type', value: 'move-pull-strings'});
   app.submit('play-roll-form', {extra: 'normal'}, {id: 'move-pull-strings'});
   assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">10</);
@@ -689,7 +696,9 @@ test('legacy Alwyn gear migrates once and only equipped items grant effects or p
   assert.equal(app.state().characters[0].hp, 9);
   app.submit('character-record-form', {name: 'Charm Bow', equipped: 'false', weapon: 'true',
     damage: '1d8', 'bonus-CHA': '2'}, {key: 'inventory', id: 'charm-bow'});
-  assert.doesNotMatch(app.screen(), /Charm Bow · 1d8/);
+  app.click('quick-roll');
+  assert.doesNotMatch(app.element('modal-content').innerHTML, /Charm Bow · 1d8/);
+  app.click('close-modal');
   app.submit('play-roll-form', {extra: 'normal'}, {id: 'move-pull-strings'});
   assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">8</);
   assert.equal(app.state().characters[0].hp, 7);
@@ -1044,4 +1053,111 @@ test('Browse Struggles opens the matching reference category in Play Tools', () 
   assert.equal(app.element('page-title').textContent, 'Play tools');
   assert.match(app.screen(), /aria-pressed="true"\s+data-action="rules-category" data-category="Struggles"/);
   assert.match(app.screen(), /Amnesia/);
+});
+
+function bardApp(str = 1, dex = 2) {
+  const c = openApp().fresh('Vykk');
+  Object.assign(c, {className:'Bard', spells:[], paths:['Bard::diplomat'],
+    moves:['Bard::diplomat::countercharm'], stats:{STR:str, DEX:dex, INT:0, CHA:2, WIS:0},
+    inventoryVersion:2, inventory:[
+      {id:'cane', name:'Sword cane', equipped:true, weapon:true, damage:'1d8+1'},
+      {id:'samples', name:'Samples', maxUses:2, uses:2, description:'Private performance notes'},
+    ]});
+  return openApp({activeId:c.id, characters:[c]}, () => 0.5);
+}
+
+test('noncasters start on Trade Blows and gain Spellbook from actual magic access', () => {
+  for (const [str,dex,value] of [[1,2,'DEX'],[2,0,'STR'],[1,1,'']]) {
+    const app = bardApp(str,dex);
+    app.click('nav',{screen:'play'});
+    assert.match(app.screen(), /value="move-trade-blows" selected/);
+    assert.ok(app.screen().includes('value="' + value + '" selected'));
+    for (const id of ['nav-desktop','nav-mobile']) assert.doesNotMatch(app.element(id).innerHTML,/Spellbook/);
+    app.click('class-path',{path:'Bard::dabbler'});
+    assert.doesNotMatch(app.element('nav-mobile').innerHTML,/Spellbook/);
+    app.click('class-move',{path:'Bard::dabbler',move:'Bard::dabbler::a-kind-of-magic'});
+    assert.match(app.element('nav-mobile').innerHTML,/Spellbook/);
+  }
+});
+
+test('Trade Blows resolves both sides using the result and equipped weapon', () => {
+  const app = bardApp();
+  for (const [total,label,mode] of [[6,'Inflict min','minimum'],[8,'Mark condition','normal'],[10,'Inflict max','maximum']]) {
+    app.click('trade-damage',{total:String(total)});
+    const html = app.element('modal-content').innerHTML;
+    assert.ok(html.includes(label));
+    assert.match(html,/name="outgoing" required value="1d8\+1"/);
+    app.submit('exchange',{outgoing:'1d8+1',incoming:'1d6'},{total});
+    assert.ok(app.element('exchange-result').innerHTML.includes('Inflict · '+mode));
+    assert.match(app.element('exchange-result').innerHTML,/Suffer · normal/);
+  }
+});
+
+test('Ready uses persist across Moves and reload, with separate reset periods', () => {
+  let app = bardApp();
+  app.click('nav',{screen:'play'});
+  app.click('workspace-section',{section:'ready'});
+  assert.match(app.screen(),/Countercharm/);
+  assert.match(app.screen(),/Make Camp/);
+  app.click('limit-use',{key:'ability-bard-diplomat-2:0'});
+  app.click('limit-use',{key:'move-comfort-or-support:0'});
+  app.click('inventory-use',{id:'samples'});
+  app = openApp(app.state());
+  app.click('nav',{screen:'play'});
+  app.click('workspace-section',{section:'moves'});
+  app.click('rules-category',{category:'Your moves'});
+  assert.match(app.screen(),/Comfort or Support<\/strong><small class="uses-badge">0\/1/);
+  app.click('renew',{period:'scene'});
+  const c = () => app.state().characters[0];
+  assert.equal(c().spent['ability-bard-diplomat-2:0'],0);
+  assert.equal(c().spent['move-comfort-or-support:0'],1);
+  app.click('renew',{period:'session'});
+  assert.equal(c().spent['move-comfort-or-support:0'],0);
+  assert.equal(c().inventory[1].uses,1);
+  app.click('nav',{screen:'equipment'});
+  assert.doesNotMatch(app.screen(),/Private performance/);
+  app.click('inventory-open',{id:'samples'});
+  assert.match(app.element('modal-content').innerHTML,/Private performance/);
+  assert.equal(app.normalizeImported(c()).inventory[1].description,'Private performance notes');
+});
+
+test('planning preserves character abilities until a path is acquired', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'paths'});
+  assert.doesNotMatch(app.screen(),/Berserker|Advancement history/);
+  app.click('plan',{key:'Bard::dabbler'});
+  assert.deepEqual(app.state().characters[0].paths,['Bard::diplomat']);
+  assert.deepEqual(app.state().characters[0].buildPlan,['Bard::dabbler']);
+  app.click('class-path',{path:'Bard::dabbler'});
+  assert.deepEqual(app.state().characters[0].buildPlan,[]);
+  app.click('path-class',{class:'Barbarian'});
+  assert.match(app.screen(),/Berserker/);
+});
+
+test('equipment search intersects family and leaves other references alone', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'play'});
+  app.click('workspace-section',{section:'moves'});
+  app.click('rules-category',{category:'Equipment'});
+  app.input('',{id:'equipment-search',value:'dagger'});
+  const results = () => app.element('rules-results').innerHTML;
+  assert.match(results(),/>Dagger</);
+  assert.doesNotMatch(results(),/Adventuring gear/);
+  app.change('',{id:'rules-family',value:'Armor'});
+  assert.doesNotMatch(results(),/>Dagger</);
+  app.click('rules-category',{category:'Your moves'});
+  assert.doesNotMatch(app.screen(),/id="equipment-search"/);
+});
+
+test('item descriptions and scene refills survive edits and reloads', () => {
+  const app = bardApp();
+  app.submit('character-record-form',{name:'Samples', details:'Public', description:'Secret', maxUses:'2', uses:'1', refresh:'scene'}, {key:'inventory',id:'samples'});
+  const restored = openApp(app.state());
+  restored.click('nav',{screen:'equipment'});
+  assert.match(restored.screen(),/Public/);
+  assert.doesNotMatch(restored.screen(),/Secret/);
+  restored.click('renew',{period:'scene'});
+  const item = restored.state().characters[0].inventory.find(i => i.id === 'samples');
+  assert.equal(item.uses,2);
+  assert.equal(item.description,'Secret');
 });
