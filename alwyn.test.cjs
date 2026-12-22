@@ -75,7 +75,7 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   assert.doesNotMatch(app.screen(), /type="search"/);
   const moveResults = () => app.screen().split('id="rules-results"')[1];
   const categories = {
-    'Your moves': ['move-defy-danger', 'move-aid-a-pc', 'move-cast-a-spell'],
+    'Your moves': ['move-defy-danger', 'move-aid-a-pc', 'move-cast-a-spell', 'class-wizard', 'ability-wizard-illusionist-0'],
     'Class moves': ['class-wizard', 'ability-wizard-illusionist-0'],
     'Extra moves': ['move-face-death', 'move-forge-a-bond'], Bonds: ['bond-rivals'],
     Struggles: ['struggle-amnesia'], 'Table rules': ['rules-rolls'],
@@ -101,7 +101,9 @@ test('Moves filters the full reference and rolls moves in a separate popup', () 
   app.click('close-modal');
   app.click('rules-category', {category: 'Your moves'});
   assert.match(moveResults(), /Defy Danger/);
-  assert.doesNotMatch(app.screen(), /ability-wizard-illusionist-3/);
+  assert.match(moveResults(), /ability-wizard-illusionist-3/);
+  assert.doesNotMatch(moveResults(), /ability-wizard-illusionist-2/);
+  assert.equal([...moveResults().matchAll(/data-id="ability-wizard-illusionist-3"/g)].length, 1);
   const open = id => app.click('reference-open', {id});
   const roll = (id, fields) => app.submit('reference-roll-form', fields, {id});
   for (const id of ['move-aid-a-pc', 'move-make-camp', 'move-comfort-or-support']) {
@@ -790,6 +792,11 @@ test('Play Tools lists every class and characters can acquire and retain multicl
     assert.ok(results().includes(`data-id="${id}"`), id);
   }
   assert.doesNotMatch(results(), /data-id="(?:class-wizard|ability-fighter-bulwark-2|move-defy-danger)"/);
+  app.click('rules-category', {category:'Your moves'});
+  for (const id of ['class-fighter', 'ability-wizard-illusionist-0', 'ability-fighter-bulwark-0', 'ability-fighter-bulwark-1', 'move-defy-danger']) {
+    assert.ok(results().includes(`data-id="${id}"`), id);
+  }
+  assert.doesNotMatch(results(), /data-id="(?:class-wizard|ability-fighter-bulwark-2)"/);
   app.click('class-path',{path:'Fighter::bulwark'});
   assert.doesNotMatch(results(), /data-id="ability-fighter-bulwark-/);
   assert.deepEqual(app.state().characters.find(character=>character.id===profile.id).moves,[]);
@@ -1162,6 +1169,10 @@ test('Limited uses persist across Moves and reload, with separate reset periods'
   app.click('workspace-section',{section:'moves'});
   app.click('rules-category',{category:'Your moves'});
   assert.doesNotMatch(app.screen(), /uses-badge|limit-counter/);
+  assert.match(app.screen(), /Countercharm/);
+  app.click('reference-open',{id:'ability-bard-diplomat-2'});
+  assert.match(app.element('modal-content').innerHTML,/0\/1 · scene/);
+  app.click('close-modal');
   app.click('reference-open',{id:'move-comfort-or-support'});
   assert.match(app.element('modal-content').innerHTML,/0\/1 · session/);
   app.click('close-modal');
