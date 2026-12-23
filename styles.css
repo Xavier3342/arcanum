@@ -709,12 +709,12 @@ html { -webkit-tap-highlight-color: transparent; }
 .stats-grid .stat-value { margin: 0; font-size: clamp(21px,5.8vw,24px); line-height: 1.1; }
 .stats-grid .stat-penalty { margin: 0; }
 .pips {
-  display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
-  gap: clamp(6px, 2vw, 10px); max-width: 340px; margin: 16px auto 4px;
+  display: grid; grid-template-columns: repeat(5,minmax(0,46px)); justify-content: center;
+  gap: clamp(6px, 2vw, 10px); margin: 16px auto 4px;
 }
 .pips .pip {
   width: 100%; height: auto; aspect-ratio: 1; min-width: 0; padding: 0;
-  display: grid; place-items: center; font-size: 23px; line-height: 1; border-radius: 12px;
+  display: grid; place-items: center; font-size: 19px; line-height: 1; border-radius: 10px;
 }
 .xp-progress {
   appearance: none; -webkit-appearance: none; border: 0; overflow: hidden;
