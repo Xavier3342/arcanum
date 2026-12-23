@@ -858,6 +858,3 @@ html { -webkit-tap-highlight-color: transparent; }
 .atlas-scroll img { display:block; width:100%; }
 .rule-source { flex-wrap:wrap; }
 .rule-source a.btn { width:auto; text-decoration:none; min-height:44px; padding:8px 12px; }
-.lore-import { position:relative; overflow:hidden; cursor:pointer; }
-.lore-import input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-.lore-import:focus-within { outline:2px solid var(--accent); }

@@ -2149,44 +2149,17 @@ function debtModal(record) {
     </div></form>`);
 }
 
-const loreKey = 'arcanum_campaign_1';
-let campaign;
-function readCampaign(raw) {
-  const doc = JSON.parse(raw);
-  const string = value => typeof value === 'string';
-  if (doc?.format !== 'arcanum-campaign-1' || !Array.isArray(doc.chapters) || !doc.chapters.length ||
-      !doc.chapters.every(ch => string(ch.title) && (ch.intro === undefined || string(ch.intro)) &&
-        Array.isArray(ch.entries) && ch.entries.every(row => Array.isArray(row) && row.length === 2 && row.every(string))) ||
-      !Array.isArray(doc.maps) || !doc.maps.every(m => string(m.title) && string(m.caption) &&
-        string(m.image) && /^[a-zA-Z0-9+/]+=*$/.test(m.image))) throw Error('Invalid campaign');
-  return doc;
-}
-try {
-  const raw = localStorage.getItem(loreKey);
-  if (raw) campaign = readCampaign(raw);
-} catch { /* Keep the import control available if storage is unavailable. */ }
-
-async function loadCampaign(file) {
-  if (!file) return;
-  let raw, next;
-  try {
-    if (file.size > 3000000) throw Error();
-    raw = await file.text();
-    next = readCampaign(raw);
-  } catch { toast('Choose an Arcanum Encyclopedia JSON file under 3 MB.'); return; }
-  if (campaign && !confirm('Replace the Encyclopedia on this device?')) return;
-  try { localStorage.setItem(loreKey,raw); }
-  catch { toast('Not enough browser storage to save the Encyclopedia.'); return; }
-  campaign = next;
-  render();
-  toast('Encyclopedia saved on this device.');
-}
+const campaignMaps = [
+  ['world', 'World map', 'The Harrow is shaded red.'],
+  ['carrow', 'Carrow Republic', 'Regional map with settlements and garrison strength.'],
+  ['town', 'Town plan', 'Streets and districts inside the town walls.']
+];
 
 function campaignResults(query) {
   const term = query.trim().toLowerCase();
   const matches = text => text.toLowerCase().includes(term);
-  const maps = campaign.maps.map(({title,caption,image},id) => ({title,caption,image,id})).filter(m => matches(m.title + ' ' + m.caption));
-  const chapters = campaign.chapters.map(({title,intro,entries}) => {
+  const maps = campaignMaps.filter(map => matches(map.join(' ')));
+  const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries}) => {
     const all = matches(title) || (intro && matches(intro));
     const rows = all ? entries : entries.filter(row => matches(row.join(' ')));
     if (!rows.length) return '';
@@ -2196,31 +2169,27 @@ function campaignResults(query) {
       ${rows.map(([heading,body]) => `<article><h3>${esc(heading)}</h3><p>${esc(body)}</p></article>`).join('')}
     </details>`;
   }).join('');
-  return (maps.length ? `<div class="atlas-grid">${maps.map(({id,title,caption,image}) =>
+  return (maps.length ? `<div class="atlas-grid">${maps.map(([id,title,caption]) =>
     `<button type="button" data-action="atlas-open" data-id="${id}" aria-haspopup="dialog">
-      <img src="data:image/webp;base64,${image}" alt="${esc(caption)}"><span>${esc(title)}</span>
+      <img src="./atlas/${id}.webp" alt="${esc(caption)}"><span>${esc(title)}</span>
     </button>`).join('')}</div>` : '') + chapters || '<div class="empty">No matches. Try another name or place.</div>';
 }
 
 function renderEncyclopedia() {
-  const picker = `<label class="btn lore-import">${campaign ? 'Replace' : 'Import Encyclopedia'}
-    <input type="file" id="lore-import" accept=".json,application/json" aria-label="Import Encyclopedia"></label>`;
-  if (!campaign) return infoCard('Campaign lore', `<p class="para">Choose your campaign’s Encyclopedia JSON file to browse its maps and search the story offline. It stays in this browser.</p>${picker}`);
   return `<div class="block-stack encyclopedia">
     <input class="input" type="search" id="lore-search" aria-label="Search the campaign" placeholder="Search places, people and events">
     <div class="block-stack" id="lore-results">${campaignResults('')}</div>
-    <div class="flex-spread"><span class="small muted">Saved in this browser</span>${picker}</div>
   </div>`;
 }
 
 function openAtlas(button) {
-  const map = campaign?.maps[Number(button.dataset.id)];
+  const map = campaignMaps.find(([id]) => id === button.dataset.id);
   if (!map) return;
-  const {title,caption,image} = map;
+  const [id,title,caption] = map;
   castTrigger = button;
   modal(title, `<p class="small muted">${esc(caption)}</p>
     <div class="atlas-scroll"><button type="button" data-action="atlas-zoom" aria-pressed="false" aria-label="Zoom map">
-      <img src="data:image/webp;base64,${image}" alt="${esc(title)}">
+      <img src="./atlas/${id}.webp" alt="${esc(title)}">
     </button></div><p class="small muted">Tap to zoom. Drag to explore.</p>`, 'atlas');
 }
 
@@ -2971,7 +2940,6 @@ default:break;
 }}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
-if(a.id==='lore-import'){loadCampaign(a.files?.[0]);a.value='';return;}
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;

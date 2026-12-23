@@ -5,11 +5,10 @@ const vm = require('node:vm');
 
 const app = fs.readFileSync(require.resolve('./app.js'), 'utf8');
 
-function openApp(saved = null, random = Math.random, lore = null) {
+function openApp(saved = null, random = Math.random) {
   const elements = new Map();
   const events = new Map();
   const storage = new Map(saved ? [['arcanum_dw2_v3_v1', JSON.stringify(saved)]] : []);
-  if (lore) storage.set("arcanum_campaign_1", JSON.stringify(lore));
   const document = {
     body: {style: {}},
     documentElement: {dataset: {}},
@@ -31,7 +30,7 @@ function openApp(saved = null, random = Math.random, lore = null) {
     FormData: class { constructor(node) { return new Map(Object.entries(node.fields)); } },
     setTimeout: () => 1, clearTimeout() {}, confirm: () => true,
   };
-  for (const file of ['./rules-data.js', './reference-data.js']) {
+  for (const file of ['./rules-data.js', './reference-data.js', './campaign.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
   }
   vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported}; })();'), context);
@@ -1694,23 +1693,25 @@ test('condition cards follow status changes and Struggles reuse outcome styling'
   assert.match(app.screen(),/reference-outcome miss"><h3>Drawback/);
 });
 
-test('Encyclopedia searches imported chapters and opens maps locally', () => {
-  const empty = openApp();
-  empty.click('nav',{screen:'encyclopedia'});
-  assert.match(empty.screen(),/Import Encyclopedia/);
-  const app = openApp(null, Math.random, {
-    format:'arcanum-campaign-1', maps:[{title:'Map',caption:'West',image:'AAAA'}],
-    chapters:[{title:'Places',entries:[['Vale','North'],['Valley','South']]}]
-  });
+test('Encyclopedia searches the bundled campaign and opens maps offline', () => {
+  const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
   assert.equal(app.element('page-title').textContent,'Encyclopedia');
-  assert.match(app.screen(),/Valley/);
-  app.input('#lore-search',{id:'lore-search',value:'nORTH'});
-  const results = app.element('lore-results').innerHTML;
-  assert.match(results,/lore-chapter" open>[\s\S]*Vale/);
-  assert.doesNotMatch(results,/Valley/);
-  app.click('atlas-open',{id:'0'});
-  assert.match(app.element('modal-content').innerHTML,/atlas-zoom[\s\S]*data:image\/webp/);
+  assert.equal(app.screen().match(/<details class="card lore-chapter"/g).length,5);
+  assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
+  assert.match(app.screen(),/FIVE HUNDRED/);
+  const search = value => {
+    app.input('#lore-search',{id:'lore-search',value});
+    return app.element('lore-results').innerHTML;
+  };
+  assert.match(search('oSRic'),/lore-chapter" open>[\s\S]*Osric Vane/);
+  assert.doesNotMatch(search('osric'),/The Five Powers/);
+  assert.match(search('not-a-real-place'),/No matches/);
+  assert.match(search(''),/Free State of Vendrel/);
+  for (const id of ['world','town','carrow']) {
+    app.click('atlas-open',{id});
+    assert.ok(app.element('modal-content').innerHTML.includes('./atlas/'+id+'.webp'));
+  }
 });
 
 test('App information links to the publisher’s Beta v3 rules and Word export', () => {
