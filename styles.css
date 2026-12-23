@@ -660,3 +660,38 @@ html { -webkit-tap-highlight-color: transparent; }
   grid-column: 1 / 3; display: -webkit-box; -webkit-line-clamp: 2;
   -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; color: var(--muted); font-size: 14px;
 }
+
+.path-heading, .attribute-edit, .move-row {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px;
+}
+.path-heading h2 { margin: 2px 0 0; overflow-wrap: anywhere; }
+.path-heading .btn, .card-title .mick-proof { width: auto; min-height: 42px; padding: 6px 12px; font-size: 13px; }
+.attribute-edit select { width: 7rem; }
+.xp-progress { width: 100%; display: block; height: 9px; margin: 8px 0 12px; accent-color: var(--accent); }
+.path-ability { position: relative; padding: 8px 12px 12px; gap: 4px 8px; }
+.ability-open {
+  text-align: left; padding: 0; border: 0; background: transparent; font: inherit;
+  color: inherit; cursor: pointer; overflow-wrap: anywhere; min-height: 42px;
+}
+.ability-open::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.ability-open:focus-visible::after { outline: 2px solid var(--accent); }
+.ability-toggle, .move-roll {
+  position: relative; z-index: 1; cursor: pointer; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--accent);
+  font: inherit; font-weight: 650; font-size: 13px; min-height: 44px; padding: 0 11px;
+}
+.ability-toggle[aria-pressed=true] { color: var(--mint); background: var(--accent-glow); }
+.ability-toggle:disabled { color: var(--muted); opacity: .65; cursor: default; }
+.move-row { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; gap: 0; padding-right: 7px; }
+.play-moves-card .move-row .reference-open { min-height: 58px; height: 100%; background: transparent; border: none; gap: 6px; }
+.move-row .reference-open > span { min-width: 0; }
+.move-roll { width: 44px; display: grid; place-items: center; background: var(--accent-glow); }
+.move-roll svg { width: 19px; height: 19px; }
+.move-row:focus-within, .move-row:hover, .ability-toggle:enabled:hover, .move-roll:hover { border-color: var(--accent); }
+@media(max-width: 420px) {
+  .path-ability { grid-template-columns: minmax(0,1fr) auto; }
+  .path-ability > svg { display: none; }
+  .ability-preview { grid-column: 1 / -1; }
+  .path-heading h2 { font-size: 19px; }
+  .stats-grid .stat { min-width: 0; overflow-wrap: anywhere; }
+}

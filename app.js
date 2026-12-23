@@ -291,7 +291,7 @@ function render() {
 const field=(label,path,v,placeholder='',type='text')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" data-bind="${path}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(v)}" ${type==='number'?'step="1"':''}/></label>`;
 const select=(label,path,val,options)=>`<label class="input-wrap"><span class="field-label">${label}</span><select data-bind="${path}">${options.map(o=>{const value=typeof o==='object'?o.id:o,label=typeof o==='object'?o.name:o;return `<option value="${esc(value)}" ${val===value?'selected':''}>${esc(label)}</option>`}).join('')}</select></label>`;
 const pill=(label,type='')=>`<span class="pill ${type}">${esc(label)}</span>`;
-const infoCard=(title,body)=>`<section class="card"><div class="card-title"><h2>${title}</h2></div>${body}</section>`;
+const infoCard=(title,body,action='')=>`<section class="card"><div class="card-title"><h2>${title}</h2>${action}</div>${body}</section>`;
 
 function renderAgeNav() {
   return `<nav class="age-nav" aria-label="Alwyn's ages">
@@ -670,12 +670,12 @@ function migrateInventory(character) {
 function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),stats=CONDITIONS.reduce((a,x)=>(a[x.stat]=x.name,a),{});return `<div class="page-actions hide-mobile"><button class="btn" data-action="print">${ico('printer')} Print</button></div>` +
 `<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div><div class="hero-controls">${field('Character name','name',c.name,'Your Wizard')}</div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
 `<div class="cols-2" style="margin-top:18px"><div class="block-stack">
-${ageRoleplay()}${CLASS_RULES[c.className || 'Wizard'] ? infoCard(CLASS_RULES[c.className || 'Wizard'].startingMove || 'Starting move', '<p class="para">' + esc(CLASS_RULES[c.className || 'Wizard'].startingDescription) + '</p>') : ''}
-${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>`<div class="stat"><div class="stat-name">${stat}</div><div class="stat-value"><button data-action="stat" data-stat="${stat}" data-delta="-1" aria-label="Decrease ${stat}">−</button><span>${fmtSign(effectiveStat(c, stat))}</span><button data-action="stat" data-stat="${stat}" data-delta="1" aria-label="Increase ${stat}">+</button></div>${equipmentBonus(c, stat) ? `<div class="micro muted">Gear ${fmtSign(equipmentBonus(c, stat))}</div>` : ''}${c.conditions[stats[stat]]!=='clear'?'<div class="stat-penalty">Disadvantage</div>':'<div class="micro subtle">&nbsp;</div>'}</div>`).join('')}</div><div class="footnote" style="margin-top:11px">The level-1 starting spread is +2, +1, 0, 0, −1. Adjust values when you gain stat advancements; allocation is not enforced automatically.</div>`)}
+${ageRoleplay()}
+${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>`<div class="stat"><div class="stat-name">${stat}</div><div class="stat-value"><span>${fmtSign(effectiveStat(c, stat))}</span></div>${equipmentBonus(c, stat) ? `<div class="micro muted">Gear ${fmtSign(equipmentBonus(c, stat))}</div>` : ''}${c.conditions[stats[stat]]!=='clear'?'<div class="stat-penalty">Disadvantage</div>':'<div class="micro subtle">&nbsp;</div>'}</div>`).join('')}</div>`, '<button class="btn tiny mick-proof" data-action="edit-attributes" aria-haspopup="dialog">Mick proof</button>')}
 </div><div class="block-stack">
-${infoCard('Hit points & armor',`<div class="meter-row"><div><div class="field-label">Current HP</div><div class="meter-value">${clamp(c.hp,0,mx)} <span>/ ${mx}</span></div></div><div class="hp-ctrl"><button class="step-btn" data-action="hp" data-delta="-1" aria-label="Lose one HP">−</button><button class="step-btn" data-action="hp" data-delta="1" aria-label="Gain one HP">+</button></div></div><div class="progress"><div class="progress-fill" style="width:${clamp(c.hp/mx*100,0,100)}%"></div></div><div class="flex-spread"><span class="micro muted">Armor: <strong style="color:var(--text)">${armor(c)}</strong></span><span class="micro muted">Max HP: ${mx}</span></div><div class="field-grid" style="margin-top:15px">${field('Extra max HP modifier','hpBonus',c.hpBonus,'0','number')}${field('Extra Armor modifier','armorBonus',c.armorBonus,'0','number')}</div><div class="flex-row" style="margin-top:12px"><button class="btn" data-action="heal-full">${ico('heart')} Full heal</button><button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button></div>`)}
+${infoCard('Hit points & armor',`<div class="meter-row"><div><div class="field-label">Current HP</div><div class="meter-value">${clamp(c.hp,0,mx)} <span>/ ${mx}</span></div></div><div class="hp-ctrl"><button class="step-btn" data-action="hp" data-delta="-1" aria-label="Lose one HP">−</button><button class="step-btn" data-action="hp" data-delta="1" aria-label="Gain one HP">+</button></div></div><div class="progress"><div class="progress-fill" style="width:${clamp(c.hp/mx*100,0,100)}%"></div></div><div class="flex-spread"><span class="micro muted">Armor: <strong style="color:var(--text)">${armor(c)}</strong></span><span class="micro muted">Max HP: ${mx}</span></div><div class="field-grid" style="margin-top:15px">${field('Temporary hit points','hpBonus',c.hpBonus,'0','number')}${field('Extra Armor modifier','armorBonus',c.armorBonus,'0','number')}</div><div class="flex-row" style="margin-top:12px"><button class="btn" data-action="heal-full">${ico('heart')} Full heal</button><button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button></div>`)}
 ${conditionsPanel(c)}
-${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · Five XP to level up</div><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div><div class="flex-row" style="margin-top:14px"><button class="btn tiny" data-action="xp-minus">−1 XP</button><button class="btn tiny" data-action="xp-plus">+1 XP</button><div class="spacer"></div>${c.xp>=5?`<button class="btn primary tiny" data-action="level-up">Level up</button>`:''}</div><button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
+${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · ${c.xp} / 5</div><progress class="xp-progress" aria-label="Experience toward next level" value="${c.xp}" max="5"></progress><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div><div class="flex-row" style="margin-top:14px"><button class="btn tiny" data-action="xp-minus">−1 XP</button><button class="btn tiny" data-action="xp-plus">+1 XP</button><div class="spacer"></div>${c.xp>=5?`<button class="btn primary tiny" data-action="level-up">Level up</button>`:''}</div><button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
 </div></div>`;
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
@@ -1164,9 +1164,12 @@ function rulesResults() {
 }
 
 function referenceButton(entry, name = entry.name, detail = entry.ability ? entry.group + ' · ' + entry.ability : entry.group) {
-  return `<button class="reference-entry reference-open" data-action="reference-open" data-id="${esc(entry.id)}" aria-haspopup="dialog">
+  const card = `<button class="reference-entry reference-open" data-action="reference-open" data-id="${esc(entry.id)}" aria-haspopup="dialog">
     <span><strong>${esc(name)}</strong>${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${ico('chevron')}
   </button>`;
+  if (screen !== 'play' || !referenceRolls.has(entry.id)) return card;
+  return `<div class="move-row">${card}<button type="button" class="move-roll" data-action="move-roll"
+    data-move="${esc(entry.id)}" aria-label="Roll ${esc(name)}" aria-haspopup="dialog">${ico('dice')}</button></div>`;
 }
 
 const referenceMoveAliases = {
@@ -1461,7 +1464,7 @@ function referenceRollCaption(spec) {
   return ['2d6' + bonus, spec.mode === 'normal' ? '' : spec.mode].filter(Boolean).join(' · ');
 }
 
-function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', fields = {}, result = null} = {}) {
+function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', fields = {}, result = null, instant = false} = {}) {
   const code = referenceRolls.get(entry.id);
   if (!code) return '';
   const choice = referenceRollChoices[code];
@@ -1473,6 +1476,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
     (entry.category === 'Classes' ? entry.group : entry.name);
   const spec = referenceRollSpec(code, new Map([['mag', mag], ['extra', extra], ['source', source], ['answers', answers],
     ['choice', selected == null ? null : String(selected)]]));
+  if (instant && !spec.problem && (!choice || code === 'trade')) result = rollReferenceSpec(spec);
   const outcome = result && !spec.problem ? moveOutcome(entry, result.total) : '';
   return `<form id="${prefix}-form" class="reference-roll-form" data-id="${esc(entry.id)}">
     ${diceResultPanel(`${prefix}-result`, diceResultContent(spec.problem ? null : result, referenceRollCaption(spec)))}
@@ -1489,12 +1493,18 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
   </form>`;
 }
 
-function openReferenceRoll(id) {
+function openReferenceRoll(id, instant = false) {
   const entry = referenceById.get(id);
   if (!entry || !referenceRolls.has(id)) return;
   const title = entry.category === 'Classes' ? entry.group : entry.name;
-  modal(title + ' roll', referenceRollForm(entry), 'reference-roll');
+  modal(title + ' roll', referenceRollForm(entry, {instant}), 'reference-roll');
   document.getElementById('modal-close').focus?.({preventScroll: true});
+}
+
+function rollReferenceSpec(spec) {
+  if (!spec.singleDie) return resolveMoveRoll(spec);
+  const dice = rollDice(1, 6);
+  return {total: dice[0], dice, mod: 0};
 }
 
 function updateReferenceRoll(form, roll = false) {
@@ -1507,15 +1517,7 @@ function updateReferenceRoll(form, roll = false) {
   const answers = form.querySelector?.('[data-animist-answers]');
   if (answers) answers.hidden = data.get('source') !== 'animist';
   document.getElementById(`${prefix}-button`).disabled = Boolean(spec.problem);
-  let result = null;
-  if (roll && !spec.problem) {
-    if (spec.singleDie) {
-      const dice = rollDice(1, 6);
-      result = {total: dice[0], dice, mod: 0};
-    } else {
-      result = resolveMoveRoll(spec);
-    }
-  }
+  const result = roll && !spec.problem ? rollReferenceSpec(spec) : null;
   const output = document.getElementById(`${prefix}-result`);
   output.innerHTML = diceResultContent(result, referenceRollCaption(spec));
   const outcome = document.getElementById(`${prefix}-outcome`);
@@ -1533,7 +1535,7 @@ function updateReferenceRoll(form, roll = false) {
   }
 }
 
-function openReference(id, trigger, abilityControls = '') {
+function openReference(id, trigger) {
   const entry = referenceById.get(id);
   if (!entry || !visibleReference(entry,current())) return;
   if (trigger && !trigger.closest('#modal')) castTrigger = trigger;
@@ -1555,7 +1557,6 @@ function openReference(id, trigger, abilityControls = '') {
       ${referenceText(passive)}
       ${controls}
     </section>` : controls}
-    ${abilityControls}
     ${entry.notes ? `<section class="reference-body reference-notes" id="reference-notes"><h3>${entry.category === "Classes" ? "Advancement choices" : "At the table"}</h3>${entry.category === "Classes" ? advancementTiers(entry.notes) : referenceText(entry.notes)}</section>` : ''}
     ${entry.links ? `<div class="group-list">${entry.links.map(([target, name]) =>
       `<button class="btn reference-open" data-action="reference-open" data-id="${esc(target)}">${esc(name)}${ico('chevron')}</button>`).join('')}</div>` : ''}
@@ -1805,13 +1806,15 @@ function pathAbilityCard(c, path, move, owned, wizard) {
   const learned = owned && (starter || c.moves.includes(id));
   const summary = (starter ? wizard?.startingDesc : wizard?.moves.find(entry => entry.id === id)?.desc)
     || move.hint || referenceById.get(link[0]).body;
-  return `<button type="button" class="path-ability" data-action="path-ability" data-id="${esc(link[0])}"
-    data-path="${esc(path.key)}" data-move="${esc(id)}" aria-haspopup="dialog">
-    <strong>${esc(link[1])}</strong>
-    <span class="ability-status ${learned ? 'known' : ''}">${learned ? 'Learned' : 'Not learned'}</span>
+  return `<div class="path-ability">
+    <button type="button" class="ability-open" data-action="path-ability" data-id="${esc(link[0])}"
+      data-path="${esc(path.key)}" data-move="${esc(id)}" aria-haspopup="dialog"><strong>${esc(link[1])}</strong></button>
+    ${starter ? `<span class="ability-status ${owned ? 'known' : ''}">${owned ? 'Learned' : 'Starting'}</span>` :
+      `<button class="ability-toggle" data-action="class-move" data-path="${esc(path.key)}" data-move="${esc(id)}"
+        aria-label="${learned ? 'Unlearn' : 'Learn'} ${esc(link[1])}" aria-pressed="${learned}" ${owned ? '' : 'disabled'}>${learned ? 'Learned' : 'Learn'}</button>`}
     <span class="ability-preview">${starter ? '<b>Starting ability · </b>' : ''}${esc(summary)}</span>
     ${ico('chevron')}
-  </button>`;
+  </div>`;
 }
 
 function renderClassPaths() {
@@ -1828,7 +1831,7 @@ function renderClassPaths() {
     `<div class="reference-grid build-grid">${paths.filter(path=>!selected||path.key===selected).map(path => {
       const owned = c.paths.includes(path.key);
       const wizard = path.className === 'Wizard' ? PATHS.find(entry => entry.id === path.name) : null;
-      return `<section class="card"><div class="flex-spread"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div><button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
+      return `<section class="card"><div class="path-heading"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div><button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
         <div class="path-abilities">${[path.starter, ...path.moves].map(move =>
           pathAbilityCard(c, path, move, owned, wizard)).join('')}</div></section>`;
     }).join('')}</div>`;
@@ -2582,6 +2585,7 @@ case 'rules-category':
   document.querySelector('.rules-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
   break;
 case 'reference-open': openReference(a.dataset.id, a); break;
+case 'move-roll': castTrigger = a; openReferenceRoll(a.dataset.move, true); break;
 case 'reference-roll-open': openReferenceRoll(a.dataset.id); break;
 case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
@@ -2602,17 +2606,8 @@ case 'advancement-clear': {
 }
 case 'path-class': pathOnly = ''; pathClassFilter=a.dataset.class; render(); break;
 case 'class-path': classPathToggle(a.dataset.path); break;
-case 'path-ability': {
-  const {id, path, move} = a.dataset;
-  const owned = c.paths.includes(path);
-  const learned = c.moves.includes(move);
-  const controls = !owned ? '<p class="small muted">Acquire this path to learn its abilities.</p>'
-    : !move ? '<p class="small muted">Starting ability · Learned with this path</p>'
-    : `<button class="btn btn-wide ${learned ? '' : 'primary'}" data-action="class-move" data-path="${esc(path)}" data-move="${esc(move)}" data-dialog="ability">${learned ? 'Unlearn ability' : 'Learn ability'}</button>`;
-  openReference(id, a, controls);
-  break;
-}
-case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; if(a.dataset.dialog==='ability') closeModal(); c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
+case 'path-ability': openReference(a.dataset.id,a); break;
+case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
 case 'permanent-conditions':permanentConditionsModal();break;
 case 'alwyn-edit':alwynModal();break;
 case 'morning-roll': {
@@ -2636,7 +2631,16 @@ case 'portrait':portraitModal();break;
 case 'portrait-remove':c.origins.portrait='';save();closeModal();render();break;
 case 'portrait-save':{const f=document.getElementById('portrait-input').files?.[0];if(!f){toast('Choose an image first.');break}if(f.size>8*1024*1024){toast('Portrait must be smaller than 8 MB.');break}const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas'),scale=Math.min(1,360/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);c.origins.portrait=canvas.toDataURL('image/jpeg',.78);save();closeModal();render();toast('Portrait saved.');};img.onerror=()=>toast('Could not read this image.');img.src=rd.result;};rd.readAsDataURL(f);break}
 case 'close-modal':closeModal();break;
-case 'stat':{const stat=a.dataset.stat;const limit=c.level>=10?3:2;c.stats[stat]=clamp(Number(c.stats[stat])+Number(a.dataset.delta),-3,limit);save();render();break}
+case 'edit-attributes': {
+  castTrigger = a;
+  const limit = c.level >= 10 ? 3 : 2;
+  modal('Edit attributes', `<form id="attribute-form"><div class="block-stack">
+    ${attributes.map(stat => `<label class="attribute-edit"><strong>${stat}</strong>
+      <select name="${stat}">${numberOptions(-3,Math.max(limit,c.stats[stat]),c.stats[stat],fmtSign)}</select></label>`).join('')}
+    </div><div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Cancel</button>
+    <button type="submit" class="btn primary">Save attributes</button></div></form>`);
+  break;
+}
 case 'hp':c.hp=clamp(Number(c.hp)+Number(a.dataset.delta),0,maxHp(c));updateCombatStatus(a);break;
 case 'heal-full':c.hp=maxHp(c);updateCombatStatus(a);break;
 case 'xp':c.xp=c.xp===Number(a.dataset.value)?Number(a.dataset.value)-1:Number(a.dataset.value);save();render();break;
@@ -2789,6 +2793,17 @@ if (e.target.id === 'alwyn-form') {
   e.preventDefault();
   saveAlwynProfile(e.target);
   return;
+}
+if (e.target.id === 'attribute-form') {
+  e.preventDefault();
+  const c = current(), data = new FormData(e.target);
+  const limit = c.level >= 10 ? 3 : 2;
+  for (const stat of attributes) {
+    if (!data.has(stat)) continue;
+    const value = Number(data.get(stat));
+    if (Number.isInteger(value) && value >= -3 && value <= limit) c.stats[stat] = value;
+  }
+  save(); closeModal(); render(); return;
 }
 if (e.target.id === 'exchange') { e.preventDefault(); updateTrade(e.target, true); return; }
 if(e.target.id === 'character-record-form') {

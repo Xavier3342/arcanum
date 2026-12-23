@@ -339,8 +339,8 @@ test('switching ages shares inventory and wounds while preserving separate build
   app.click('alwyn-age', {age: 'noble'});
   assert.match(app.screen(), /Diplomatic/);
   app.click('hp', {delta: '-1'});
-  app.click('stat', {stat: 'CHA', delta: '1'});
-  app.click('stat', {stat: 'INT', delta: '-1'});
+  app.click('edit-attributes');
+  app.submit('attribute-form', {CHA:'2',INT:'1'});
   app.submit('character-record-form', {...item('', 'Travel cloak'), quantity: '1'}, {key: 'inventory'});
   app.click('alwyn-age', {age: 'sage'});
   assert.match(app.screen(), /Patient/);
@@ -1420,20 +1420,22 @@ test('Vykk ledger cards keep descriptions in the detail dialog', () => {
 test('Path cards open individual rules and only explicit actions change learned moves', () => {
   const app = bardApp();
   app.click('nav',{screen:'paths'});
-  const card = id => app.screen().split('data-id="'+id+'"')[1].split('</button>')[0];
+  const card = id => app.screen().split('data-id="'+id+'"')[1].split('</div>')[0];
   assert.doesNotMatch(app.screen(), /Full Path rules/);
   assert.match(card('ability-bard-diplomat-0'), /The Oldest Game.*Learned.*Starting ability/s);
   assert.match(card('ability-bard-diplomat-2'), /Countercharm.*Learned.*ability-preview/s);
   const data = {path:'Bard::diplomat',move:'Bard::diplomat::countercharm',id:'ability-bard-diplomat-2'};
   const saved = app.state().characters[0].moves;
   app.click('path-ability', data);
-  assert.match(app.element('modal-content').innerHTML,/Once per scene · No roll.*Unlearn ability/s);
+  assert.match(app.element('modal-content').innerHTML,/Once per scene · No roll/s);
   assert.deepEqual(app.state().characters[0].moves,saved);
-  app.click('class-move',{...data,dialog:'ability'});
-  assert.match(card(data.id), /Not learned/);
+  app.click('close-modal');
+  app.click('class-move',data);
+  assert.match(card(data.id), /aria-pressed="false".*Learn</s);
   app.click('path-ability', data);
-  assert.match(app.element('modal-content').innerHTML,/Learn ability/);
-  app.click('class-move',{...data,dialog:'ability'});
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/data-action="class-move"/);
+  app.click('close-modal');
+  app.click('class-move',data);
   assert.match(card(data.id), /Learned/);
 });
 
@@ -1456,4 +1458,43 @@ test('Every class and multiclass ability card links to its own full rules', () =
       app.click('close-modal');
     }
   }
+});
+
+test('Sheet edits base attributes only on save and shows XP progress', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'sheet'});
+  assert.match(app.screen(),/Mick proof.*Temporary hit points/s);
+  assert.doesNotMatch(app.screen(),/data-action="stat"|starting spread|Perform Your Art|Extra max HP/);
+  const initial = app.state().characters[0].stats;
+  app.click('edit-attributes');
+  const form = app.element('modal-content').innerHTML;
+  for (const name of ['STR','DEX','INT','WIS','CHA']) assert.ok(form.includes('name="'+name+'"'));
+  app.click('close-modal');
+  assert.deepEqual(app.state().characters[0].stats,initial);
+  app.click('edit-attributes');
+  app.submit('attribute-form',{STR:'2',DEX:'0',CHA:'3'});
+  assert.deepEqual(app.state().characters[0].stats,{...initial,STR:2,DEX:0});
+  app.click('xp',{value:'4'});
+  assert.match(app.screen(),/class="xp-progress"[^>]*value="4" max="5"/);
+});
+
+test('Move shortcuts roll fixed stats, prompt for choices and leave descriptions accessible', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'play'});
+  app.click('workspace-section',{section:'moves'});
+  assert.match(app.screen(), /data-action="move-roll"\s+data-move="ability-bard-diplomat-2"/);
+  assert.doesNotMatch(app.screen(), /data-move="move-comfort-or-support"/);
+  const dialog = () => app.element('modal-content').innerHTML;
+  app.click('move-roll',{move:'ability-bard-diplomat-2'});
+  assert.match(dialog(),/dice-result">10<.*Full success/s);
+  app.click('close-modal');
+  app.click('move-roll',{move:'move-trade-blows'});
+  assert.match(dialog(),/dice-result">10<.*trade-damage/s);
+  app.click('close-modal');
+  app.click('move-roll',{move:'move-defy-danger'});
+  assert.match(dialog(),/Choose a stat/);
+  assert.doesNotMatch(dialog(),/Full success|Partial success/);
+  app.click('close-modal');
+  app.click('reference-open',{id:'ability-bard-diplomat-2'});
+  assert.match(dialog(),/Once per scene · No roll/);
 });
