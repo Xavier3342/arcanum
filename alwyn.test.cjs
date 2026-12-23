@@ -1305,7 +1305,7 @@ test('Relationships keeps debts separate by direction, with settlement, import a
   add({...favor, details:' '});
   app = openApp(app.state());
   open();
-  assert.match(app.screen(), /I owe · 1.*Captain.*&lt;home&gt;.*Owed to me · 1.*Merchant/s);
+  assert.match(app.screen(), /I owe · 1.*Captain.*Owed to me · 1.*Merchant/s);
   const id = app.state().characters[0].debts[1].id;
   add({...favor, settled:'yes'}, id);
   assert.match(app.screen(), /I owe · 0.*Settled · 1.*Captain/s);
@@ -1395,4 +1395,24 @@ test('Ledger is Vykk-only and follows known moves, debts and active Struggle', (
   app = ledger();
   assert.doesNotMatch(app.element('nav-mobile').innerHTML,/Ledger/);
   assert.doesNotMatch(app.screen(),/Debt abilities/);
+});
+
+test('Vykk ledger cards keep descriptions in the detail dialog', () => {
+  const app = openApp(bardApp().state());
+  app.click('nav',{screen:'ledger'});
+  const fields = {name:'Marla',relationship:'Former captain',size:'Big',direction:'owe',details:'Secret <passage>'};
+  app.submit('character-record-form', fields, {key:'debts',id:''});
+  const id = app.state().characters[0].debts[0].id;
+  assert.match(app.screen(),/debt-open.*Marla.*Former captain.*Big favor/s);
+  assert.doesNotMatch(app.screen(),/Secret/);
+  app.click('debt-open',{id});
+  assert.match(app.element('modal-content').innerHTML,/Secret &lt;passage&gt;.*Edit debt/s);
+  app.click('record-edit',{key:'debts',id});
+  assert.match(app.element('modal-content').innerHTML,/Former captain.*Secret &lt;passage&gt;/s);
+  app.submit('character-record-form',{...fields,size:'',amount:'10 silver',settled:'yes'}, {key:'debts',id});
+  const copy = app.normalizeImported(app.state().characters[0]);
+  assert.equal(copy.debts[0].amount,'10 silver');
+  assert.equal(copy.debts[0].relationship,'Former captain');
+  assert.match(app.screen(),/Settled.*10 silver/s);
+  assert.doesNotMatch(app.screen(),/Secret/);
 });
