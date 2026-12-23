@@ -1713,19 +1713,22 @@ function journalStruggle(c) {
   const entry = referenceById.get(struggle?.id);
   const browse = '<button class="btn" data-action="journal-struggles">Browse Struggles</button>';
   if (!entry) return infoCard('Struggle', `<p class="para">Choose a Struggle to see its benefits, drawbacks and tracker here.</p>${browse}`);
+  const promptsAt = entry.body.indexOf('\nQuestions:');
+  const premise = promptsAt < 0 ? '' : entry.body.slice(0,promptsAt).trim();
+  const rules = promptsAt < 0 ? entry.body : entry.body.slice(promptsAt).trim();
   const guide = struggleGuide[entry.id.slice('struggle-'.length)];
   const amnesia = entry.id === 'struggle-amnesia';
   const limits = limitsFor(entry,c);
   return infoCard('Struggle · ' + esc(entry.name), `<div class="struggle-panel">
     <div class="struggle-tools">${browse}<button class="btn" data-action="reference-open" data-id="struggle-rules">Reveal & resolve</button></div>
     ${struggle.resolved ? pill('Resolved', 'mint') : ''}
+    ${premise ? `<p class="struggle-premise">${esc(premise)}</p>` : ''}
     ${guide ? `<div class="struggle-effects"><p><strong>Benefit</strong>${esc(guide[0])}</p><p><strong>Drawback</strong>${esc(guide[1])}</p></div>` : ''}
     ${struggle.resolved ? '' : `${struggleMeter(entry,struggle)}
       ${limits.map(l=>`<div class="struggle-use"><span>${esc(l.label)} ${l.left ? 'available' : 'used'} this ${l.period}</span>
-        <button class="btn" data-action="limit-use" data-key="${esc(l.key)}">${l.left ? 'Use' : 'Reset'}</button></div>`).join('')}
-      ${entry.id === 'struggle-untrusting' ? '<button class="btn" data-action="record-edit" data-key="debts">Record a debt</button>' : ''}`}
+        <button class="btn" data-action="limit-use" data-key="${esc(l.key)}">${l.left ? 'Use' : 'Reset'}</button></div>`).join('')}`}
     <details ${guide ? '' : 'open'}><summary>Full rules & prompts</summary>
-      <div class="reference-body">${referenceParagraphs(entry.body)}</div>
+      <div class="reference-body">${referenceParagraphs(rules)}</div>
       ${amnesia ? '<p>When you resolve Amnesia, Level Up, keep marked XP and lose its benefits and drawbacks.</p>' : ''}
     </details>
     ${struggle.prompts ? `<div><strong>Answers to the prompts</strong><p class="record-details">${esc(struggle.prompts)}</p></div>` : ''}
@@ -2143,7 +2146,7 @@ function renderNotes() {
   const c = current(), section = selectedSection.notes;
   const journal = () => recordCard(c, 'journalEntries') + (c.alwyn && c.notes
     ? infoCard('Earlier notes for this age', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(c.notes)+'</textarea>') : '');
-  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<p class="para small">Record PCs, relationship descriptions, and Depth (0–3).</p><div class="group-list">${c.relationships.length?c.relationships.map((rel,i)=>`<div class="group-item"><div style="flex:1"><strong>${esc(rel.name)}</strong><div class="micro muted">${esc(rel.description)}</div><div class="micro muted">Depth: ${clamp(rel.depth||0,0,3)}</div></div><button class="icon-btn" data-action="relationship-edit" data-index="${i}" aria-label="Edit relationship">${ico('edit')}</button></div>`).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
+  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<p class="para small">Record PCs, relationship descriptions, and Depth (0–3).</p><div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
   return workspaceNav('notes')
     + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
 }
@@ -2583,7 +2586,44 @@ function updateCustomDice(form, roll = false) {
   if (roll && !popup) window.scrollTo({top: 0, behavior: 'instant'});
 }
 function spellModal(id){const c=current(),sp=c.spells.find(x=>x.id===id)||{id:'',name:'',verb:availableVerbs(c)[0]||'Cloak',sub:availableSubs(c)[0]||'Sights and/or sounds',category:'Utility',mag:'?',effect:'',note:''};const verbs=[...new Set([...SCHOOLS.flatMap(s=>s.verbs),...PATHS.flatMap(p=>p.extra)])];const subs=SCHOOLS.map(s=>s.sub);modal(id?'Edit spell':'Create a spell',`<form id="spell-form" data-id="${esc(sp.id)}"><div class="field-grid"><label class="full"><span class="field-label">Spell name</span><input name="name" class="input" required maxlength="100" value="${esc(sp.name)}" placeholder="e.g. Windstep"/></label><label><span class="field-label">Verb</span><select name="verb">${opts(verbs,sp.verb)}</select></label><label><span class="field-label">Substance</span><select name="sub">${opts(subs,sp.sub)}</select></label><label><span class="field-label">Category</span><select name="category">${opts(spellCategories,spellCategory(sp))}</select></label><label><span class="field-label">Magnitude (GM-approved)</span><select name="mag">${opts(['?','0','1','2','3','4','5+'],sp.mag)}</select></label><div class="full">${damageDiceControls('damage', spellDamageFormula(sp), 'This spell deals damage')}</div><label class="full"><span class="field-label">Desired effect</span><textarea name="effect" required placeholder="Describe what you want this spell to do...">${esc(sp.effect)}</textarea></label><label class="full"><span class="field-label">GM ruling / limits</span><textarea name="note" placeholder="Range, duration, narrative limits, approvals...">${esc(sp.note)}</textarea></label></div><div class="modal-actions">${id?`<button type="button" class="btn danger" data-action="spell-delete" data-id="${esc(id)}">${ico('delete')} Delete</button>`:''}<button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">${ico('save')} Save spell</button></div></form><p class="footnote">You can draft a future spell even if its school is not currently prepared. Unavailable spells are labeled in the spellbook.</p>`);}
-function relationshipModal(index){const r=index===null?{name:'',description:'',depth:0}:current().relationships[index];modal(index===null?'Add relationship':'Edit relationship',`<form id="relationship-form" data-index="${index===null?'':index}"><div class="field-grid"><label class="full"><span class="field-label">Character name</span><input class="input" name="name" required value="${esc(r.name)}"/></label><label class="full"><span class="field-label">Relationship</span><textarea name="description">${esc(r.description)}</textarea></label><label><span class="field-label">Depth</span><select name="depth">${opts(['0','1','2','3'],String(r.depth))}</select></label></div><div class="modal-actions">${index!==null?`<button type="button" class="btn danger" data-action="relationship-delete" data-index="${index}">Delete</button>`:''}<button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">Save relationship</button></div></form>`);}
+const relationshipBonds = tableReference.filter(entry => entry.group === 'Bond')
+  .sort((a,b) => a.name.localeCompare(b.name));
+
+function relationshipCard(rel,index) {
+  const bond = relationshipBonds.find(entry => entry.id === rel.bondId);
+  return `<div class="group-item">
+    <div class="relationship-copy">
+      <strong>${esc(rel.name)}</strong>
+      <div class="micro muted">${esc(rel.description)}</div>
+      <div class="relationship-meta micro muted">Depth: ${clamp(rel.depth||0,0,3)}
+        ${bond ? `<button type="button" class="relationship-bond" data-action="reference-open" data-id="${esc(bond.id)}"
+          aria-haspopup="dialog" aria-label="View Bond rules for ${esc(bond.name)}">${esc(bond.name)} ${ico('chevron')}</button>` : ''}
+      </div>
+    </div>
+    <button class="icon-btn" data-action="relationship-edit" data-index="${index}" aria-label="Edit relationship">${ico('edit')}</button>
+  </div>`;
+}
+
+function relationshipModal(index) {
+  const r = index === null ? {name:'',description:'',depth:0} : current().relationships[index];
+  modal(index === null ? 'Add relationship' : 'Edit relationship', `<form id="relationship-form" data-index="${index ?? ''}">
+    <div class="field-grid">
+      <label class="full"><span class="field-label">Character name</span><input class="input" name="name" required value="${esc(r.name)}"/></label>
+      <label class="full"><span class="field-label">Relationship</span><textarea name="description">${esc(r.description)}</textarea></label>
+      <label><span class="field-label">Depth</span><select name="depth">${opts(['0','1','2','3'],String(r.depth))}</select></label>
+      <label class="full"><span class="field-label">Bond (optional)</span><select name="bondId">
+        ${diceOption('',r.bondId || '','No Bond')}
+        ${relationshipBonds.map(bond => diceOption(bond.id,r.bondId,bond.name)).join('')}
+      </select></label>
+    </div>
+    <div class="modal-actions">
+      ${index !== null ? `<button type="button" class="btn danger" data-action="relationship-delete" data-index="${index}">Delete</button>` : ''}
+      <button type="button" class="btn" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn primary">Save relationship</button>
+    </div>
+  </form>`);
+}
+
 function campModal(){const c=current(),marked=CONDITIONS.filter(x=>c.conditions[x.name]==='marked');modal('Make Camp',`<p class="para">Once per session, recover all HP and clear <strong>one marked Condition</strong>. Forgotten prepared schools are restored. Your normal three prepared schools can be changed on the Magic page.</p><label><span class="field-label">Condition to clear</span><select id="camp-condition">${opts(['None',...marked.map(x=>x.name)],marked.length?marked[0].name:'None')}</select></label><div class="alert info" style="margin-top:14px">The world advances while you rest. Your GM may make threats progress.</div><div class="modal-actions"><button class="btn" data-action="close-modal">Cancel</button><button class="btn primary" data-action="camp-confirm">Finish Make Camp</button></div>`);}
 function limitModal(){const c=current();modal('Reach Your Limit',`<p class="para">When all five Conditions are marked or locked, clear marked Conditions, then choose and roleplay an outburst. Lock the associated Condition.</p><label><span class="field-label">Condition to lock after the outburst</span><select id="limit-condition">${opts(CONDITIONS.map(x=>x.name),'Angry')}</select></label><div class="modal-actions"><button class="btn" data-action="close-modal">Cancel</button><button class="btn primary" data-action="limit-confirm">Resolve limit</button></div>`);}
 function portraitModal(){modal('Character portrait',`<p class="para">Add a personal portrait. It will be stored in your character backup and resized for mobile use.</p><input id="portrait-input" type="file" accept="image/png,image/jpeg,image/webp" class="input"/><div class="modal-actions"><button class="btn danger" data-action="portrait-remove">Remove portrait</button><button class="btn" data-action="close-modal">Cancel</button><button class="btn primary" data-action="portrait-save">Save portrait</button></div>`);}
@@ -2964,7 +3004,10 @@ if(e.target.id === 'character-record-form') {
   render();
   return;
 }
-if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description')).slice(0,800),depth:Number(d.get('depth'))};let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0)current().relationships.push(r);else current().relationships[i]=r;save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
+if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description')).slice(0,800),depth:Number(d.get('depth'))};
+  const bondId = d.get('bondId');
+  if (relationshipBonds.some(entry => entry.id === bondId)) r.bondId = bondId;
+  let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0)current().relationships.push(r);else current().relationships[i]=r;save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {

@@ -1582,14 +1582,13 @@ test('Attribute rolls apply gear and conditions, and advantage cancels disadvant
   assert.doesNotMatch(app.element('attribute-result').innerHTML,/Discarded die/);
 });
 
-test('journal surfaces effects before prompts and opens Vykk’s debt editor', () => {
+test('journal explains the Struggle before effects and leaves debt actions in the Ledger', () => {
   const app = bardApp();
   app.click('reference-track-struggle',{id:'struggle-untrusting'});
   const page = app.screen();
-  assert.match(page,/Benefit[\s\S]*extra Sense Motive[\s\S]*Drawback[\s\S]*Record a debt[\s\S]*Full rules & prompts/);
-  assert.doesNotMatch(page,/struggle-step/);
-  app.click('record-edit',{key:'debts'});
-  assert.match(app.element('modal-content').innerHTML,/I owe/);
+  assert.match(page,/Everything has a price[\s\S]*You keep a ledger[\s\S]*Benefit[\s\S]*extra Sense Motive[\s\S]*Drawback[\s\S]*Full rules & prompts/);
+  assert.equal(page.split('You keep a ledger').length,2);
+  assert.doesNotMatch(page,/struggle-step|Record a debt|data-key="debts"/);
 });
 
 test('journal steps preserve notes, share limited uses and stop on resolution', () => {
@@ -1616,4 +1615,30 @@ test('Renowned starts at 1 Fame and can drop to −1', () => {
   assert.match(app.screen(),/Fame 1 \/ 3/);
   for(let i=0;i<3;i++) app.click('struggle-step',{delta:'-1'});
   assert.match(app.screen(),/Fame -1 \/ 3/);
+});
+
+test('optional relationship Bonds persist, open rules and can be cleared', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'notes'});
+  app.click('workspace-section',{section:'relationships'});
+  app.click('relationship-new');
+  const form = app.element('modal-content').innerHTML;
+  assert.match(form,/value="" selected>No Bond/);
+  assert.equal(form.match(/<option value="bond-/g).length,7);
+  const fields = {name:'Kai', description:'Old friend', depth:'2'};
+  app.submit('relationship-form',{...fields,bondId:'bond-rivals'},{index:''});
+  assert.match(app.screen(),/relationship-bond" data-action="reference-open" data-id="bond-rivals"/);
+  assert.doesNotMatch(app.screen(),/Always a Competition/);
+  app.click('reference-open',{id:'bond-rivals'});
+  assert.match(app.element('modal-content').innerHTML,/Always a Competition/);
+  const saved = app.state();
+  assert.equal(app.normalizeImported(saved.characters[0]).relationships[0].bondId,'bond-rivals');
+  const restored = openApp(saved);
+  restored.click('nav',{screen:'notes'});
+  restored.click('workspace-section',{section:'relationships'});
+  restored.click('relationship-edit',{index:'0'});
+  assert.match(restored.element('modal-content').innerHTML,/value="bond-rivals" selected>Rivals/);
+  restored.submit('relationship-form',{...fields,bondId:''},{index:'0'});
+  assert.doesNotMatch(restored.screen(),/relationship-bond/);
+  assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2}]);
 });
