@@ -968,8 +968,19 @@ function migrateCharacter(character) {
       let id = typeof r.id === 'string' && /^[a-zA-Z0-9_-]+$/.test(r.id) ? r.id : uid();
       while (seen.has(id)) id += '-' + seen.size;
       seen.add(id);
-      const history = Array.isArray(r.history) ? r.history.filter(h=>h && typeof h.text === 'string' && Number.isFinite(h.time)) : [];
-      return {...r,id,history};
+      // Retire the old chat once, preserving timestamps and the relationship link.
+      const {history,...profile} = r;
+      if (Array.isArray(history)) for (const entry of history) {
+        if (!entry || typeof entry.text !== 'string') continue;
+        const notes = character.worldNotes ||= [];
+        let noteId = 'update-'+id+'-'+notes.length;
+        while (notes.some(note=>note.id === noteId)) noteId += '-1';
+        const date = new Date(entry.time);
+        const stamp = Number.isFinite(date.getTime()) ? date.toLocaleString() : '';
+        notes.push({id:noteId,type:'Event',title:entry.text.trim().slice(0,72) || 'Relationship update',
+          body:[stamp,entry.text].filter(Boolean).join('\n\n'),links:['rel-'+id]});
+      }
+      return {...profile,id};
     });
   // Move older journal records once, keeping their original date in the note.
   if (Array.isArray(character.journalEntries) && character.journalEntries.length) {
@@ -2209,14 +2220,29 @@ function selectedLinks() {
   return noteTargets().filter(item=>draftLinks.has(item.id)).map(item=>`<input type="hidden" name="link-${esc(item.id)}" value="on">
     <button type="button" class="btn tiny" data-action="toggle-link" data-id="${esc(item.id)}" aria-label="Remove ${esc(item.name)}">${esc(item.name)} ${ico('x')}</button>`).join('');
 }
-function linkMatches(value = '') {
-  const query = value.trim().toLowerCase();
-  const candidates = noteTargets().filter(item=>item.type && !draftLinks.has(item.id) && item.id !== 'note-'+editingNoteId &&
-    (item.name+' '+item.type).toLowerCase().includes(query));
-  if (!query) candidates.sort((a,b)=>Number(b.type==='Relationship')-Number(a.type==='Relationship'));
-  return candidates.map(item=>`<button type="button" data-action="toggle-link" data-id="${esc(item.id)}">
-    <span>${esc(item.name)}</span><small>${item.id.startsWith('note-') ? 'Note · ' : ''}${esc(item.type)}</small></button>`).join('') ||
-    '<p class="small muted">No matches. You can also link to a saved note.</p>';
+const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Relationships:'Relationships'};
+let linkCategory = '', linkPage = 0;
+function categoryPicker(forLinks) {
+  const selected = forLinks ? linkCategory : noteFilter;
+  const types = forLinks ? ['Relationships',...loreTypes] : Object.keys(categoryNames);
+  return `<div class="region-picker note-categories" role="group" aria-label="${forLinks ? 'Link to' : 'Filter notes'}">
+    ${types.map(type=>`<button type="button" data-action="${forLinks ? 'link-category' : 'note-filter'}" data-type="${type}" aria-pressed="${type === selected}">${categoryNames[type]}</button>`).join('')}
+  </div>`;
+}
+function linkMatches() {
+  if (!linkCategory) return '';
+  const type = linkCategory === 'Relationships' ? 'Relationship' : linkCategory;
+  const choices = noteTargets().filter(item=>item.type === type && item.id !== 'note-'+editingNoteId)
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  if (!choices.length) return '<p class="muted">No saved relationships yet.</p>';
+  const size = 6, pages = Math.ceil(choices.length/size);
+  return `<div class="region-picker link-grid">
+    ${choices.slice(linkPage*size,(linkPage+1)*size).map(item=>`<button type="button" data-action="toggle-link" data-id="${esc(item.id)}" aria-pressed="${draftLinks.has(item.id)}">${draftLinks.has(item.id) ? '✓ ' : ''}${esc(item.name)}${item.id.startsWith('note-') ? ' · Note' : ''}</button>`).join('')}
+  </div>${pages > 1 ? `<div class="flex-spread">
+    <button class="btn tiny" type="button" data-action="link-page" data-page="${linkPage-1}" ${linkPage === 0 ? 'disabled' : ''}>Previous</button>
+    <span class="muted">${linkPage+1} / ${pages}</span>
+    <button class="btn tiny" type="button" data-action="link-page" data-page="${linkPage+1}" ${linkPage+1 === pages ? 'disabled' : ''}>Next</button>
+  </div>` : ''}`;
 }
 const noteLinks = note => noteTargets().filter(item => Array.isArray(note.links) && note.links.includes(item.id));
 
@@ -2263,6 +2289,7 @@ function campaignResults(query) {
   const show = key => section !== 'notes' && (term || section === key);
   const result = [];
   if (section === 'notes') {
+    result.push(categoryPicker(false));
     const notes = worldNotes().filter(note=>{
       const links = noteLinks(note);
       const included = noteFilter === 'All types' || note.type === noteFilter ||
@@ -2314,7 +2341,6 @@ function renderEncyclopedia() {
   return `<div class="encyclopedia">${workspaceNav('encyclopedia')}
     <div class="lore-search-row">
       <input class="input" type="search" id="lore-search" aria-label="Search" placeholder="${selectedSection.encyclopedia === 'notes' ? 'Search notes or links' : 'Search the world'}">
-      ${selectedSection.encyclopedia === 'notes' ? `<select id="note-filter" aria-label="Filter notes">${opts(['All types',...loreTypes,'Relationships'],noteFilter)}</select>` : ''}
     </div>
     <div class="block-stack" id="lore-results">${campaignResults('')}</div>
   </div>`;
@@ -2331,6 +2357,7 @@ function visitLore(id, fromPicker) {
   closeModal();
   if (item.guide) selectedRegion = id;
   if (item.section === 'overview') overviewIndex = loreChapters.findIndex(ch=>ch.entries.includes(item));
+  screen = 'encyclopedia';
   selectedSection.encyclopedia = item.section;
   render();
   const target = document.getElementById((item.section === 'overview' ? 'overview-' : 'lore-') + id);
@@ -2361,21 +2388,25 @@ function worldNoteDialog(button) {
     return;
   }
   editingNoteId = id;
+  linkCategory = '';
+  linkPage = 0;
   draftLinks = new Set(note ? noteLinks(note).map(item=>item.id) : []);
-  const type = note?.type || (loreTypes.includes(noteFilter) ? noteFilter : 'Place');
+  const type = note?.type || (loreTypes.includes(noteFilter) ? noteFilter : noteFilter === 'Relationships' ? 'Event' : 'Place');
   modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
       <label><span class="field-label">Name or title</span><input class="input" required name="title" maxlength="120" value="${esc(note?.title)}"></label>
       <label><span class="field-label">Notes</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
       <div class="link-picker">
-        <label class="field-label" for="link-search">Links</label>
+        <span class="field-label">Link to</span>
         <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
-        <input class="input" type="search" id="link-search" autocomplete="off" placeholder="Search by name or type" enterkeyhint="search">
+        <div id="link-categories">${categoryPicker(true)}</div>
         <div id="link-options">${linkMatches()}</div>
       </div>
     </div>
-    <div class="modal-actions">${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
+    <div class="modal-actions">
+      <button class="btn primary link-done" type="button" data-action="link-category" data-type="">Done</button>
+      ${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
       <button class="btn primary" type="submit">Save note</button></div>
   </form>`);
@@ -2865,95 +2896,35 @@ function relationshipCard(rel,index) {
   </button>`;
 }
 
-function historyRows(rel) {
-  return rel.history.map((entry,i)=>`<div class="history-entry">
-    <div class="record-details">${esc(entry.text)}</div>
-    <div class="flex-spread"><time class="small muted">${esc(new Date(entry.time).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))}</time>
-      <button type="button" data-action="history-edit" data-index="${i}" aria-label="Edit update ${i+1}">${ico('edit')}</button></div>
-  </div>`).join('') || '<p class="small muted">Record a meeting, promise or change in trust.</p>';
+function depthPicker(rel,index) {
+  const depth = clamp(rel.depth || 0,0,3);
+  return `<div class="region-picker" role="group" aria-label="Relationship depth">
+    ${[0,1,2,3].map(n=>`<button data-action="relationship-depth" data-index="${index}" data-depth="${n}" aria-pressed="${n === depth}">${n}</button>`).join('')}
+  </div>`;
 }
-
-function historyComposer(rel, index = -1) {
-  const entry = rel.history[index];
-  return `<form id="history-form" data-id="${esc(rel.id)}" data-index="${index}">
-    ${entry ? `<div class="flex-spread"><button type="button" class="btn tiny danger" data-action="history-delete">Delete update</button>
-      <button type="button" class="btn tiny" data-action="history-cancel">Cancel</button></div>` : ''}
-    <div class="history-input"><textarea name="text" rows="1" maxlength="12000" required aria-label="Relationship update" placeholder="What happened?">${esc(entry?.text)}</textarea>
-    <button class="btn primary" type="submit" aria-label="${entry ? 'Save changes' : 'Add update'}">${ico('arrow')}</button></div>
-  </form>`;
-}
-
-function refreshHistory(rel, edit = -1) {
-  const log = document.getElementById('history-log');
-  const form = document.getElementById('history-form');
-  const composer = document.getElementById('history-composer');
-  if (edit >= 0 && form.dataset.index === '-1') composer.dataset.draft = form.elements.text.value;
-  if (edit < 0) log.innerHTML = historyRows(rel);
-  if (edit < 0 && form.dataset.index === '-1') form.reset();
-  else composer.innerHTML = historyComposer(rel, edit);
-  const input = document.querySelector('#history-form textarea');
-  if (input) {
-    if (edit < 0 && composer.dataset.draft) {
-      input.value = composer.dataset.draft;
-      delete composer.dataset.draft;
-    }
-    input.style.height = 'auto';
-    input.style.height = input.scrollHeight + 'px';
-    input.focus({preventScroll:true});
-  }
-  if (edit < 0) {
-    const panel = document.getElementById('thread-history');
-    panel.scrollTop = panel.scrollHeight;
-  }
-}
-
-// Mobile keyboards resize or pan the visual viewport independently of the page.
-function fitThread() {
-  const viewport = window.visualViewport;
-  if (!viewport || document.getElementById('modal').dataset.view !== 'thread') return;
-  const panel = document.getElementById('thread-history');
-  const atEnd = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 32;
-  const style = document.getElementById('modal-scrim').style;
-  style.setProperty('--thread-top',viewport.offsetTop+'px');
-  style.setProperty('--thread-height',viewport.height+'px');
-  if (atEnd) panel.scrollTop = panel.scrollHeight;
-}
-window.visualViewport?.addEventListener('resize',fitThread);
-window.visualViewport?.addEventListener('scroll',fitThread);
 
 function relationshipDetails(button) {
   const index = Number(button.dataset.index);
-  const c = current();
-  const rel = c.relationships[index];
+  const c = current(), rel = c.relationships[index];
   if (!rel) return;
-  const bond = relationshipBonds.find(entry => entry.id === rel.bondId);
+  const bond = relationshipBonds.find(entry=>entry.id === rel.bondId);
   if (button.focus) castTrigger = button;
   const linked = linkedNotes(relationshipTarget(rel));
-  modal(rel.name, `<div class="thread-tools">
-    ${pill('Depth ' + clamp(rel.depth || 0,0,3),'accent')}
-    ${bond ? `<button class="btn tiny" data-action="thread-panel" data-panel="bond" aria-pressed="false">${esc(bond.name)}</button>` : ''}
-    ${linked ? `<button class="btn tiny" data-action="thread-panel" data-panel="notes" aria-pressed="false">Notes</button>` : ''}
-    <button class="icon-btn" aria-label="Edit relationship" data-action="relationship-edit" data-index="${index}">${ico('edit')}</button>
-  </div>
-  <div id="thread-extra" hidden>
-    <button class="btn tiny" data-action="thread-panel" data-panel="history">Back to history</button>
-    ${bond ? `<div id="thread-bond" hidden><h3>Bond · ${esc(bond.name)}</h3>
+  modal(rel.name,`<div class="block-stack">
+    <div class="flex-spread">
+      <div class="record-details">${esc(rel.description || 'Add a short description')}</div>
+      <button class="icon-btn" aria-label="Edit relationship" data-action="relationship-edit" data-index="${index}">${ico('edit')}</button>
+    </div>
+    <div><span class="field-label">Depth</span><div id="profile-depth">${depthPicker(rel,index)}</div></div>
+    ${bond ? `<details class="bond-rules"><summary>Bond · ${esc(bond.name)}</summary>
       <div class="reference-body">${referenceText(bond.body)}
       ${bond.notes ? referenceText(bond.notes) : ''}
       <div id="limit-controls">${limitsFor(bond,c).map(limitRow).join('')}</div></div>
-    </div>` : ''}
-    ${linked ? `<div id="thread-notes" hidden><h3>Linked notes</h3>${linked}</div>` : ''}
-  </div>
-  <div id="thread-history">
-    ${rel.description ? `<div class="record-details muted">${esc(rel.description)}</div>` : ''}
-    <div id="history-log" role="log" aria-label="Relationship history">${historyRows(rel)}</div>
-  </div>
-  <div id="history-composer">${historyComposer(rel)}</div>`, 'thread');
-  fitThread();
-  if (rel.history.length) {
-    const panel = document.getElementById('thread-history');
-    panel.scrollTop = panel.scrollHeight;
-  }
+    </details>` : ''}
+    <div><strong>Linked notes</strong>
+      ${linked || '<p class="muted">Link a note from Encyclopedia → Notes to add it here.</p>'}
+    </div>
+  </div>`,'reference');
 }
 
 function relationshipModal(index) {
@@ -2961,7 +2932,7 @@ function relationshipModal(index) {
   modal(index === null ? 'Add relationship' : 'Edit relationship', `<form id="relationship-form" data-index="${index ?? ''}">
     <div class="field-grid">
       <label class="full"><span class="field-label">Character name</span><input class="input" name="name" required value="${esc(r.name)}"/></label>
-      <label class="full"><span class="field-label">Description (details only)</span><textarea name="description" maxlength="12000">${esc(r.description)}</textarea></label>
+      <label class="full"><span class="field-label">Short description</span><textarea name="description" maxlength="12000">${esc(r.description)}</textarea></label>
       <label><span class="field-label">Depth</span><select name="depth">${opts(['0','1','2','3'],String(r.depth))}</select></label>
       <label class="full"><span class="field-label">Bond (optional)</span><select name="bondId">
         ${diceOption('',r.bondId || '','No Bond')}
@@ -3217,12 +3188,26 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
+case 'note-filter':
+  noteFilter = a.dataset.type;
+  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
+  document.querySelector('#lore-results .note-categories [aria-pressed="true"]')?.focus({preventScroll:true});
+  break;
+case 'link-category':
+  linkCategory = linkCategory === a.dataset.type ? '' : a.dataset.type;
+  linkPage = 0;
+  document.getElementById('link-categories').innerHTML = categoryPicker(true);
+  document.getElementById('link-options').innerHTML = linkMatches();
+  break;
+case 'link-page':
+  linkPage = Number(a.dataset.page);
+  document.getElementById('link-options').innerHTML = linkMatches();
+  break;
 case 'toggle-link': {
   const id = a.dataset.id;
   if (draftLinks.has(id)) draftLinks.delete(id);
   else draftLinks.add(id);
   document.getElementById('lore-selection').innerHTML = selectedLinks();
-  document.getElementById('link-search').value = '';
   document.getElementById('link-options').innerHTML = linkMatches();
   break;
 }
@@ -3246,33 +3231,14 @@ case 'overview-topic': {
 case 'lore-go': visitLore(a.dataset.id,a.closest('.region-picker')); break;
 case 'atlas-open': openAtlas(a); break;
 case 'atlas-zoom': a.setAttribute('aria-pressed',String(a.getAttribute('aria-pressed') !== 'true')); break;
-case 'thread-panel': {
-  const panel = a.getAttribute?.('aria-pressed') === 'true' ? 'history' : a.dataset.panel;
-  for (const button of document.querySelectorAll('.thread-tools [data-panel]')) {
-    button.setAttribute('aria-pressed',String(button.dataset.panel === panel));
-  }
-  for (const key of ['notes','bond','history']) {
-    const view = document.getElementById('thread-'+key);
-    if (view) view.hidden = key !== panel;
-  }
-  document.getElementById('history-composer').hidden = panel !== 'history';
-  const extra = document.getElementById('thread-extra');
-  extra.hidden = panel === 'history';
-  extra.scrollTop = 0;
-  break;
-}
-case 'history-edit':
-case 'history-delete':
-case 'history-cancel': {
-  const form = document.getElementById('history-form');
-  const rel = c.relationships.find(r=>r.id === form?.dataset.id);
+case 'relationship-depth': {
+  const index = Number(a.dataset.index), rel = c.relationships[index];
   if (!rel) break;
-  if (kind === 'history-delete') {
-    if (!confirm('Delete this update?')) break;
-    rel.history.splice(Number(form.dataset.index),1);
-    save();
-  }
-  refreshHistory(rel, kind === 'history-edit' ? Number(a.dataset.index) : -1);
+  rel.depth = clamp(Number(a.dataset.depth),0,3);
+  save();
+  if (screen === 'notes') render();
+  document.getElementById('profile-depth').innerHTML = depthPicker(rel,index);
+  document.querySelector('#profile-depth [aria-pressed="true"]')?.focus({preventScroll:true});
   break;
 }
 case 'relationship-open': relationshipDetails(a); break;
@@ -3280,7 +3246,7 @@ case 'relationship-new':relationshipModal(null);break;
 case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
 case 'relationship-delete': {
   const index = Number(a.dataset.index), rel = c.relationships[index];
-  if (rel && confirm('Delete this relationship and its history? Linked Encyclopedia notes will be kept.')) {
+  if (rel && confirm('Delete this relationship? Linked Encyclopedia notes will be kept.')) {
     c.relationships.splice(index,1);
     for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
     save();closeModal();render();
@@ -3295,11 +3261,6 @@ default:break;
 }}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
-if (a.id === 'note-filter') {
-  noteFilter = a.value;
-  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
-  return;
-}
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
@@ -3355,15 +3316,6 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
-  if (e.target.form?.id === 'history-form') {
-    e.target.style.height = 'auto';
-    e.target.style.height = e.target.scrollHeight + 'px';
-    return;
-  }
-  if (e.target.id === 'link-search') {
-    document.getElementById('link-options').innerHTML = linkMatches(e.target.value);
-    return;
-  }
   if (e.target.id === 'lore-search') {
     document.getElementById('lore-results').innerHTML = campaignResults(e.target.value);
     return;
@@ -3436,18 +3388,6 @@ if (e.target.id === 'attribute-roll-form') {
   updateAttributeRoll(e.target, true);
   return;
 }
-if (e.target.id === 'history-form') {
-  e.preventDefault();
-  const {id,index} = e.target.dataset;
-  const rel = current().relationships.find(r=>r.id === id);
-  const text = String(new FormData(e.target).get('text') || '').trim().slice(0,12000);
-  if (!rel || !text) return;
-  if (index === '-1') rel.history.push({text,time:Date.now()});
-  else if (rel.history[index]) rel.history[index].text = text;
-  save();
-  refreshHistory(rel);
-  return;
-}
 if (e.target.id === 'world-note-form') {
   e.preventDefault();
   const data = new FormData(e.target), id = e.target.dataset.id;
@@ -3499,25 +3439,14 @@ if(e.target.id === 'character-record-form') {
 if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description') || '').slice(0,12000),depth:Number(d.get('depth'))};
   const bondId = d.get('bondId');
   if (relationshipBonds.some(entry => entry.id === bondId)) r.bondId = bondId;
-  let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0) current().relationships.push({...r,id:uid(),history:[]});
+  let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0) current().relationships.push({...r,id:uid()});
   else {
     const old = current().relationships[i];
-    current().relationships[i] = {...r,id:old.id,history:old.history};
+    current().relationships[i] = {...r,id:old.id};
   }save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
-  if (e.target?.id === 'link-search' && e.key === 'Enter' && !e.isComposing) {
-    e.preventDefault();
-    const options = document.querySelectorAll('#link-options button');
-    if (options.length === 1) options[0].click();
-    return;
-  }
-  if (e.target?.form?.id === 'history-form' && e.target.name === 'text' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-    e.preventDefault();
-    e.target.form.requestSubmit();
-    return;
-  }
   if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('select[data-roll-select]:is(:open)')) closeModal();
 });
 // Initial data and offline registration
