@@ -1698,7 +1698,7 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   app.click('nav',{screen:'encyclopedia'});
   assert.equal(app.element('page-title').textContent,'Encyclopedia');
   assert.equal(app.screen().match(/<details class="card lore-chapter"/g).length,5);
-  assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
+  assert.doesNotMatch(app.screen(),/data-action="atlas-open"|class="region-topic"/);
   assert.match(app.screen(),/FIVE HUNDRED/);
   const search = value => {
     app.input('#lore-search',{id:'lore-search',value});
@@ -1708,6 +1708,9 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   assert.doesNotMatch(search('osric'),/Lands Across the Sea/);
   assert.match(search('not-a-real-place'),/No matches/);
   assert.match(search(''),/Free State of Vendrel/);
+  app.click('workspace-section',{section:'maps'});
+  assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
+  assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
   for (const id of ['world','town','carrow']) {
     app.click('atlas-open',{id});
     assert.ok(app.element('modal-content').innerHTML.includes('./atlas/'+id+'.webp'));
@@ -1747,14 +1750,56 @@ test('condition cards cycle once per press and explicit choices stay independent
 test('regional guides stay collapsed until selected or matched by a search', () => {
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
-  assert.equal(app.screen().match(/class="region-guide"/g).length,4);
-  assert.doesNotMatch(app.screen(),/class="region-guide" open/);
+  app.click('workspace-section',{section:'places'});
+  assert.equal(app.screen().match(/class="card lore-chapter region-guide"/g).length,4);
+  assert.doesNotMatch(app.screen(),/region-guide"[^>]* open/);
   for (const term of ['Lucente','heavy cavalry','Edmund Hallam','Lectors']) {
     app.input('#lore-search',{id:'lore-search',value:term});
     const results = app.element('lore-results').innerHTML;
-    assert.match(results,/class="region-guide" open/);
+    assert.match(results,/region-guide"[^>]* open/);
     assert.match(results,/class="region-topic" open/);
-    assert.equal(results.match(/class="region-guide"/g).length,1);
+    assert.equal(results.match(/region-guide"/g).length,1);
     assert.ok(results.toLowerCase().includes(term.toLowerCase()));
   }
+});
+
+test('character world notes link to multiple entries, survive import and support edits and deletion', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('world-note-edit',{link:'free-state-of-vendrel'});
+  assert.match(app.element('modal-content').innerHTML,/name="link-free-state-of-vendrel" checked/);
+  const fields = {type:'Person',title:'Celia <Vey>',body:'Check the pier','link-free-state-of-vendrel':'on','link-map-town':'on','link-this-year-3-ah':'on'};
+  app.submit('world-note-form',fields);
+  const saved = app.state();
+  const [note] = saved.characters[0].worldNotes;
+  assert.equal(note.links.length,3);
+  assert.deepEqual(Array.from(app.normalizeImported(saved.characters[0]).worldNotes[0].links),note.links);
+  const restored = openApp(saved);
+  restored.click('nav',{screen:'encyclopedia'});
+  for (const section of ['overview','maps','places','notes']) {
+    restored.click('workspace-section',{section});
+    assert.match(restored.screen(),/Celia &lt;Vey&gt;/);
+    assert.doesNotMatch(restored.screen(),/Check the pier/);
+  }
+  restored.click('world-note-open',{id:note.id});
+  assert.match(restored.element('modal-content').innerHTML,/Check the pier[\s\S]*Free State of Vendrel[\s\S]*Town plan/);
+  restored.click('lore-go',{id:'free-state-of-vendrel'});
+  assert.match(restored.screen(),/region-guide/);
+  restored.click('world-note-edit',{id:note.id});
+  restored.submit('world-note-form',{type:'Event',title:'Meeting',body:'Pier 9','link-map-town':'on'},{id:note.id});
+  assert.equal(restored.state().characters[0].worldNotes.length,1);
+  assert.doesNotMatch(restored.element('lore-results').innerHTML,/Meeting/);
+  restored.input('#lore-search',{id:'lore-search',value:'pier 9'});
+  assert.match(restored.element('lore-results').innerHTML,/Meeting/);
+  restored.click('world-note-delete',{id:note.id});
+  assert.deepEqual(restored.state().characters[0].worldNotes,[]);
+});
+
+test('sheet disadvantage label stays out of layout and the page clips horizontal overflow', () => {
+  const css = fs.readFileSync(require.resolve('./styles.css'),'utf8');
+  assert.match(css,/\.stats-grid \.stat-penalty\s*\{\s*position:absolute/);
+  assert.match(css,/html, body \{ overflow-x:clip/);
+  const app = bardApp();
+  app.click('cycle-condition',{condition:'Angry'});
+  assert.match(app.screen(),/Roll INT 0 with disadvantage/);
 });

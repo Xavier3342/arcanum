@@ -722,15 +722,16 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
+  encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Moves']],
   notes: [['journal', 'Shared journal'], ['struggle', 'Struggle'], ['relationships', 'Relationships']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
-const selectedSection = {magic: 'spells', play: 'roll', notes: 'journal', equipment: 'inventory'};
+const selectedSection = {encyclopedia:'overview', magic: 'spells', play: 'roll', notes: 'journal', equipment: 'inventory'};
 
 function workspaceNav(page) {
-  const style = {notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
+  const style = {encyclopedia:'journal-nav', notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
   return `${page === 'play' ? '' : '<div class="workspace-start mobile-workspace" data-workspace-start></div>'}
   <nav class="workspace-nav ${style}" aria-label="${pageTitles[page]} sections" data-workspace-nav>
     ${workspaceSections[page].map(([id, label]) => `<button type="button" data-action="workspace-section"
@@ -769,7 +770,7 @@ let workspaceTouch;
 document.addEventListener('touchstart', event => {
   workspaceTouch = undefined;
   if (event.touches.length !== 1 || !workspaceSections[screen] || !window.matchMedia('(max-width: 720px)').matches
-      || !event.target.closest('.magic-layout, .play-layout, .journal-layout, .equipment-layout, [data-workspace-nav]')
+      || !event.target.closest('.magic-layout, .play-layout, .journal-layout, .equipment-layout, .encyclopedia, [data-workspace-nav]')
       || event.target.closest('input, select, textarea, [contenteditable]')) return;
   const touch = event.touches[0];
   if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
@@ -968,6 +969,8 @@ function renderPlay() {
 }
 // Alwyn's shared library and independent age state, migrated once from earlier saves.
 function migrateCharacter(character) {
+  if (character.worldNotes) character.worldNotes = (Array.isArray(character.worldNotes) ? character.worldNotes : [])
+    .filter(n=>n && typeof n.id === 'string' && typeof n.title === 'string' && typeof n.body === 'string' && typeof n.type === 'string');
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
     .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
   migrateInventory(character);
@@ -2159,46 +2162,139 @@ const campaignMaps = [
   ['town', 'Town plan', 'Streets and districts inside the town walls.']
 ];
 
-function campaignArticle([heading, body, guide], term, matches, showChapter) {
-  const overview = showChapter || matches(heading) || matches(body) || (guide && matches(guide.name));
-  const topics = guide?.topics.filter(([name, paragraphs]) =>
-    overview || matches(name) || paragraphs.some(matches));
-  if (!overview && !topics?.length) return '';
-  const details = guide ? `<details class="region-guide" ${term ? 'open' : ''}>
-    <summary>Regional guide · ${esc(guide.name)}</summary>
-    ${topics.map(([name,paragraphs]) => `<details class="region-topic" ${term && (matches(name) || paragraphs.some(matches)) ? 'open' : ''}>
-      <summary>${esc(name)}</summary>
-      ${paragraphs.map(line=>`<p>${esc(line)}</p>`).join('')}
-    </details>`).join('')}
-  </details>` : '';
-  return `<article><h3>${esc(heading)}</h3><p>${esc(body)}</p>${details}</article>`;
+// Stable link targets shared by Overview, Places and personal notes.
+const loreChapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries}) => ({
+  title,intro,entries:entries.map(([heading,body,guide]) => ({
+    id:heading.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,''),
+    name:heading.includes('\n') ? title : heading, heading,body,guide,
+    section:guide ? 'places' : 'overview'
+  }))
+}));
+const loreEntries = loreChapters.flatMap(chapter => chapter.entries);
+const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption,section:'maps'}));
+const loreTargets = [...loreEntries,...loreMaps];
+const loreTypes = ['Place','Person','Event'];
+const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
+const noteLinks = note => loreTargets.filter(item => Array.isArray(note.links) && note.links.includes(item.id));
+
+function noteRow(note,compact = false) {
+  return `<button class="ledger-row" data-action="world-note-open" data-id="${esc(note.id)}" aria-haspopup="dialog">
+    <span class="ledger-person"><strong>${esc(note.title)}</strong>
+    ${compact ? '' : `<span class="small muted">${noteLinks(note).map(item=>esc(item.name)).join(' · ')}</span>`}</span>
+    ${pill(esc(note.type),'accent')}${ico('chevron')}</button>`;
+}
+
+function linkedNotes(item) {
+  const notes = worldNotes().filter(note => noteLinks(note).includes(item));
+  return `<div class="lore-links">${notes.map(note=>noteRow(note,true)).join('')}
+    <button class="lore-action" data-action="world-note-edit" data-link="${item.id}" aria-haspopup="dialog">${ico('plus')} Add note</button></div>`;
 }
 
 function campaignResults(query) {
+  const section = selectedSection.encyclopedia;
   const term = query.trim().toLowerCase();
   const matches = text => text.toLowerCase().includes(term);
-  const maps = campaignMaps.filter(map => matches(map.join(' ')));
-  const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries}) => {
+  const show = key => term || section === key;
+  const result = [];
+  if (show('notes')) {
+    const notes = worldNotes().filter(note=>matches([note.title,note.body,note.type,...noteLinks(note).map(item=>item.name)].join(' ')));
+    if (notes.length || !term) result.push(`<section class="group-list">
+      <div class="flex-spread"><strong>My notes</strong><button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button></div>
+      ${notes.map(note=>noteRow(note)).join('') || '<div class="empty">Link a place, person or event to the campaign. Notes are saved with this character.</div>'}
+    </section>`);
+  }
+  if (show('maps')) for (const map of loreMaps) {
+    if (!matches(map.name+' '+map.caption)) continue;
+    result.push(`<section class="card lore-map" id="lore-${map.id}">
+      <button data-action="atlas-open" data-id="${map.key}" aria-haspopup="dialog">
+        <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
+      </button><p class="small muted">${esc(map.caption)}</p>${linkedNotes(map)}</section>`);
+  }
+  if (show('overview')) for (const {title,intro,entries} of loreChapters) {
     const all = matches(title) || (intro && matches(intro));
-    const rows = entries.map(row => campaignArticle(row,term,matches,all)).join('');
-    if (!rows.length) return '';
-    return `<details class="card lore-chapter" ${term ? 'open' : ''}>
+    const rows = entries.filter(item=>all || matches(item.heading+' '+item.body));
+    if (!rows.length) continue;
+    result.push(`<details class="card lore-chapter" open>
       <summary>${esc(title)}</summary>
       ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
-      ${rows}
-    </details>`;
-  }).join('');
-  return (maps.length ? `<div class="atlas-grid">${maps.map(([id,title,caption]) =>
-    `<button type="button" data-action="atlas-open" data-id="${id}" aria-haspopup="dialog">
-      <img src="./atlas/${id}.webp" alt="${esc(caption)}"><span>${esc(title)}</span>
-    </button>`).join('')}</div>` : '') + chapters || '<div class="empty">No matches. Try another name or place.</div>';
+      ${rows.map(item=>`<article id="overview-${item.id}"><h3>${esc(item.heading)}</h3><p>${esc(item.body)}</p>
+        ${item.guide ? `<button class="lore-action" data-action="lore-go" data-id="${item.id}">Regional guide ${ico('chevron')}</button>` : ''}
+        ${linkedNotes(item)}</article>`).join('')}
+    </details>`);
+  }
+  if (show('places')) for (const item of loreEntries.filter(item=>item.guide)) {
+    const guide = item.guide;
+    const topics = guide.topics.filter(([name,lines])=>matches(item.name) || matches(guide.name) || matches(name) || lines.some(matches));
+    if (!topics.length) continue;
+    result.push(`<details class="card lore-chapter region-guide" id="lore-${item.id}" ${term ? 'open' : ''}>
+      <summary>${esc(guide.name)}</summary>
+      <p class="muted">${esc(item.body)}</p>
+      ${topics.map(([name,lines])=>`<details class="region-topic" ${term && (matches(name) || lines.some(matches)) ? 'open' : ''}>
+        <summary>${esc(name)}</summary>${lines.map(line=>`<p>${esc(line)}</p>`).join('')}</details>`).join('')}
+      ${linkedNotes(item)}</details>`);
+  }
+  return result.join('') || '<div class="empty">No matches. Try another name or place.</div>';
 }
 
 function renderEncyclopedia() {
-  return `<div class="block-stack encyclopedia">
-    <input class="input" type="search" id="lore-search" aria-label="Search the campaign" placeholder="Search places, people and events">
+  return `<div class="encyclopedia">${workspaceNav('encyclopedia')}
+    <input class="input" type="search" id="lore-search" aria-label="Search the campaign and notes" placeholder="Search all sections and notes">
     <div class="block-stack" id="lore-results">${campaignResults('')}</div>
   </div>`;
+}
+
+function visitLore(id) {
+  const item = loreTargets.find(item=>item.id === id);
+  if (!item) return;
+  closeModal();
+  selectedSection.encyclopedia = item.section;
+  render();
+  const target = document.getElementById((item.section === 'overview' ? 'overview-' : 'lore-') + id);
+  if (item.section === 'places') target.open = true;
+  target.scrollIntoView?.({block:'start',behavior:'instant'});
+}
+
+function worldNoteDialog(button) {
+  const {action,id,link} = button.dataset;
+  const note = worldNotes().find(n=>n.id === id);
+  if (id && !note) return;
+  if (!button.closest('#modal')) castTrigger = button;
+  if (action === 'world-note-open') {
+    modal(note.title,`<div class="block-stack">
+      <div class="flex-spread">${pill(esc(note.type),'accent')}<button class="btn" data-action="world-note-edit" data-id="${esc(id)}">Edit note</button></div>
+      <div class="record-details">${esc(note.body)}</div>
+      <div class="group-list">${noteLinks(note).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${item.id}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
+    </div>`);
+    return;
+  }
+  const links = note ? noteLinks(note).map(item=>item.id) : link ? [link] : [];
+  const type = note?.type || (loreChapters[3].entries.some(item=>item.id === link) ? 'Event' : 'Place');
+  modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
+    <div class="block-stack">
+      <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
+      <label><span class="field-label">Name or title</span><input class="input" required name="title" maxlength="120" value="${esc(note?.title)}"></label>
+      <label><span class="field-label">Notes</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
+      <details class="bond-rules"><summary>Link to the world</summary>
+        ${[...loreChapters,{title:'Maps',entries:loreMaps}].map(group=>`<strong>${esc(group.title)}</strong>
+        ${group.entries.map(item=>`<label class="lore-check"><input type="checkbox" name="link-${item.id}" ${links.includes(item.id) ? 'checked' : ''}>${esc(item.name)}</label>`).join('')}`).join('')}
+      </details>
+      <span class="small muted" id="lore-selection" aria-live="polite">${loreTargets.filter(item=>links.includes(item.id)).map(item=>esc(item.name)).join(' · ')}</span>
+    </div>
+    <div class="modal-actions">${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
+      <button type="button" class="btn" data-action="close-modal">Cancel</button>
+      <button class="btn primary" type="submit">Save note</button></div>
+  </form>`);
+}
+
+function storeWorldNotes(notes) {
+  current().worldNotes = notes;
+  save();
+  closeModal();
+  const results = document.getElementById('lore-results');
+  const key = d => [d.closest('.region-guide')?.id,d.firstElementChild.textContent].join('/');
+  const expanded = new Set(Array.from(results.querySelectorAll?.('details[open]') || [],key));
+  results.innerHTML = campaignResults(document.getElementById('lore-search').value || '');
+  for (const d of results.querySelectorAll?.('details') || []) d.open = expanded.has(key(d));
 }
 
 function openAtlas(button) {
@@ -2956,6 +3052,12 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
+case 'world-note-open':
+case 'world-note-edit': worldNoteDialog(a); break;
+case 'world-note-delete':
+  if (confirm('Delete this note?')) storeWorldNotes(worldNotes().filter(note=>note.id !== a.dataset.id));
+  break;
+case 'lore-go': visitLore(a.dataset.id); break;
 case 'atlas-open': openAtlas(a); break;
 case 'atlas-zoom': a.setAttribute('aria-pressed',String(a.getAttribute('aria-pressed') !== 'true')); break;
 case 'relationship-open': relationshipDetails(a); break;
@@ -2970,6 +3072,11 @@ default:break;
 }}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
+if (a.form?.id === 'world-note-form' && a.type === 'checkbox') {
+  const fields = new FormData(a.form);
+  document.getElementById('lore-selection').textContent = loreTargets.filter(item=>fields.has('link-'+item.id)).map(item=>item.name).join(' · ');
+  return;
+}
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
@@ -3095,6 +3202,16 @@ if (e.target.id === 'alwyn-form') {
 if (e.target.id === 'attribute-roll-form') {
   e.preventDefault();
   updateAttributeRoll(e.target, true);
+  return;
+}
+if (e.target.id === 'world-note-form') {
+  e.preventDefault();
+  const data = new FormData(e.target), id = e.target.dataset.id;
+  const title = String(data.get('title') || '').trim().slice(0,120);
+  if (!title || !loreTypes.includes(data.get('type'))) { toast('Enter a name or title.'); return; }
+  const note = {id:id || uid(),title,type:data.get('type'),body:String(data.get('body') || '').slice(0,12000),
+    links:loreTargets.filter(item=>data.has('link-'+item.id)).map(item=>item.id)};
+  storeWorldNotes(id ? worldNotes().map(old=>old.id === id ? note : old) : [note,...worldNotes()]);
   return;
 }
 if (e.target.id === 'level-form') {
