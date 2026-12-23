@@ -670,11 +670,46 @@ function migrateInventory(character) {
     typeof record?.id === 'string' && record.id ? record.id : 'inventory-' + index)).filter(Boolean);
 }
 
+function attributeTile(c, stat, condition) {
+  const gear = equipmentBonus(c, stat);
+  const value = fmtSign(effectiveStat(c, stat));
+  const penalty = c.conditions[condition] !== 'clear';
+  return `<button type="button" class="stat" data-action="attribute-roll" data-stat="${stat}"
+    aria-label="Roll ${stat} ${value}${penalty ? ' with disadvantage' : ''}" aria-haspopup="dialog">
+    <span class="stat-name">${stat}</span>
+    <span class="stat-value">${value}</span>
+    ${gear ? `<span class="micro muted">Gear ${fmtSign(gear)}</span>` : ''}
+    ${penalty ? '<span class="stat-penalty">Disadv.</span>' : ''}
+  </button>`;
+}
+
+function openAttributeRoll(button) {
+  const stat = button.dataset.stat;
+  if (!attributes.includes(stat)) return;
+  castTrigger = button;
+  const spec = moveRollSpec(current(), stat, 'normal', null);
+  modal(stat + ' roll', `<form id="attribute-roll-form" data-stat="${stat}" class="reference-roll-form">
+    ${diceResultPanel('attribute-result', diceResultContent(null, referenceRollCaption(spec)))}
+    ${rollModifierSelect('name="extra"')}
+    ${spec.condition ? `<span class="small muted">${esc(spec.condition.name)} imposes disadvantage.</span>` : ''}
+    <button class="btn primary btn-wide" type="submit">${ico('dice')} Roll ${stat}</button>
+  </form>`, 'attribute-roll');
+  document.getElementById('modal-close').focus?.({preventScroll:true});
+}
+
+function updateAttributeRoll(form, roll = false) {
+  const stat = form.dataset.stat;
+  if (!attributes.includes(stat)) return;
+  const spec = moveRollSpec(current(), stat, new FormData(form).get('extra'), null);
+  document.getElementById('attribute-result').innerHTML =
+    diceResultContent(roll ? resolveMoveRoll(spec) : null, referenceRollCaption(spec));
+}
+
 function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),stats=CONDITIONS.reduce((a,x)=>(a[x.stat]=x.name,a),{});return `<div class="page-actions hide-mobile"><button class="btn" data-action="print">${ico('printer')} Print</button></div>` +
 `<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div><div class="hero-controls">${field('Character name','name',c.name,'Your Wizard')}</div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
 `<div class="cols-2" style="margin-top:18px"><div class="block-stack">
 ${ageRoleplay()}
-${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>`<div class="stat"><div class="stat-name">${stat}</div><div class="stat-value"><span>${fmtSign(effectiveStat(c, stat))}</span></div>${equipmentBonus(c, stat) ? `<div class="micro muted">Gear ${fmtSign(equipmentBonus(c, stat))}</div>` : ''}${c.conditions[stats[stat]]!=='clear'?'<div class="stat-penalty">Disadvantage</div>':''}</div>`).join('')}</div>`, '<button class="btn tiny mick-lock" data-action="edit-attributes" aria-haspopup="dialog">Mick\'s lock</button>')}
+${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>attributeTile(c, stat, stats[stat])).join('')}</div>`, '<button class="btn tiny mick-lock" data-action="edit-attributes" aria-haspopup="dialog">Mick\'s lock</button>')}
 </div><div class="block-stack">
 ${infoCard('Hit points & armor',`<div class="meter-row"><div><div class="field-label">Current HP</div><div class="meter-value">${clamp(c.hp,0,mx)} <span>/ ${mx}</span></div></div><div class="hp-ctrl"><button class="step-btn" data-action="hp" data-delta="-1" aria-label="Lose one HP">−</button><button class="step-btn" data-action="hp" data-delta="1" aria-label="Gain one HP">+</button></div></div><div class="progress"><div class="progress-fill" style="width:${clamp(c.hp/mx*100,0,100)}%"></div></div><div class="flex-spread"><span class="micro muted">Armor: <strong style="color:var(--text)">${armor(c)}</strong></span><span class="micro muted">Max HP: ${mx}</span></div><div class="field-grid" style="margin-top:15px">${field('Temporary hit points','hpBonus',c.hpBonus,'0','number')}${field('Extra Armor modifier','armorBonus',c.armorBonus,'0','number')}</div><div class="flex-row" style="margin-top:12px"><button class="btn" data-action="heal-full">${ico('heart')} Full heal</button><button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button></div>`)}
 ${conditionsPanel(c)}
@@ -1468,7 +1503,7 @@ function referenceRollCaption(spec) {
   return ['2d6' + bonus, spec.mode === 'normal' ? '' : spec.mode].filter(Boolean).join(' · ');
 }
 
-function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', fields = {}, result = null, instant = false} = {}) {
+function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', fields = {}, result = null} = {}) {
   const code = referenceRolls.get(entry.id);
   if (!code) return '';
   const choice = referenceRollChoices[code];
@@ -1480,7 +1515,6 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
     (entry.category === 'Classes' ? entry.group : entry.name);
   const spec = referenceRollSpec(code, new Map([['mag', mag], ['extra', extra], ['source', source], ['answers', answers],
     ['choice', selected == null ? null : String(selected)]]));
-  if (instant && !spec.problem && (!choice || code === 'trade')) result = rollReferenceSpec(spec);
   const outcome = result && !spec.problem ? moveOutcome(entry, result.total) : '';
   return `<form id="${prefix}-form" class="reference-roll-form" data-id="${esc(entry.id)}">
     ${diceResultPanel(`${prefix}-result`, diceResultContent(spec.problem ? null : result, referenceRollCaption(spec)))}
@@ -1497,11 +1531,11 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
   </form>`;
 }
 
-function openReferenceRoll(id, instant = false) {
+function openReferenceRoll(id) {
   const entry = referenceById.get(id);
   if (!entry || !referenceRolls.has(id)) return;
   const title = entry.category === 'Classes' ? entry.group : entry.name;
-  modal(title + ' roll', referenceRollForm(entry, {instant}), 'reference-roll');
+  modal(title + ' roll', referenceRollForm(entry), 'reference-roll');
   document.getElementById('modal-close').focus?.({preventScroll: true});
 }
 
@@ -2605,7 +2639,7 @@ case 'rules-category':
   document.querySelector('.rules-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
   break;
 case 'reference-open': openReference(a.dataset.id, a); break;
-case 'move-roll': castTrigger = a; openReferenceRoll(a.dataset.move, true); break;
+case 'move-roll': castTrigger = a; openReferenceRoll(a.dataset.move); break;
 case 'reference-roll-open': openReferenceRoll(a.dataset.id); break;
 case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
@@ -2659,6 +2693,7 @@ case 'portrait':portraitModal();break;
 case 'portrait-remove':c.origins.portrait='';save();closeModal();render();break;
 case 'portrait-save':{const f=document.getElementById('portrait-input').files?.[0];if(!f){toast('Choose an image first.');break}if(f.size>8*1024*1024){toast('Portrait must be smaller than 8 MB.');break}const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas'),scale=Math.min(1,360/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);c.origins.portrait=canvas.toDataURL('image/jpeg',.78);save();closeModal();render();toast('Portrait saved.');};img.onerror=()=>toast('Could not read this image.');img.src=rd.result;};rd.readAsDataURL(f);break}
 case 'close-modal':closeModal();break;
+case 'attribute-roll': openAttributeRoll(a); break;
 case 'edit-attributes': {
   castTrigger = a;
   const limit = c.level >= 10 ? 3 : 2;
@@ -2732,6 +2767,7 @@ if (a.id === 'rules-family' && screen === 'play') {
   document.getElementById('rules-results').innerHTML = rulesResults();
 }
 if (['quick-dice-form', 'play-custom-dice-form'].includes(a.form?.id)) updateCustomDice(a.form);
+if (a.form?.id === 'attribute-roll-form') updateAttributeRoll(a.form);
 if (['reference-roll-form', 'play-roll-form'].includes(a.form?.id)) updateReferenceRoll(a.form);
 if(a.closest?.('[data-dice-builder]'))updateDamageDice(a);
 if(a.id==='new-character-class'){
@@ -2818,6 +2854,11 @@ if(e.target.id==='permanent-conditions-form'){
 if (e.target.id === 'alwyn-form') {
   e.preventDefault();
   saveAlwynProfile(e.target);
+  return;
+}
+if (e.target.id === 'attribute-roll-form') {
+  e.preventDefault();
+  updateAttributeRoll(e.target, true);
   return;
 }
 if (e.target.id === 'attribute-form') {

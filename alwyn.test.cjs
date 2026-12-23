@@ -1478,7 +1478,7 @@ test('Sheet edits base attributes only on save and shows XP progress', () => {
   assert.match(app.screen(),/class="xp-progress"[^>]*value="4" max="5"/);
 });
 
-test('Move shortcuts roll fixed stats, prompt for choices and leave descriptions accessible', () => {
+test('Move shortcuts wait for a manual roll and leave descriptions accessible', () => {
   const app = bardApp();
   app.click('nav',{screen:'play'});
   app.click('workspace-section',{section:'moves'});
@@ -1486,10 +1486,14 @@ test('Move shortcuts roll fixed stats, prompt for choices and leave descriptions
   assert.doesNotMatch(app.screen(), /data-move="move-comfort-or-support"/);
   const dialog = () => app.element('modal-content').innerHTML;
   app.click('move-roll',{move:'ability-bard-diplomat-2'});
-  assert.match(dialog(),/dice-result">10<.*Full success/s);
+  assert.doesNotMatch(dialog(),/class="dice-result"|Full success/);
+  app.submit('reference-roll-form',{extra:'normal'},{id:'ability-bard-diplomat-2'});
+  assert.match(app.element('reference-roll-outcome').innerHTML,/Full success/);
   app.click('close-modal');
   app.click('move-roll',{move:'move-trade-blows'});
-  assert.match(dialog(),/dice-result">10<.*trade-damage/s);
+  assert.doesNotMatch(dialog(),/class="dice-result"|trade-damage/);
+  app.submit('reference-roll-form',{choice:'DEX',extra:'normal'},{id:'move-trade-blows'});
+  assert.match(app.element('reference-roll-outcome').innerHTML,/trade-damage/);
   app.click('close-modal');
   app.click('move-roll',{move:'move-defy-danger'});
   assert.match(dialog(),/Choose a stat/);
@@ -1537,4 +1541,43 @@ test('Rollable move cards omit the chevron and other cards retain it', () => {
   const card = id => app.screen().split('id="rules-results"')[1].split('data-id="'+id+'"')[1].split('</button>')[0];
   assert.doesNotMatch(card('move-trade-blows'),/<svg/);
   assert.match(card('move-aid-a-pc'),/<svg/);
+});
+
+test('Each sheet tile opens a manual roll for its own stat with only the modifier selector', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'sheet'});
+  const before = app.state().characters[0].stats;
+  for (const stat of Object.keys(before)) {
+    assert.ok(app.screen().includes('data-action="attribute-roll" data-stat="'+stat+'"'));
+    app.click('attribute-roll',{stat});
+    const html = app.element('modal-content').innerHTML;
+    assert.equal(app.element('modal-title').textContent,stat+' roll');
+    assert.equal(html.match(/<select /g).length,1);
+    assert.match(html,/Normal.*Advantage.*Disadvantage/s);
+    assert.doesNotMatch(html,/class="dice-result"/);
+    for (const extra of ['normal','advantage','disadvantage']) {
+      app.submit('attribute-roll-form',{extra},{stat});
+      const result = app.element('attribute-result').innerHTML;
+      assert.ok(result.includes('class="dice-result">'+(8+before[stat])+'<'));
+      assert.equal(result.includes('Discarded die'),extra!=='normal');
+      app.change('',{form:{id:'attribute-roll-form',dataset:{stat},fields:{extra}}});
+      assert.doesNotMatch(app.element('attribute-result').innerHTML,/class="dice-result"/);
+    }
+    app.click('close-modal');
+  }
+  assert.deepEqual(app.state().characters[0].stats,before);
+});
+
+test('Attribute rolls apply gear and conditions, and advantage cancels disadvantage', () => {
+  const state = bardApp().state();
+  const c = state.characters[0];
+  c.conditions.Distracted = 'marked';
+  c.inventory[0].bonuses = {WIS:1};
+  const app = openApp(state,()=>0.5);
+  app.click('attribute-roll',{stat:'WIS'});
+  assert.match(app.element('modal-content').innerHTML,/Distracted imposes disadvantage/);
+  app.submit('attribute-roll-form',{extra:'normal'},{stat:'WIS'});
+  assert.match(app.element('attribute-result').innerHTML,/Discarded die.*WIS \(\+1\)/s);
+  app.submit('attribute-roll-form',{extra:'advantage'},{stat:'WIS'});
+  assert.doesNotMatch(app.element('attribute-result').innerHTML,/Discarded die/);
 });

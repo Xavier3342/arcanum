@@ -697,11 +697,25 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 /* Sheet and quick rolls */
-.stats-grid { align-items: start; }
-.stats-grid .stat { padding: 9px 2px; min-width: 0; overflow-wrap: anywhere; }
-.stats-grid .stat-value { margin-top: 4px; line-height: 1.15; }
-.pips { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
-.pips .pip { width: 100%; height: 48px; min-width: 0; padding: 0; font-size: 21px; border-radius: 11px; }
+.stats-grid { align-items: stretch; gap: clamp(6px, 2vw, 9px); }
+.stats-grid .stat {
+  min-width: 0; min-height: 74px; padding: 12px 2px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; color: var(--text); line-height: 1.15; overflow-wrap: anywhere;
+}
+.stats-grid .stat:is(:hover,:focus-visible) { border-color: var(--accent); }
+.stats-grid .stat:active { background: var(--accent-glow); }
+.stats-grid .stat-name { font-size: 10px; letter-spacing: 1px; padding-left: 1px; }
+.stats-grid .stat-value { margin: 0; font-size: clamp(21px,5.8vw,24px); line-height: 1.1; }
+.stats-grid .stat-penalty { margin: 0; }
+.pips {
+  display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: clamp(6px, 2vw, 10px); max-width: 340px; margin: 16px auto 4px;
+}
+.pips .pip {
+  width: 100%; height: auto; aspect-ratio: 1; min-width: 0; padding: 0;
+  display: grid; place-items: center; font-size: 23px; line-height: 1; border-radius: 12px;
+}
 .xp-progress {
   appearance: none; -webkit-appearance: none; border: 0; overflow: hidden;
   background: var(--surface-3); border-radius: 99px; height: 8px;
@@ -774,3 +788,21 @@ html { -webkit-tap-highlight-color: transparent; }
 .palette-sample i { flex:1; height:15px; background:var(--surface-2); border-radius:4px; }
 .palette-sample i:nth-child(2) { background:var(--accent); }
 .palette-sample i:last-child { background:var(--fade); }
+
+.modal[data-view="quick-roll"], .modal[data-view="attribute-roll"] {
+  width: min(100%, 470px); padding: clamp(18px, 5vw, 26px);
+}
+.modal[data-view="quick-roll"] .modal-head, .modal[data-view="attribute-roll"] .modal-head { margin-bottom: 18px; }
+.modal[data-view="quick-roll"] .roller-nav { margin-bottom: 18px; }
+.modal:is([data-view="quick-roll"],[data-view="attribute-roll"]) :is(.reference-roll-form,.play-roll-card,.damage-roller,.quick-dice-form) { gap: 16px; }
+.modal:is([data-view="quick-roll"],[data-view="attribute-roll"]) .dice-result-panel {
+  padding: 18px 12px; gap: 10px; min-height: 64px; align-content: center;
+}
+.modal[data-view="quick-roll"] :is(.dice-controls,.reference-roll-form .field-grid) { gap: 12px; }
+.modal[data-view="quick-roll"] .field-label { margin-bottom: 8px; }
+.modal:is([data-view="quick-roll"],[data-view="attribute-roll"]) button[type="submit"] { min-height: 48px; }
+@media (max-width: 360px), (max-height: 620px) {
+  .modal[data-view="quick-roll"] { padding: 16px; }
+  .modal[data-view="quick-roll"] :is(.dice-controls,.reference-roll-form .field-grid) { gap: 8px; }
+  .modal[data-view="quick-roll"] :is(.reference-roll-form,.play-roll-card,.damage-roller,.quick-dice-form) { gap: 12px; }
+}
