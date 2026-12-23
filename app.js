@@ -1042,11 +1042,15 @@ function updateCombatStatus(trigger) {
     && button.dataset.condition === condition && button.dataset.state === state)?.focus({preventScroll: true});
 }
 
+const nextCondition = {clear:'marked',marked:'locked',locked:'clear'};
+
 function conditionsPanel(c, quick = false) {
   return infoCard('Conditions', `${!quick && c.alwyn ? `<p class="small muted">${esc(activeAge().name)} only.</p>` : ''}
     <div class="condition-list">${CONDITIONS.map(condition => {
       const fixed = c.permanentConditions?.includes(condition.name);
       return `<div class="condition ${c.conditions[condition.name]}"><div class="condition-top"><strong>${condition.name}</strong>${pill(fixed ? 'Permanent' : condition.stat, fixed ? 'danger' : '')}</div>
+        ${fixed ? '' : `<button type="button" class="condition-cycle" data-action="cycle-condition" data-condition="${condition.name}"
+          aria-label="${condition.name} is ${c.conditions[condition.name]}. Set to ${nextCondition[c.conditions[condition.name]] || 'clear'}"></button>`}
         ${quick ? '' : `<p class="condition-sub">${condition.desc}</p>`}${quick && fixed ? '' : `<div class="condition-actions">${['clear', 'marked', 'locked'].map(state =>
           `<button class="choice-btn ${c.conditions[condition.name] === state ? 'selected' : ''}" data-action="condition" data-condition="${condition.name}" data-state="${state}" aria-pressed="${c.conditions[condition.name] === state}" aria-label="${state === 'clear' ? 'Clear' : state === 'marked' ? 'Mark' : 'Lock'} ${condition.name}" ${fixed ? 'disabled' : ''}>${state === 'clear' ? 'Clear' : state === 'marked' ? 'Mark' : 'Lock'}</button>`).join('')}</div>`}</div>`;
     }).join('')}</div>${quick ? '' : `<div class="flex-row" style="margin-top:14px">${pill(`${conditionCount(c)} / 5 active`)}
@@ -2155,18 +2159,33 @@ const campaignMaps = [
   ['town', 'Town plan', 'Streets and districts inside the town walls.']
 ];
 
+function campaignArticle([heading, body, guide], term, matches, showChapter) {
+  const overview = showChapter || matches(heading) || matches(body) || (guide && matches(guide.name));
+  const topics = guide?.topics.filter(([name, paragraphs]) =>
+    overview || matches(name) || paragraphs.some(matches));
+  if (!overview && !topics?.length) return '';
+  const details = guide ? `<details class="region-guide" ${term ? 'open' : ''}>
+    <summary>Regional guide · ${esc(guide.name)}</summary>
+    ${topics.map(([name,paragraphs]) => `<details class="region-topic" ${term && (matches(name) || paragraphs.some(matches)) ? 'open' : ''}>
+      <summary>${esc(name)}</summary>
+      ${paragraphs.map(line=>`<p>${esc(line)}</p>`).join('')}
+    </details>`).join('')}
+  </details>` : '';
+  return `<article><h3>${esc(heading)}</h3><p>${esc(body)}</p>${details}</article>`;
+}
+
 function campaignResults(query) {
   const term = query.trim().toLowerCase();
   const matches = text => text.toLowerCase().includes(term);
   const maps = campaignMaps.filter(map => matches(map.join(' ')));
   const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries}) => {
     const all = matches(title) || (intro && matches(intro));
-    const rows = all ? entries : entries.filter(row => matches(row.join(' ')));
+    const rows = entries.map(row => campaignArticle(row,term,matches,all)).join('');
     if (!rows.length) return '';
     return `<details class="card lore-chapter" ${term ? 'open' : ''}>
       <summary>${esc(title)}</summary>
       ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
-      ${rows.map(([heading,body]) => `<article><h3>${esc(heading)}</h3><p>${esc(body)}</p></article>`).join('')}
+      ${rows}
     </details>`;
   }).join('');
   return (maps.length ? `<div class="atlas-grid">${maps.map(([id,title,caption]) =>
@@ -2907,8 +2926,19 @@ case 'edit-level':
   </form>`);
   break;
 case 'level-up':if(c.xp<5 || c.level>=99)return;{const old=maxHp(c);c.level++;c.xp=0;c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));screen='paths';growthSection='advancements';save();render();openLevelChoice(c.level);break}
-case 'condition':if(!CONDITIONS.some(entry=>entry.name===a.dataset.condition)||!['clear','marked','locked'].includes(a.dataset.state)||c.permanentConditions?.includes(a.dataset.condition))break;c.conditions[a.dataset.condition]=a.dataset.state;updateCombatStatus(a);break;
-case 'cycle-condition':{if(c.permanentConditions?.includes(a.dataset.condition))break;let prev=c.conditions[a.dataset.condition];c.conditions[a.dataset.condition]=prev==='clear'?'marked':prev==='marked'?'locked':'clear';save();render();break}
+case 'cycle-condition':
+case 'condition': {
+  const name = a.dataset.condition;
+  if (!CONDITIONS.some(entry => entry.name === name) || c.permanentConditions?.includes(name)) break;
+  const state = kind === 'cycle-condition' ? nextCondition[c.conditions[name]] || 'clear' : a.dataset.state;
+  if (!Object.hasOwn(nextCondition,state)) break;
+  c.conditions[name] = state;
+  updateCombatStatus(a);
+  if (document.getElementById('modal').dataset.view !== 'quick-status') {
+    document.querySelector(`#screen [data-action="${kind}"][data-condition="${name}"]${kind === 'condition' ? '[data-state="' + state + '"]' : ''}`)?.focus({preventScroll:true});
+  }
+  break;
+}
 case 'reach-limit':limitModal();break;
 case 'limit-confirm':{const locked=document.getElementById('limit-condition').value;for(const key of Object.keys(c.conditions)){if(c.conditions[key]==='marked'&&!c.permanentConditions?.includes(key))c.conditions[key]='clear';}c.conditions[locked]='locked';save();closeModal();render();toast('Reach Your Limit resolved. Roleplay the outburst.');break}
 case 'make-camp':campModal();break;

@@ -858,3 +858,18 @@ html { -webkit-tap-highlight-color: transparent; }
 .atlas-scroll img { display:block; width:100%; }
 .rule-source { flex-wrap:wrap; }
 .rule-source a.btn { width:auto; text-decoration:none; min-height:44px; padding:8px 12px; }
+
+/* The card surface and the three explicit choices are sibling buttons. */
+.condition { position:relative; isolation:isolate; }
+.condition-cycle {
+  position:absolute; inset:0; z-index:1; width:100%; height:100%;
+  padding:0; border:0; border-radius:inherit; background:transparent; cursor:pointer;
+}
+.condition-cycle:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.condition-cycle:active { background:var(--accent-glow); }
+.condition-actions .choice-btn { position:relative; z-index:2; }
+.lore-chapter .region-guide { margin-top:10px; }
+.lore-chapter .region-guide > summary { color:var(--accent); font:650 14px/1.5 var(--font); }
+.region-topic { padding-inline:12px; margin-top:6px; border-radius:10px; background:var(--surface-2); }
+.lore-chapter .region-topic summary { font:650 15px/1.5 var(--font); }
+.region-topic p { padding-bottom:14px; }

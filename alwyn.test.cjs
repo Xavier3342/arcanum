@@ -1705,7 +1705,7 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
     return app.element('lore-results').innerHTML;
   };
   assert.match(search('oSRic'),/lore-chapter" open>[\s\S]*Osric Vane/);
-  assert.doesNotMatch(search('osric'),/The Five Powers/);
+  assert.doesNotMatch(search('osric'),/Lands Across the Sea/);
   assert.match(search('not-a-real-place'),/No matches/);
   assert.match(search(''),/Free State of Vendrel/);
   for (const id of ['world','town','carrow']) {
@@ -1718,4 +1718,43 @@ test('App information links to the publisher’s Beta v3 rules and Word export',
   const app = bardApp();
   app.click('nav',{screen:'saves'});
   assert.match(app.screen(),/App information[\s\S]*Read rules[\s\S]*export\?format=docx/);
+});
+
+test('condition cards cycle once per press and explicit choices stay independent', () => {
+  const app = bardApp();
+  const condition = 'Angry';
+  assert.match(app.screen(),/data-action="cycle-condition" data-condition="Angry"/);
+  for (const state of ['marked','locked','clear']) {
+    app.click('cycle-condition',{condition});
+    assert.equal(app.state().characters[0].conditions.Angry,state);
+  }
+  app.click('quick-status');
+  app.click('condition',{condition,state:'locked'});
+  app.click('cycle-condition',{condition});
+  assert.match(app.element('modal-content').innerHTML,/data-condition="Angry" data-state="clear" aria-pressed="true"/);
+  app.click('condition',{condition,state:'marked'});
+  app.click('condition',{condition,state:'marked'});
+  assert.equal(app.state().characters[0].conditions.Angry,'marked');
+  const saved = app.state();
+  saved.characters[0].permanentConditions = ['Angry'];
+  saved.characters[0].conditions.Angry = 'locked';
+  const fixed = openApp(saved);
+  assert.doesNotMatch(fixed.screen(),/data-action="cycle-condition" data-condition="Angry"/);
+  fixed.click('cycle-condition',{condition});
+  assert.equal(fixed.state().characters[0].conditions.Angry,'locked');
+});
+
+test('regional guides stay collapsed until selected or matched by a search', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  assert.equal(app.screen().match(/class="region-guide"/g).length,4);
+  assert.doesNotMatch(app.screen(),/class="region-guide" open/);
+  for (const term of ['Lucente','heavy cavalry','Edmund Hallam','Lectors']) {
+    app.input('#lore-search',{id:'lore-search',value:term});
+    const results = app.element('lore-results').innerHTML;
+    assert.match(results,/class="region-guide" open/);
+    assert.match(results,/class="region-topic" open/);
+    assert.equal(results.match(/class="region-guide"/g).length,1);
+    assert.ok(results.toLowerCase().includes(term.toLowerCase()));
+  }
 });
