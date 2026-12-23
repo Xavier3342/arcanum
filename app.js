@@ -272,6 +272,9 @@ function render() {
   if (screen === 'magic' && !hasMagic(current())) screen = 'sheet';
   if (screen === 'alwyn' && !root.alwyn) screen = 'sheet';
   document.documentElement.dataset.theme = db.theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.palette = palettes.includes(db.palette) ? db.palette : palettes[0];
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   document.getElementById('page-title').textContent = pageTitles[screen];
   const mobileAge = document.getElementById('mobile-age-picker');
   mobileAge.hidden = !root.alwyn;
@@ -671,11 +674,11 @@ function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),sta
 `<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div><div class="hero-controls">${field('Character name','name',c.name,'Your Wizard')}</div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
 `<div class="cols-2" style="margin-top:18px"><div class="block-stack">
 ${ageRoleplay()}
-${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>`<div class="stat"><div class="stat-name">${stat}</div><div class="stat-value"><span>${fmtSign(effectiveStat(c, stat))}</span></div>${equipmentBonus(c, stat) ? `<div class="micro muted">Gear ${fmtSign(equipmentBonus(c, stat))}</div>` : ''}${c.conditions[stats[stat]]!=='clear'?'<div class="stat-penalty">Disadvantage</div>':'<div class="micro subtle">&nbsp;</div>'}</div>`).join('')}</div>`, '<button class="btn tiny mick-proof" data-action="edit-attributes" aria-haspopup="dialog">Mick proof</button>')}
+${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>`<div class="stat"><div class="stat-name">${stat}</div><div class="stat-value"><span>${fmtSign(effectiveStat(c, stat))}</span></div>${equipmentBonus(c, stat) ? `<div class="micro muted">Gear ${fmtSign(equipmentBonus(c, stat))}</div>` : ''}${c.conditions[stats[stat]]!=='clear'?'<div class="stat-penalty">Disadvantage</div>':''}</div>`).join('')}</div>`, '<button class="btn tiny mick-lock" data-action="edit-attributes" aria-haspopup="dialog">Mick\'s lock</button>')}
 </div><div class="block-stack">
 ${infoCard('Hit points & armor',`<div class="meter-row"><div><div class="field-label">Current HP</div><div class="meter-value">${clamp(c.hp,0,mx)} <span>/ ${mx}</span></div></div><div class="hp-ctrl"><button class="step-btn" data-action="hp" data-delta="-1" aria-label="Lose one HP">−</button><button class="step-btn" data-action="hp" data-delta="1" aria-label="Gain one HP">+</button></div></div><div class="progress"><div class="progress-fill" style="width:${clamp(c.hp/mx*100,0,100)}%"></div></div><div class="flex-spread"><span class="micro muted">Armor: <strong style="color:var(--text)">${armor(c)}</strong></span><span class="micro muted">Max HP: ${mx}</span></div><div class="field-grid" style="margin-top:15px">${field('Temporary hit points','hpBonus',c.hpBonus,'0','number')}${field('Extra Armor modifier','armorBonus',c.armorBonus,'0','number')}</div><div class="flex-row" style="margin-top:12px"><button class="btn" data-action="heal-full">${ico('heart')} Full heal</button><button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button></div>`)}
 ${conditionsPanel(c)}
-${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · ${c.xp} / 5</div><progress class="xp-progress" aria-label="Experience toward next level" value="${c.xp}" max="5"></progress><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div><div class="flex-row" style="margin-top:14px"><button class="btn tiny" data-action="xp-minus">−1 XP</button><button class="btn tiny" data-action="xp-plus">+1 XP</button><div class="spacer"></div>${c.xp>=5?`<button class="btn primary tiny" data-action="level-up">Level up</button>`:''}</div><button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
+${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · ${c.xp} / 5</div><progress class="xp-progress" aria-label="Experience toward next level" value="${c.xp}" max="5"></progress><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${c.xp === i ? i-1 : i}" aria-pressed="${c.xp>=i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div>${c.xp>=5?`<button class="btn primary btn-wide" style="margin-top:12px" data-action="level-up">Level up</button>`:''}<button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
 </div></div>`;
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
@@ -994,7 +997,7 @@ function updateCombatStatus(trigger) {
 }
 
 function conditionsPanel(c, quick = false) {
-  return infoCard('Conditions', `${quick ? '' : `<p class="small muted">${c.alwyn ? esc(activeAge().name) + ' only. ' : ''}Marked, locked, and permanent Conditions impose disadvantage on their associated stat.</p>`}
+  return infoCard('Conditions', `${!quick && c.alwyn ? `<p class="small muted">${esc(activeAge().name)} only.</p>` : ''}
     <div class="condition-list">${CONDITIONS.map(condition => {
       const fixed = c.permanentConditions?.includes(condition.name);
       return `<div class="condition ${c.conditions[condition.name]}"><div class="condition-top"><strong>${condition.name}</strong>${pill(fixed ? 'Permanent' : condition.stat, fixed ? 'danger' : '')}</div>
@@ -1164,10 +1167,11 @@ function rulesResults() {
 }
 
 function referenceButton(entry, name = entry.name, detail = entry.ability ? entry.group + ' · ' + entry.ability : entry.group) {
+  const rollable = screen === 'play' && referenceRolls.has(entry.id);
   const card = `<button class="reference-entry reference-open" data-action="reference-open" data-id="${esc(entry.id)}" aria-haspopup="dialog">
-    <span><strong>${esc(name)}</strong>${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${ico('chevron')}
+    <span><strong>${esc(name)}</strong>${detail ? `<small class="muted">${esc(detail)}</small>` : ''}</span>${rollable ? '' : ico('chevron')}
   </button>`;
-  if (screen !== 'play' || !referenceRolls.has(entry.id)) return card;
+  if (!rollable) return card;
   return `<div class="move-row">${card}<button type="button" class="move-roll" data-action="move-roll"
     data-move="${esc(entry.id)}" aria-label="Roll ${esc(name)}" aria-haspopup="dialog">${ico('dice')}</button></div>`;
 }
@@ -2114,9 +2118,25 @@ function renderEquipment() {
   return workspaceNav('equipment') + '<div class="equipment-layout">' +
     workspacePanel('equipment', section, section === 'treasure' ? treasureTrackCard(c) : recordCard(c, 'inventory')) + '</div>';
 }
+const palettes = ['Arcanum', 'Cobalt', 'Evergreen', 'Parchment'];
+function themePicker() {
+  const {theme, palette} = document.documentElement.dataset;
+  return infoCard('Color themes', ['light','dark'].map(mode => `<fieldset class="palette-group">
+    <legend>${mode === 'light' ? 'Light' : 'Dark'}</legend>
+    <div class="palette-grid">${palettes.map(name => {
+      const selected = theme === mode && palette === name;
+      return `<button type="button" data-action="theme" data-theme="${mode}" data-palette="${name}"
+        aria-pressed="${selected}" class="palette-choice" aria-label="${name} ${mode}">
+        <span class="palette-sample" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>${name}</span>${selected ? '<b aria-hidden="true">✓</b>' : ''}
+      </button>`;
+    }).join('')}</div>
+  </fieldset>`).join(''));
+}
+
 function renderSaves(){const c=current();return `<div class="cols-2"><div class="block-stack">${driveSync?.configured ? infoCard('Google Drive', `<div class="group-list"><p class="para small">Sync your characters in the Drive folder you choose. <a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></p><p id="drive-status" class="para small" role="status">${esc(driveSync.status())}</p><button id="drive-button" class="btn btn-wide" data-action="drive-sync" ${driveSync.disabled()?'disabled':''}>${esc(driveSync.button())}</button><div id="drive-disconnect-row" ${db.drive?'':'hidden'}><button id="drive-disconnect" class="btn btn-wide" data-action="drive-disconnect" ${driveSync.disabled()?'disabled':''}>Disconnect this device</button></div></div>`) : ''}
 ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px">Your edits are saved automatically <strong>in this browser</strong>. Export a backup to keep a separate copy or move your characters to another device.</div><div class="group-list"><button class="btn btn-wide primary" data-action="export">${ico('download')} Export ALL characters · JSON</button><button class="btn btn-wide" data-action="import">${ico('upload')} Import a JSON backup</button><button class="btn btn-wide" data-action="export-character">${ico('download')} Export current character only</button><button class="btn btn-wide" data-action="print">${ico('printer')} Print character sheet</button></div><p class="footnote" style="margin-top:14px">Import adds characters from a saved backup without overwriting existing ones. Backups include stats, notes, spells, and portrait data. Keep a copy somewhere you control (e.g., Files, Google Drive, or another cloud folder).</p>`)}
-</div><div class="block-stack">${infoCard('App information',`<div class="group-list"><div class="group-item"><span>Theme</span><button class="btn tiny" data-action="theme">${db.theme==='dark'?'Dark':'Light'} · change</button></div><div class="group-item"><span>Rule source</span>${pill('Dungeon World 2 Beta v3')}</div><div class="group-item"><span>Storage</span>${pill(volatile?'Needs backup':'Local browser','accent')}</div></div><p class="footnote" style="margin-top:13px">Built from your DW2 Beta v3 Character Keeper export. Game rules by Helena Real and Spencer Moore. This is an unofficial character tool. Spell examples are proposals requiring GM approval. For offline phone installation, use the hosted PWA version over HTTPS; a downloaded local HTML file may have different browser storage behavior.</p>`)}
+</div><div class="block-stack">${themePicker()}${infoCard('App information',`<div class="group-list"><div class="group-item"><span>Rule source</span>${pill('Dungeon World 2 Beta v3')}</div><div class="group-item"><span>Storage</span>${pill(volatile?'Needs backup':'Local browser','accent')}</div></div><p class="footnote" style="margin-top:13px">Built from your DW2 Beta v3 Character Keeper export. Game rules by Helena Real and Spencer Moore. This is an unofficial character tool. Spell examples are proposals requiring GM approval. For offline phone installation, use the hosted PWA version over HTTPS; a downloaded local HTML file may have different browser storage behavior.</p>`)}
 </div></div>`;}
 function modal(title, content, view = '') {
   const dialog = document.getElementById('modal');
@@ -2620,7 +2640,15 @@ case 'morning-roll': {
 }
 case 'alwyn-overview': chooseAlwynAge('overview'); break;
 case 'alwyn-age': chooseAlwynAge(a.dataset.age); break;
-case 'theme':db.theme=db.theme==='dark'?'light':'dark';save();render();break;
+case 'theme': {
+  const {theme,palette} = a.dataset;
+  if (!['light','dark'].includes(theme) || !palettes.includes(palette)) break;
+  db.theme = theme;
+  db.palette = palette;
+  persist(); render();
+  document.querySelector('.palette-choice[aria-pressed="true"]')?.focus({preventScroll:true});
+  break;
+}
 case 'drive-sync':driveSync?.activate();break;
 case 'drive-disconnect':driveSync?.disconnect();break;
 case 'export':exportAll();break;
@@ -2644,8 +2672,6 @@ case 'edit-attributes': {
 case 'hp':c.hp=clamp(Number(c.hp)+Number(a.dataset.delta),0,maxHp(c));updateCombatStatus(a);break;
 case 'heal-full':c.hp=maxHp(c);updateCombatStatus(a);break;
 case 'xp':c.xp=c.xp===Number(a.dataset.value)?Number(a.dataset.value)-1:Number(a.dataset.value);save();render();break;
-case 'xp-minus':c.xp=clamp(c.xp-1,0,5);save();render();break;
-case 'xp-plus':c.xp=clamp(c.xp+1,0,5);save();render();break;
 case 'level':{const old=maxHp(c);c.level=clamp(c.level+Number(a.dataset.delta),1,99);c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));save();render();break}
 case 'level-up':if(c.xp<5 || c.level>=99)return;{const old=maxHp(c);c.level++;c.xp=0;c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));screen='paths';growthSection='advancements';save();render();openLevelChoice(c.level);break}
 case 'condition':if(!CONDITIONS.some(entry=>entry.name===a.dataset.condition)||!['clear','marked','locked'].includes(a.dataset.state)||c.permanentConditions?.includes(a.dataset.condition))break;c.conditions[a.dataset.condition]=a.dataset.state;updateCombatStatus(a);break;

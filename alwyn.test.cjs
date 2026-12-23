@@ -1463,7 +1463,7 @@ test('Every class and multiclass ability card links to its own full rules', () =
 test('Sheet edits base attributes only on save and shows XP progress', () => {
   const app = bardApp();
   app.click('nav',{screen:'sheet'});
-  assert.match(app.screen(),/Mick proof.*Temporary hit points/s);
+  assert.match(app.screen(),/Mick's lock.*Temporary hit points/s);
   assert.doesNotMatch(app.screen(),/data-action="stat"|starting spread|Perform Your Art|Extra max HP/);
   const initial = app.state().characters[0].stats;
   app.click('edit-attributes');
@@ -1497,4 +1497,44 @@ test('Move shortcuts roll fixed stats, prompt for choices and leave descriptions
   app.click('close-modal');
   app.click('reference-open',{id:'ability-bard-diplomat-2'});
   assert.match(dialog(),/Once per scene · No roll/);
+});
+
+test('Color themes offer matching palettes, persist on reload and leave character data unchanged', () => {
+  let app = bardApp();
+  const before = app.state().characters;
+  for (const theme of ['dark','light']) {
+    for (const palette of ['Arcanum','Cobalt','Evergreen','Parchment']) {
+      app.click('nav',{screen:'saves'});
+      assert.equal(app.screen().match(/data-action="theme"/g).length,8);
+      app.click('theme',{theme,palette});
+      app = openApp(app.state());
+      app.click('nav',{screen:'saves'});
+      const choices = [...app.screen().matchAll(/data-action="theme" data-theme="([^"]+)" data-palette="([^"]+)"\s+aria-pressed="true"/g)];
+      assert.deepEqual(choices.map(m=>m.slice(1)),[[theme,palette]]);
+      assert.deepEqual(app.state().characters,before);
+    }
+  }
+});
+
+test('XP pips set and remove XP without step buttons', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'sheet'});
+  assert.doesNotMatch(app.screen(),/xp-minus|xp-plus|Marked, locked, and permanent|Mick proof/);
+  assert.equal(app.screen().match(/data-action="xp"/g).length,5);
+  app.click('xp',{value:'5'});
+  assert.match(app.screen(),/data-action="level-up"/);
+  app.click('xp',{value:'5'});
+  assert.equal(app.state().characters[0].xp,4);
+  app.click('xp',{value:'1'});
+  app.click('xp',{value:'1'});
+  assert.equal(app.state().characters[0].xp,0);
+});
+
+test('Rollable move cards omit the chevron and other cards retain it', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'play'});
+  app.click('workspace-section',{section:'moves'});
+  const card = id => app.screen().split('id="rules-results"')[1].split('data-id="'+id+'"')[1].split('</button>')[0];
+  assert.doesNotMatch(card('move-trade-blows'),/<svg/);
+  assert.match(card('move-aid-a-pc'),/<svg/);
 });
