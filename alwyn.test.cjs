@@ -1747,17 +1747,25 @@ test('condition cards cycle once per press and explicit choices stay independent
   assert.equal(fixed.state().characters[0].conditions.Angry,'locked');
 });
 
-test('regional guides stay collapsed until selected or matched by a search', () => {
+test('overview titles open a single continuous regional guide and search reaches every region', () => {
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
-  app.click('workspace-section',{section:'places'});
-  assert.equal(app.screen().match(/class="card lore-chapter region-guide"/g).length,4);
-  assert.doesNotMatch(app.screen(),/region-guide"[^>]* open/);
+  assert.equal(app.screen().match(/class="region-link"/g).length,4);
+  assert.match(app.screen(),/<h3>Tsardom of Kharvesk<\/h3>/);
+  assert.match(app.screen(),/data-id="free-state-of-vendrel">Free State of Vendrel <svg/);
+  assert.doesNotMatch(app.screen(),/Regional guide|Add note/);
+  app.click('lore-go',{id:'free-state-of-vendrel'});
+  assert.match(app.screen(),/data-section="places" aria-pressed="true"/);
+  assert.match(app.screen(),/House Lucente/);
+  assert.doesNotMatch(app.screen(),/<details|Horsemanship|Add note/);
+  app.click('lore-go',{id:'kingdom-of-aldermark'});
+  assert.match(app.screen(),/Government[\s\S]*Horsemanship[\s\S]*Recent History/);
+  assert.doesNotMatch(app.screen(),/<details|House Lucente/);
   for (const term of ['Lucente','heavy cavalry','Edmund Hallam','Lectors']) {
     app.input('#lore-search',{id:'lore-search',value:term});
     const results = app.element('lore-results').innerHTML;
-    assert.match(results,/region-guide"[^>]* open/);
-    assert.match(results,/class="region-topic" open/);
+    assert.doesNotMatch(results,/<details class="region-topic"|Add note/);
+    assert.match(results,/<article class="region-topic">/);
     assert.equal(results.match(/region-guide"/g).length,1);
     assert.ok(results.toLowerCase().includes(term.toLowerCase()));
   }
@@ -1766,8 +1774,9 @@ test('regional guides stay collapsed until selected or matched by a search', () 
 test('character world notes link to multiple entries, survive import and support edits and deletion', () => {
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
-  app.click('world-note-edit',{link:'free-state-of-vendrel'});
-  assert.match(app.element('modal-content').innerHTML,/name="link-free-state-of-vendrel" checked/);
+  app.click('workspace-section',{section:'notes'});
+  app.click('world-note-edit');
+  assert.match(app.element('modal-content').innerHTML,/name="link-free-state-of-vendrel"/);
   const fields = {type:'Person',title:'Celia <Vey>',body:'Check the pier','link-free-state-of-vendrel':'on','link-map-town':'on','link-this-year-3-ah':'on'};
   app.submit('world-note-form',fields);
   const saved = app.state();
@@ -1778,6 +1787,10 @@ test('character world notes link to multiple entries, survive import and support
   restored.click('nav',{screen:'encyclopedia'});
   for (const section of ['overview','maps','places','notes']) {
     restored.click('workspace-section',{section});
+    if (section === 'places') restored.click('lore-go',{id:'free-state-of-vendrel'});
+    assert.equal((restored.screen().match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
+    restored.input('#lore-search',{id:'lore-search',value:'Celia'});
+    assert.equal((restored.element('lore-results').innerHTML.match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
     assert.match(restored.screen(),/Celia &lt;Vey&gt;/);
     assert.doesNotMatch(restored.screen(),/Check the pier/);
   }

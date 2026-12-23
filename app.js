@@ -2186,8 +2186,24 @@ function noteRow(note,compact = false) {
 
 function linkedNotes(item) {
   const notes = worldNotes().filter(note => noteLinks(note).includes(item));
-  return `<div class="lore-links">${notes.map(note=>noteRow(note,true)).join('')}
-    <button class="lore-action" data-action="world-note-edit" data-link="${item.id}" aria-haspopup="dialog">${ico('plus')} Add note</button></div>`;
+  return notes.length ? `<div class="lore-links">${notes.map(note=>noteRow(note,true)).join('')}</div>` : '';
+}
+
+const regions = loreEntries.filter(item=>item.guide);
+const regionLabels = {
+  'kingdom-of-aldermark':'Aldermark', 'the-carrow-republic':'Carrow',
+  'free-state-of-vendrel':'Vendrel', 'isle-of-eolass':'Eolas'
+};
+let selectedRegion = regions[0]?.id;
+
+function regionLink(item, title) {
+  return `<button class="region-link" data-action="lore-go" data-id="${item.id}">${esc(title)} ${ico('chevron')}</button>`;
+}
+
+function regionPicker() {
+  return `<div class="region-picker" role="group" aria-label="Choose a region">
+    ${regions.map(item=>`<button data-action="lore-go" data-id="${item.id}" aria-pressed="${selectedRegion === item.id}">${esc(regionLabels[item.id] || item.name)}</button>`).join('')}
+  </div>`;
 }
 
 function campaignResults(query) {
@@ -2198,9 +2214,9 @@ function campaignResults(query) {
   const result = [];
   if (show('notes')) {
     const notes = worldNotes().filter(note=>matches([note.title,note.body,note.type,...noteLinks(note).map(item=>item.name)].join(' ')));
-    if (notes.length || !term) result.push(`<section class="group-list">
-      <div class="flex-spread"><strong>My notes</strong><button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button></div>
-      ${notes.map(note=>noteRow(note)).join('') || '<div class="empty">Link a place, person or event to the campaign. Notes are saved with this character.</div>'}
+    if (notes.length || section === 'notes') result.push(`<section class="group-list">
+      <div class="flex-spread"><strong>My notes</strong>${section === 'notes' ? `<button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button>` : ''}</div>
+      ${notes.map(note=>noteRow(note)).join('') || (term ? '<div class="empty">No matching notes.</div>' : '<div class="empty">Link a place, person or event to the campaign. Notes are saved with this character.</div>')}
     </section>`);
   }
   if (show('maps')) for (const map of loreMaps) {
@@ -2217,21 +2233,22 @@ function campaignResults(query) {
     result.push(`<details class="card lore-chapter" open>
       <summary>${esc(title)}</summary>
       ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
-      ${rows.map(item=>`<article id="overview-${item.id}"><h3>${esc(item.heading)}</h3><p>${esc(item.body)}</p>
-        ${item.guide ? `<button class="lore-action" data-action="lore-go" data-id="${item.id}">Regional guide ${ico('chevron')}</button>` : ''}
-        ${linkedNotes(item)}</article>`).join('')}
+      ${rows.map(item=>`<article id="overview-${item.id}"><h3>${item.guide ? regionLink(item,item.heading) : esc(item.heading)}</h3>
+        <p>${esc(item.body)}</p>${linkedNotes(item)}</article>`).join('')}
     </details>`);
   }
-  if (show('places')) for (const item of loreEntries.filter(item=>item.guide)) {
+  if (!term && section === 'places') result.push(regionPicker());
+  if (show('places')) for (const item of regions) {
+    if (!term && item.id !== selectedRegion) continue;
     const guide = item.guide;
     const topics = guide.topics.filter(([name,lines])=>matches(item.name) || matches(guide.name) || matches(name) || lines.some(matches));
     if (!topics.length) continue;
-    result.push(`<details class="card lore-chapter region-guide" id="lore-${item.id}" ${term ? 'open' : ''}>
-      <summary>${esc(guide.name)}</summary>
+    result.push(`<section class="card lore-chapter region-guide" id="lore-${item.id}">
+      <h2>${term ? regionLink(item,guide.name) : esc(guide.name)}</h2>
       <p class="muted">${esc(item.body)}</p>
-      ${topics.map(([name,lines])=>`<details class="region-topic" ${term && (matches(name) || lines.some(matches)) ? 'open' : ''}>
-        <summary>${esc(name)}</summary>${lines.map(line=>`<p>${esc(line)}</p>`).join('')}</details>`).join('')}
-      ${linkedNotes(item)}</details>`);
+      ${topics.map(([name,lines])=>`<article class="region-topic">
+        <h3>${esc(name)}</h3>${lines.map(line=>`<p>${esc(line)}</p>`).join('')}</article>`).join('')}
+      ${linkedNotes(item)}</section>`);
   }
   return result.join('') || '<div class="empty">No matches. Try another name or place.</div>';
 }
@@ -2243,19 +2260,25 @@ function renderEncyclopedia() {
   </div>`;
 }
 
-function visitLore(id) {
+function visitLore(id, fromPicker) {
   const item = loreTargets.find(item=>item.id === id);
   if (!item) return;
   closeModal();
+  if (item.guide) selectedRegion = id;
   selectedSection.encyclopedia = item.section;
   render();
   const target = document.getElementById((item.section === 'overview' ? 'overview-' : 'lore-') + id);
-  if (item.section === 'places') target.open = true;
+  if (item.guide) {
+    const picker = document.querySelector('.region-picker');
+    if (!fromPicker) window.scrollTo({top:0,behavior:'instant'});
+    picker?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    return;
+  }
   target.scrollIntoView?.({block:'start',behavior:'instant'});
 }
 
 function worldNoteDialog(button) {
-  const {action,id,link} = button.dataset;
+  const {action,id} = button.dataset;
   const note = worldNotes().find(n=>n.id === id);
   if (id && !note) return;
   if (!button.closest('#modal')) castTrigger = button;
@@ -2267,8 +2290,8 @@ function worldNoteDialog(button) {
     </div>`);
     return;
   }
-  const links = note ? noteLinks(note).map(item=>item.id) : link ? [link] : [];
-  const type = note?.type || (loreChapters[3].entries.some(item=>item.id === link) ? 'Event' : 'Place');
+  const links = note ? noteLinks(note).map(item=>item.id) : [];
+  const type = note?.type || 'Place';
   modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
@@ -3057,7 +3080,7 @@ case 'world-note-edit': worldNoteDialog(a); break;
 case 'world-note-delete':
   if (confirm('Delete this note?')) storeWorldNotes(worldNotes().filter(note=>note.id !== a.dataset.id));
   break;
-case 'lore-go': visitLore(a.dataset.id); break;
+case 'lore-go': visitLore(a.dataset.id,a.closest('.region-picker')); break;
 case 'atlas-open': openAtlas(a); break;
 case 'atlas-zoom': a.setAttribute('aria-pressed',String(a.getAttribute('aria-pressed') !== 'true')); break;
 case 'relationship-open': relationshipDetails(a); break;
