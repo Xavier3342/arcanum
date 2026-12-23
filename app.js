@@ -1533,7 +1533,7 @@ function updateReferenceRoll(form, roll = false) {
   }
 }
 
-function openReference(id, trigger) {
+function openReference(id, trigger, abilityControls = '') {
   const entry = referenceById.get(id);
   if (!entry || !visibleReference(entry,current())) return;
   if (trigger && !trigger.closest('#modal')) castTrigger = trigger;
@@ -1555,6 +1555,7 @@ function openReference(id, trigger) {
       ${referenceText(passive)}
       ${controls}
     </section>` : controls}
+    ${abilityControls}
     ${entry.notes ? `<section class="reference-body reference-notes" id="reference-notes"><h3>${entry.category === "Classes" ? "Advancement choices" : "At the table"}</h3>${entry.category === "Classes" ? advancementTiers(entry.notes) : referenceText(entry.notes)}</section>` : ''}
     ${entry.links ? `<div class="group-list">${entry.links.map(([target, name]) =>
       `<button class="btn reference-open" data-action="reference-open" data-id="${esc(target)}">${esc(name)}${ico('chevron')}</button>`).join('')}</div>` : ''}
@@ -1795,6 +1796,24 @@ function allClassPaths() {
   return Object.values(CLASS_RULES).flatMap(rule => rule.paths.map(path => ({...path, className:rule.name, key:rule.name === 'Wizard' ? path.name : rule.name + '::' + path.id})));
 }
 
+function pathAbilityCard(c, path, move, owned, wizard) {
+  const starter = move === path.starter;
+  const id = starter ? '' : pathMoveKey(path, move);
+  const pathEntry = referenceById.get('path-' + path.className.toLowerCase() + '-' + path.id);
+  const link = starter ? pathEntry.links[0] : pathEntry.links.find(([key, name]) =>
+    (referenceMoveAliases[key] || normalizeMoveName(name)) === normalizeMoveName(move.name));
+  const learned = owned && (starter || c.moves.includes(id));
+  const summary = (starter ? wizard?.startingDesc : wizard?.moves.find(entry => entry.id === id)?.desc)
+    || move.hint || referenceById.get(link[0]).body;
+  return `<button type="button" class="path-ability" data-action="path-ability" data-id="${esc(link[0])}"
+    data-path="${esc(path.key)}" data-move="${esc(id)}" aria-haspopup="dialog">
+    <strong>${esc(link[1])}</strong>
+    <span class="ability-status ${learned ? 'known' : ''}">${learned ? 'Learned' : 'Not learned'}</span>
+    <span class="ability-preview">${starter ? '<b>Starting ability · </b>' : ''}${esc(summary)}</span>
+    ${ico('chevron')}
+  </button>`;
+}
+
 function renderClassPaths() {
   const c = current();
   const ownClass = c.className || 'Wizard';
@@ -1810,13 +1829,8 @@ function renderClassPaths() {
       const owned = c.paths.includes(path.key);
       const wizard = path.className === 'Wizard' ? PATHS.find(entry => entry.id === path.name) : null;
       return `<section class="card"><div class="flex-spread"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div><button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
-        <p class="small muted"><strong>${esc(wizard?.starting || path.starter.name)}</strong> · ${esc(wizard?.startingDesc || path.starter.hint)}</p>
-        <button class="btn tiny" data-action="reference-open" data-id="path-${esc(path.className.toLowerCase() + '-' + path.id)}" aria-haspopup="dialog">Full Path rules</button>
-        ${path.moves.map(move => {
-          const id = pathMoveKey(path, move);
-          const description = wizard?.moves.find(entry => entry.id === id)?.desc || move.hint;
-          return `<div class="path-move"><div class="flex-spread"><strong>${esc(move.name)}</strong><button class="btn tiny ${c.moves.includes(id) ? 'primary' : ''}" data-action="class-move" data-move="${esc(id)}" data-path="${esc(path.key)}" ${owned ? '' : 'disabled'}>${c.moves.includes(id) ? 'Learned' : 'Learn'}</button></div><p>${esc(description)}</p></div>`;
-        }).join('')}</section>`;
+        <div class="path-abilities">${[path.starter, ...path.moves].map(move =>
+          pathAbilityCard(c, path, move, owned, wizard)).join('')}</div></section>`;
     }).join('')}</div>`;
 }
 
@@ -2588,7 +2602,17 @@ case 'advancement-clear': {
 }
 case 'path-class': pathOnly = ''; pathClassFilter=a.dataset.class; render(); break;
 case 'class-path': classPathToggle(a.dataset.path); break;
-case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
+case 'path-ability': {
+  const {id, path, move} = a.dataset;
+  const owned = c.paths.includes(path);
+  const learned = c.moves.includes(move);
+  const controls = !owned ? '<p class="small muted">Acquire this path to learn its abilities.</p>'
+    : !move ? '<p class="small muted">Starting ability · Learned with this path</p>'
+    : `<button class="btn btn-wide ${learned ? '' : 'primary'}" data-action="class-move" data-path="${esc(path)}" data-move="${esc(move)}" data-dialog="ability">${learned ? 'Unlearn ability' : 'Learn ability'}</button>`;
+  openReference(id, a, controls);
+  break;
+}
+case 'class-move': { if(!c.paths.includes(a.dataset.path))break; const id=a.dataset.move; if(a.dataset.dialog==='ability') closeModal(); c.moves=c.moves.includes(id)?c.moves.filter(move=>move!==id):[...c.moves,id];save();render();break; }
 case 'permanent-conditions':permanentConditionsModal();break;
 case 'alwyn-edit':alwynModal();break;
 case 'morning-roll': {

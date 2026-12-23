@@ -1416,3 +1416,44 @@ test('Vykk ledger cards keep descriptions in the detail dialog', () => {
   assert.match(app.screen(),/Settled.*10 silver/s);
   assert.doesNotMatch(app.screen(),/Secret/);
 });
+
+test('Path cards open individual rules and only explicit actions change learned moves', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'paths'});
+  const card = id => app.screen().split('data-id="'+id+'"')[1].split('</button>')[0];
+  assert.doesNotMatch(app.screen(), /Full Path rules/);
+  assert.match(card('ability-bard-diplomat-0'), /The Oldest Game.*Learned.*Starting ability/s);
+  assert.match(card('ability-bard-diplomat-2'), /Countercharm.*Learned.*ability-preview/s);
+  const data = {path:'Bard::diplomat',move:'Bard::diplomat::countercharm',id:'ability-bard-diplomat-2'};
+  const saved = app.state().characters[0].moves;
+  app.click('path-ability', data);
+  assert.match(app.element('modal-content').innerHTML,/Once per scene · No roll.*Unlearn ability/s);
+  assert.deepEqual(app.state().characters[0].moves,saved);
+  app.click('class-move',{...data,dialog:'ability'});
+  assert.match(card(data.id), /Not learned/);
+  app.click('path-ability', data);
+  assert.match(app.element('modal-content').innerHTML,/Learn ability/);
+  app.click('class-move',{...data,dialog:'ability'});
+  assert.match(card(data.id), /Learned/);
+});
+
+test('Every class and multiclass ability card links to its own full rules', () => {
+  const app = bardApp();
+  const source = {window:{}};
+  for (const file of ['./rules-data.js','./reference-data.js'])
+    vm.runInNewContext(fs.readFileSync(require.resolve(file),'utf8'),source);
+  const entries = source.window.ARCANUM_REFERENCE;
+  app.click('nav',{screen:'paths'});
+  for (const rule of Object.values(source.window.ARCANUM_RULES.RULES)) {
+    app.click('path-class',{class:rule.name === 'Bard' ? '' : rule.name});
+    const cards = [...app.screen().matchAll(/data-action="path-ability" data-id="([^"]+)"\s+data-path="([^"]+)" data-move="([^"]*)"/g)];
+    const expected = rule.paths.flatMap(p => entries.find(e=>e.id==='path-'+rule.name.toLowerCase()+'-'+p.id).links.map(link=>link[0]));
+    assert.deepEqual(cards.map(m=>m[1]).sort(),Array.from(expected).sort());
+    for (const [,id,path,move] of cards) {
+      app.click('path-ability',{id,path,move});
+      assert.equal(app.element('modal-title').textContent,entries.find(e=>e.id===id).name);
+      if (rule.name !== 'Bard') assert.doesNotMatch(app.element('modal-content').innerHTML,/data-action="class-move"/);
+      app.click('close-modal');
+    }
+  }
+});
