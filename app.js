@@ -81,11 +81,13 @@ const PRIMARY_NAV=[
 const MORE_NAV=[
   {id:'paths',label:'Paths & growth',icon:'layers'},
   {id:'notes',label:'Campaign journal',icon:'book'},
+  {id:'encyclopedia',label:'Encyclopedia',icon:'atlas'},
   {id:'characters',label:'Character library',icon:'user'},
   {id:'saves',label:'App & saves',icon:'save'}
 ];
 const NAV=[...PRIMARY_NAV, ...MORE_NAV];
 const SYMBOLS={
+'atlas':'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
 'user':'<path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/>',
 'sparkles':'<path d="m12 3 1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9z"/><path d="m19 19 1 2 1-2 2-1-2-1-1-2-1 2-2 1z"/>',
 'layers':'<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
@@ -169,7 +171,7 @@ function current() {
 }
 
 if (currentCharacter().alwyn) screen = 'alwyn';
-const pageTitles={ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
+const pageTitles={ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',encyclopedia:'Encyclopedia',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
 function driveCharacters() {
   return db.characters.map(({updatedAt, ...character}) => character);
 }
@@ -288,7 +290,7 @@ function render() {
   renderNav();
   const target = document.getElementById('screen');
   target.dataset.age = root.alwyn && screen !== 'alwyn' ? activeAge().id : '';
-  const pages = {ledger:renderLedger, alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
+  const pages = {ledger:renderLedger, alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, encyclopedia: renderEncyclopedia, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
   target.innerHTML = (root.alwyn ? renderAgeNav() : '') + pages[screen]();
 }
 const field=(label,path,v,placeholder='',type='text')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" data-bind="${path}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(v)}" ${type==='number'?'step="1"':''}/></label>`;
@@ -2147,6 +2149,81 @@ function debtModal(record) {
     </div></form>`);
 }
 
+const loreKey = 'arcanum_campaign_1';
+let campaign;
+function readCampaign(raw) {
+  const doc = JSON.parse(raw);
+  const string = value => typeof value === 'string';
+  if (doc?.format !== 'arcanum-campaign-1' || !Array.isArray(doc.chapters) || !doc.chapters.length ||
+      !doc.chapters.every(ch => string(ch.title) && (ch.intro === undefined || string(ch.intro)) &&
+        Array.isArray(ch.entries) && ch.entries.every(row => Array.isArray(row) && row.length === 2 && row.every(string))) ||
+      !Array.isArray(doc.maps) || !doc.maps.every(m => string(m.title) && string(m.caption) &&
+        string(m.image) && /^[a-zA-Z0-9+/]+=*$/.test(m.image))) throw Error('Invalid campaign');
+  return doc;
+}
+try {
+  const raw = localStorage.getItem(loreKey);
+  if (raw) campaign = readCampaign(raw);
+} catch { /* Keep the import control available if storage is unavailable. */ }
+
+async function loadCampaign(file) {
+  if (!file) return;
+  let raw, next;
+  try {
+    if (file.size > 3000000) throw Error();
+    raw = await file.text();
+    next = readCampaign(raw);
+  } catch { toast('Choose an Arcanum Encyclopedia JSON file under 3 MB.'); return; }
+  if (campaign && !confirm('Replace the Encyclopedia on this device?')) return;
+  try { localStorage.setItem(loreKey,raw); }
+  catch { toast('Not enough browser storage to save the Encyclopedia.'); return; }
+  campaign = next;
+  render();
+  toast('Encyclopedia saved on this device.');
+}
+
+function campaignResults(query) {
+  const term = query.trim().toLowerCase();
+  const matches = text => text.toLowerCase().includes(term);
+  const maps = campaign.maps.map(({title,caption,image},id) => ({title,caption,image,id})).filter(m => matches(m.title + ' ' + m.caption));
+  const chapters = campaign.chapters.map(({title,intro,entries}) => {
+    const all = matches(title) || (intro && matches(intro));
+    const rows = all ? entries : entries.filter(row => matches(row.join(' ')));
+    if (!rows.length) return '';
+    return `<details class="card lore-chapter" ${term ? 'open' : ''}>
+      <summary>${esc(title)}</summary>
+      ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
+      ${rows.map(([heading,body]) => `<article><h3>${esc(heading)}</h3><p>${esc(body)}</p></article>`).join('')}
+    </details>`;
+  }).join('');
+  return (maps.length ? `<div class="atlas-grid">${maps.map(({id,title,caption,image}) =>
+    `<button type="button" data-action="atlas-open" data-id="${id}" aria-haspopup="dialog">
+      <img src="data:image/webp;base64,${image}" alt="${esc(caption)}"><span>${esc(title)}</span>
+    </button>`).join('')}</div>` : '') + chapters || '<div class="empty">No matches. Try another name or place.</div>';
+}
+
+function renderEncyclopedia() {
+  const picker = `<label class="btn lore-import">${campaign ? 'Replace' : 'Import Encyclopedia'}
+    <input type="file" id="lore-import" accept=".json,application/json" aria-label="Import Encyclopedia"></label>`;
+  if (!campaign) return infoCard('Campaign lore', `<p class="para">Choose your campaign’s Encyclopedia JSON file to browse its maps and search the story offline. It stays in this browser.</p>${picker}`);
+  return `<div class="block-stack encyclopedia">
+    <input class="input" type="search" id="lore-search" aria-label="Search the campaign" placeholder="Search places, people and events">
+    <div class="block-stack" id="lore-results">${campaignResults('')}</div>
+    <div class="flex-spread"><span class="small muted">Saved in this browser</span>${picker}</div>
+  </div>`;
+}
+
+function openAtlas(button) {
+  const map = campaign?.maps[Number(button.dataset.id)];
+  if (!map) return;
+  const {title,caption,image} = map;
+  castTrigger = button;
+  modal(title, `<p class="small muted">${esc(caption)}</p>
+    <div class="atlas-scroll"><button type="button" data-action="atlas-zoom" aria-pressed="false" aria-label="Zoom map">
+      <img src="data:image/webp;base64,${image}" alt="${esc(title)}">
+    </button></div><p class="small muted">Tap to zoom. Drag to explore.</p>`, 'atlas');
+}
+
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
   const journal = () => recordCard(c, 'journalEntries') + (c.alwyn && c.notes
@@ -2240,7 +2317,11 @@ function themePicker() {
 
 function renderSaves(){const c=current();return `<div class="cols-2"><div class="block-stack">${driveSync?.configured ? infoCard('Google Drive', `<div class="group-list"><p class="para small">Sync your characters in the Drive folder you choose. <a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></p><p id="drive-status" class="para small" role="status">${esc(driveSync.status())}</p><button id="drive-button" class="btn btn-wide" data-action="drive-sync" ${driveSync.disabled()?'disabled':''}>${esc(driveSync.button())}</button><div id="drive-disconnect-row" ${db.drive?'':'hidden'}><button id="drive-disconnect" class="btn btn-wide" data-action="drive-disconnect" ${driveSync.disabled()?'disabled':''}>Disconnect this device</button></div></div>`) : ''}
 ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px">Your edits are saved automatically <strong>in this browser</strong>. Export a backup to keep a separate copy or move your characters to another device.</div><div class="group-list"><button class="btn btn-wide primary" data-action="export">${ico('download')} Export ALL characters · JSON</button><button class="btn btn-wide" data-action="import">${ico('upload')} Import a JSON backup</button><button class="btn btn-wide" data-action="export-character">${ico('download')} Export current character only</button><button class="btn btn-wide" data-action="print">${ico('printer')} Print character sheet</button></div><p class="footnote" style="margin-top:14px">Import adds characters from a saved backup without overwriting existing ones. Backups include stats, notes, spells, and portrait data. Keep a copy somewhere you control (e.g., Files, Google Drive, or another cloud folder).</p>`)}
-</div><div class="block-stack">${themePicker()}${infoCard('App information',`<div class="group-list"><div class="group-item"><span>Rule source</span>${pill('Dungeon World 2 Beta v3')}</div><div class="group-item"><span>Storage</span>${pill(volatile?'Needs backup':'Local browser','accent')}</div></div><p class="footnote" style="margin-top:13px">Built from your DW2 Beta v3 Character Keeper export. Game rules by Helena Real and Spencer Moore. This is an unofficial character tool. Spell examples are proposals requiring GM approval. For offline phone installation, use the hosted PWA version over HTTPS; a downloaded local HTML file may have different browser storage behavior.</p>`)}
+</div><div class="block-stack">${themePicker()}${infoCard('App information',`<div class="group-list"><div class="group-item rule-source"><strong>Dungeon World 2 Beta v3</strong>
+  <div class="flex-row">
+    <a class="btn" href="https://docs.google.com/document/d/1Ms_krL3hlHy3ySCdtUOc4j4nYnaxxDwbmqqQHY2t6a0/view" target="_blank" rel="noopener noreferrer">Read rules</a>
+    <a class="btn" href="https://docs.google.com/document/d/1Ms_krL3hlHy3ySCdtUOc4j4nYnaxxDwbmqqQHY2t6a0/export?format=docx" target="_blank" rel="noopener noreferrer">Word (.docx)</a>
+  </div></div><div class="group-item"><span>Storage</span>${pill(volatile?'Needs backup':'Local browser','accent')}</div></div><p class="footnote" style="margin-top:13px">Built from your DW2 Beta v3 Character Keeper export. Game rules by Helena Real and Spencer Moore. This is an unofficial character tool. Spell examples are proposals requiring GM approval. For offline phone installation, use the hosted PWA version over HTTPS; a downloaded local HTML file may have different browser storage behavior.</p>`)}
 </div></div>`;}
 function modal(title, content, view = '') {
   const dialog = document.getElementById('modal');
@@ -2616,12 +2697,13 @@ function relationshipDetails(button) {
       <button class="btn" data-action="relationship-edit" data-index="${index}">${ico('edit')} Edit relationship</button>
     </div>
     ${rel.description ? `<div class="record-content record-details">${esc(rel.description)}</div>` : ''}
-    ${bond ? `<section class="reference-body reference-notes">
-      <h3>Bond · ${esc(bond.name)}</h3>
+    ${bond ? `<details class="bond-rules reference-notes">
+      <summary>Bond · ${esc(bond.name)}</summary>
+      <div class="reference-body">
       ${referenceText(bond.body)}
       ${bond.notes ? referenceText(bond.notes) : ''}
       <div id="limit-controls">${limitsFor(bond,c).map(limitRow).join('')}</div>
-    </section>` : ''}
+    </div></details>` : ''}
   </div>`, 'reference');
 }
 
@@ -2875,6 +2957,8 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
+case 'atlas-open': openAtlas(a); break;
+case 'atlas-zoom': a.setAttribute('aria-pressed',String(a.getAttribute('aria-pressed') !== 'true')); break;
 case 'relationship-open': relationshipDetails(a); break;
 case 'relationship-new':relationshipModal(null);break;
 case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
@@ -2887,6 +2971,7 @@ default:break;
 }}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
+if(a.id==='lore-import'){loadCampaign(a.files?.[0]);a.value='';return;}
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
@@ -2942,6 +3027,10 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'lore-search') {
+    document.getElementById('lore-results').innerHTML = campaignResults(e.target.value);
+    return;
+  }
   if (e.target.id === 'equipment-search') {
     equipmentQuery = e.target.value;
     document.getElementById('rules-results').innerHTML = rulesResults();

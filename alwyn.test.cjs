@@ -5,10 +5,11 @@ const vm = require('node:vm');
 
 const app = fs.readFileSync(require.resolve('./app.js'), 'utf8');
 
-function openApp(saved = null, random = Math.random) {
+function openApp(saved = null, random = Math.random, lore = null) {
   const elements = new Map();
   const events = new Map();
   const storage = new Map(saved ? [['arcanum_dw2_v3_v1', JSON.stringify(saved)]] : []);
+  if (lore) storage.set("arcanum_campaign_1", JSON.stringify(lore));
   const document = {
     body: {style: {}},
     documentElement: {dataset: {}},
@@ -761,8 +762,8 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   app.click('more-nav');
   const routes = html => [...html.matchAll(/data-screen="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(routes(app.element('nav-mobile').innerHTML), ['sheet','play','magic','equipment']);
-  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['paths','notes','characters','saves']);
-  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','paths','notes','characters','saves']);
+  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['paths','notes','encyclopedia','characters','saves']);
+  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','paths','notes','encyclopedia','characters','saves']);
 });
 
 test('Play Tools lists every class and characters can acquire and retain multiclass Paths', () => {
@@ -1633,6 +1634,7 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   assert.doesNotMatch(app.screen(),/Always a Competition/);
   app.click('relationship-open',{index:'0'});
   assert.match(app.element('modal-content').innerHTML,/Old friend[\s\S]*Bond · Rivals/);
+  assert.match(app.element("modal-content").innerHTML, /<details class="bond-rules reference-notes">\s*<summary>Bond · Rivals<\/summary>/);
   assert.match(app.element('modal-content').innerHTML,/Always a Competition/);
   const saved = app.state();
   assert.equal(app.normalizeImported(saved.characters[0]).relationships[0].bondId,'bond-rivals');
@@ -1690,4 +1692,29 @@ test('condition cards follow status changes and Struggles reuse outcome styling'
   app.click('reference-track-struggle',{id:'struggle-untrusting'});
   assert.match(app.screen(),/reference-outcome hit"><h3>Benefit/);
   assert.match(app.screen(),/reference-outcome miss"><h3>Drawback/);
+});
+
+test('Encyclopedia searches imported chapters and opens maps locally', () => {
+  const empty = openApp();
+  empty.click('nav',{screen:'encyclopedia'});
+  assert.match(empty.screen(),/Import Encyclopedia/);
+  const app = openApp(null, Math.random, {
+    format:'arcanum-campaign-1', maps:[{title:'Map',caption:'West',image:'AAAA'}],
+    chapters:[{title:'Places',entries:[['Vale','North'],['Valley','South']]}]
+  });
+  app.click('nav',{screen:'encyclopedia'});
+  assert.equal(app.element('page-title').textContent,'Encyclopedia');
+  assert.match(app.screen(),/Valley/);
+  app.input('#lore-search',{id:'lore-search',value:'nORTH'});
+  const results = app.element('lore-results').innerHTML;
+  assert.match(results,/lore-chapter" open>[\s\S]*Vale/);
+  assert.doesNotMatch(results,/Valley/);
+  app.click('atlas-open',{id:'0'});
+  assert.match(app.element('modal-content').innerHTML,/atlas-zoom[\s\S]*data:image\/webp/);
+});
+
+test('App information links to the publisher’s Beta v3 rules and Word export', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'saves'});
+  assert.match(app.screen(),/App information[\s\S]*Read rules[\s\S]*export\?format=docx/);
 });
