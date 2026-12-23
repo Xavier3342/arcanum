@@ -665,7 +665,7 @@ html { -webkit-tap-highlight-color: transparent; }
   display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px;
 }
 .path-heading h2 { margin: 2px 0 0; overflow-wrap: anywhere; }
-.path-heading .btn, .card-title .mick-lock { width: auto; min-height: 42px; padding: 6px 12px; font-size: 13px; }
+.path-heading .btn, .mick-lock.btn { width: auto; min-height: 42px; padding: 6px 12px; font-size: 13px; }
 .attribute-edit select { width: 7rem; }
 .xp-progress { width: 100%; display: block; height: 9px; margin: 8px 0 12px; accent-color: var(--accent); }
 .path-ability { position: relative; padding: 8px 12px 12px; gap: 4px 8px; }
@@ -809,12 +809,9 @@ html { -webkit-tap-highlight-color: transparent; }
 
 /* Journal · Struggle */
 .struggle-panel { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
-.struggle-tools, .struggle-effects { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.struggle-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .struggle-panel .btn, .card-title [data-action="edit-struggle"] { min-height:44px; width:auto; }
 .struggle-tools .btn { font-size:13px; padding:7px 5px; white-space:normal; }
-.struggle-effects p { margin:0; padding:12px 14px; background:var(--surface-2); border-radius:12px; line-height:1.55; }
-.struggle-effects strong { display:block; color:var(--mint); margin-bottom:4px; }
-.struggle-effects p + p strong { color:var(--amber); }
 .struggle-meter, .struggle-use { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .struggle-meter > div { flex:1; text-align:center; }
 .struggle-meter > div > div { display:flex; gap:5px; margin-top:8px; }
@@ -824,17 +821,18 @@ html { -webkit-tap-highlight-color: transparent; }
 .struggle-use { font-size:14px; }
 .struggle-panel summary { cursor:pointer; padding:13px 0; font-weight:600; color:var(--accent); border-top:1px solid var(--line); }
 .struggle-panel .record-details { overflow-wrap:anywhere; }
-@media (max-width:700px) {
-  .struggle-effects { grid-template-columns:1fr; }
-}
-
-.relationship-copy { flex:1; min-width:0; overflow-wrap:anywhere; }
-.relationship-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
-.relationship-bond {
-  display:inline-flex; align-items:center; gap:4px; min-height:40px; padding:0 6px;
-  color:var(--accent); background:transparent; border:0; border-radius:9px;
-  font:600 13px/1.3 var(--font); cursor:pointer;
-}
-.relationship-bond svg { width:14px; height:14px; }
-.relationship-bond:is(:hover,:focus-visible,:active) { background:var(--accent-glow); }
 .struggle-premise { margin:0; line-height:1.55; white-space:pre-line; color:var(--text); }
+
+.inventory-row .inventory-spend { flex:none; width:auto; min-height:44px; padding:6px 12px; color:var(--accent); background:var(--accent-glow); }
+.condition.marked { --status-color:#f28a26; }
+.condition.locked { --status-color:#e94b54; }
+.condition:is(.marked,.locked) {
+  background:color-mix(in srgb, var(--status-color) 14%, var(--surface-2));
+  border-color:color-mix(in srgb, var(--status-color) 65%, var(--line));
+  box-shadow:inset 3px 0 var(--status-color);
+}
+.condition:is(.marked,.locked) .choice-btn.selected {
+  color:var(--text);
+  background:color-mix(in srgb, var(--status-color) 23%, var(--surface-2));
+  border-color:var(--status-color);
+}

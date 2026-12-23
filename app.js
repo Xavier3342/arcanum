@@ -518,10 +518,12 @@ function inventoryRow(item) {
       <strong>${esc(item.name)}</strong>${preview ? `<span class="small muted">${esc(preview)}</span>` : ''}
       <span class="inventory-meta">
         <span>Qty ${item.quantity}</span>${item.equipped ? '<span class="inventory-keyword">Equipped</span>' : ""}
-        ${item.maxUses ? `<span class="uses-badge" id="inventory-row-uses-${esc(item.id)}">${item.uses}/${item.maxUses} uses</span>` : ''}
+        ${item.maxUses ? `<span class="uses-badge" id="inventory-row-uses-${esc(item.id)}" aria-live="polite">${item.uses}/${item.maxUses} uses</span>` : ''}
         ${item.keywords.map(tag => `<span class="inventory-keyword">${esc(tag)}</span>`).join('')}
       </span>
     </button>
+    ${item.maxUses ? `<button type="button" class="btn inventory-spend" data-action="inventory-use" data-id="${esc(item.id)}"
+      id="inventory-spend-${esc(item.id)}" aria-label="Use one charge of ${esc(item.name)}" ${item.uses ? '' : 'disabled'}>Use</button>` : ''}
     <button type="button" class="inventory-edit" data-action="record-edit" data-key="inventory" data-id="${esc(item.id)}"
       aria-label="Edit ${esc(item.name)}" title="Edit ${esc(item.name)}">${ico('edit')}</button>
   </div>`;
@@ -713,7 +715,7 @@ ${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>attribut
 </div><div class="block-stack">
 ${infoCard('Hit points & armor',`<div class="meter-row"><div><div class="field-label">Current HP</div><div class="meter-value">${clamp(c.hp,0,mx)} <span>/ ${mx}</span></div></div><div class="hp-ctrl"><button class="step-btn" data-action="hp" data-delta="-1" aria-label="Lose one HP">−</button><button class="step-btn" data-action="hp" data-delta="1" aria-label="Gain one HP">+</button></div></div><div class="progress"><div class="progress-fill" style="width:${clamp(c.hp/mx*100,0,100)}%"></div></div><div class="flex-spread"><span class="micro muted">Armor: <strong style="color:var(--text)">${armor(c)}</strong></span><span class="micro muted">Max HP: ${mx}</span></div><div class="field-grid" style="margin-top:15px">${field('Temporary hit points','hpBonus',c.hpBonus,'0','number')}${field('Extra Armor modifier','armorBonus',c.armorBonus,'0','number')}</div><div class="flex-row" style="margin-top:12px"><button class="btn" data-action="heal-full">${ico('heart')} Full heal</button><button class="btn" data-action="make-camp">${ico('refresh')} Make Camp</button></div>`)}
 ${conditionsPanel(c)}
-${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><div class="hp-ctrl"><button class="step-btn" data-action="level" data-delta="-1">−</button><button class="step-btn" data-action="level" data-delta="1">+</button></div></div><div class="separator"></div><div class="field-label">XP · ${c.xp} / 5</div><progress class="xp-progress" aria-label="Experience toward next level" value="${c.xp}" max="5"></progress><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${c.xp === i ? i-1 : i}" aria-pressed="${c.xp>=i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div>${c.xp>=5?`<button class="btn primary btn-wide" style="margin-top:12px" data-action="level-up">Level up</button>`:''}<button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
+${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field-label">Level</div><div class="meter-value">${c.level}</div></div><button class="btn tiny mick-lock" data-action="edit-level" aria-haspopup="dialog">Mick's lock</button></div><div class="separator"></div><div class="field-label">XP · ${c.xp} / 5</div><progress class="xp-progress" aria-label="Experience toward next level" value="${c.xp}" max="5"></progress><div class="pips">${[1,2,3,4,5].map(i=>`<button class="pip ${c.xp>=i?'filled':''}" data-action="xp" data-value="${i}" aria-label="Set XP to ${c.xp === i ? i-1 : i}" aria-pressed="${c.xp>=i}">${c.xp>=i?'✦':'·'}</button>`).join('')}</div>${c.xp>=5?`<button class="btn primary btn-wide" style="margin-top:12px" data-action="level-up">Level up</button>`:''}<button class="btn btn-wide" style="margin-top:12px" data-action="renew" data-period="session">New session</button><div class="footnote" style="margin-top:14px">Leveling increases maximum and current HP by 1 (up to +10 from levels), resets XP, and gives one Advancement to choose. Track advancements on Paths.</div>`)}
 </div></div>`;
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
@@ -1723,7 +1725,10 @@ function journalStruggle(c) {
     <div class="struggle-tools">${browse}<button class="btn" data-action="reference-open" data-id="struggle-rules">Reveal & resolve</button></div>
     ${struggle.resolved ? pill('Resolved', 'mint') : ''}
     ${premise ? `<p class="struggle-premise">${esc(premise)}</p>` : ''}
-    ${guide ? `<div class="struggle-effects"><p><strong>Benefit</strong>${esc(guide[0])}</p><p><strong>Drawback</strong>${esc(guide[1])}</p></div>` : ''}
+    ${guide ? `<div class="reference-body">
+      <section class="reference-outcome hit"><h3>Benefit</h3><p>${esc(guide[0])}</p></section>
+      <section class="reference-outcome miss"><h3>Drawback</h3><p>${esc(guide[1])}</p></section>
+    </div>` : ''}
     ${struggle.resolved ? '' : `${struggleMeter(entry,struggle)}
       ${limits.map(l=>`<div class="struggle-use"><span>${esc(l.label)} ${l.left ? 'available' : 'used'} this ${l.period}</span>
         <button class="btn" data-action="limit-use" data-key="${esc(l.key)}">${l.left ? 'Use' : 'Reset'}</button></div>`).join('')}`}
@@ -2146,7 +2151,7 @@ function renderNotes() {
   const c = current(), section = selectedSection.notes;
   const journal = () => recordCard(c, 'journalEntries') + (c.alwyn && c.notes
     ? infoCard('Earlier notes for this age', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(c.notes)+'</textarea>') : '');
-  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<p class="para small">Record PCs, relationship descriptions, and Depth (0–3).</p><div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
+  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
   return workspaceNav('notes')
     + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
 }
@@ -2591,17 +2596,33 @@ const relationshipBonds = tableReference.filter(entry => entry.group === 'Bond')
 
 function relationshipCard(rel,index) {
   const bond = relationshipBonds.find(entry => entry.id === rel.bondId);
-  return `<div class="group-item">
-    <div class="relationship-copy">
-      <strong>${esc(rel.name)}</strong>
-      <div class="micro muted">${esc(rel.description)}</div>
-      <div class="relationship-meta micro muted">Depth: ${clamp(rel.depth||0,0,3)}
-        ${bond ? `<button type="button" class="relationship-bond" data-action="reference-open" data-id="${esc(bond.id)}"
-          aria-haspopup="dialog" aria-label="View Bond rules for ${esc(bond.name)}">${esc(bond.name)} ${ico('chevron')}</button>` : ''}
-      </div>
+  return `<button type="button" class="ledger-row" data-action="relationship-open" data-index="${index}" aria-haspopup="dialog">
+    <span class="ledger-person"><strong>${esc(rel.name)}</strong>
+      ${bond ? `<span class="small muted">${esc(bond.name)}</span>` : ''}
+    </span>
+    ${pill('Depth ' + clamp(rel.depth || 0,0,3),'accent')}${ico('chevron')}
+  </button>`;
+}
+
+function relationshipDetails(button) {
+  const index = Number(button.dataset.index);
+  const c = current();
+  const rel = c.relationships[index];
+  if (!rel) return;
+  const bond = relationshipBonds.find(entry => entry.id === rel.bondId);
+  castTrigger = button;
+  modal(rel.name, `<div class="block-stack">
+    <div class="flex-spread">${pill('Depth ' + clamp(rel.depth || 0,0,3),'accent')}
+      <button class="btn" data-action="relationship-edit" data-index="${index}">${ico('edit')} Edit relationship</button>
     </div>
-    <button class="icon-btn" data-action="relationship-edit" data-index="${index}" aria-label="Edit relationship">${ico('edit')}</button>
-  </div>`;
+    ${rel.description ? `<div class="record-content record-details">${esc(rel.description)}</div>` : ''}
+    ${bond ? `<section class="reference-body reference-notes">
+      <h3>Bond · ${esc(bond.name)}</h3>
+      ${referenceText(bond.body)}
+      ${bond.notes ? referenceText(bond.notes) : ''}
+      <div id="limit-controls">${limitsFor(bond,c).map(limitRow).join('')}</div>
+    </section>` : ''}
+  </div>`, 'reference');
 }
 
 function relationshipModal(index) {
@@ -2609,7 +2630,7 @@ function relationshipModal(index) {
   modal(index === null ? 'Add relationship' : 'Edit relationship', `<form id="relationship-form" data-index="${index ?? ''}">
     <div class="field-grid">
       <label class="full"><span class="field-label">Character name</span><input class="input" name="name" required value="${esc(r.name)}"/></label>
-      <label class="full"><span class="field-label">Relationship</span><textarea name="description">${esc(r.description)}</textarea></label>
+      <label class="full"><span class="field-label">Description (details only)</span><textarea name="description" maxlength="12000">${esc(r.description)}</textarea></label>
       <label><span class="field-label">Depth</span><select name="depth">${opts(['0','1','2','3'],String(r.depth))}</select></label>
       <label class="full"><span class="field-label">Bond (optional)</span><select name="bondId">
         ${diceOption('',r.bondId || '','No Bond')}
@@ -2703,7 +2724,9 @@ case 'inventory-refill': {
   const uses = `${item.uses}/${item.maxUses} uses`;
   const rowCount = document.getElementById('inventory-row-uses-' + item.id);
   if (rowCount) rowCount.textContent = uses;
-  const count = document.querySelector('#inventory-item-uses');
+  const spend = document.getElementById('inventory-spend-' + item.id);
+  if (spend) spend.disabled = item.uses === 0;
+  const count = a.closest('#modal') && document.querySelector('#inventory-item-uses');
   if (count) {
     count.textContent = uses;
     const useButton = document.querySelector('#modal [data-action="inventory-use"]');
@@ -2822,7 +2845,16 @@ case 'edit-attributes': {
 case 'hp':c.hp=clamp(Number(c.hp)+Number(a.dataset.delta),0,maxHp(c));updateCombatStatus(a);break;
 case 'heal-full':c.hp=maxHp(c);updateCombatStatus(a);break;
 case 'xp':c.xp=c.xp===Number(a.dataset.value)?Number(a.dataset.value)-1:Number(a.dataset.value);save();render();break;
-case 'level':{const old=maxHp(c);c.level=clamp(c.level+Number(a.dataset.delta),1,99);c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));save();render();break}
+case 'edit-level':
+  castTrigger = a;
+  modal('Adjust level', `<form id="level-form">
+    <label><span class="field-label">Character level</span>
+      <select name="level">${numberOptions(1,99,c.level)}</select></label>
+    <p class="small muted">Adjusts HP with your level. XP and recorded advancements stay unchanged.</p>
+    <div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn primary">Save level</button></div>
+  </form>`);
+  break;
 case 'level-up':if(c.xp<5 || c.level>=99)return;{const old=maxHp(c);c.level++;c.xp=0;c.hp=clamp(c.hp+(maxHp(c)-old),0,maxHp(c));screen='paths';growthSection='advancements';save();render();openLevelChoice(c.level);break}
 case 'condition':if(!CONDITIONS.some(entry=>entry.name===a.dataset.condition)||!['clear','marked','locked'].includes(a.dataset.state)||c.permanentConditions?.includes(a.dataset.condition))break;c.conditions[a.dataset.condition]=a.dataset.state;updateCombatStatus(a);break;
 case 'cycle-condition':{if(c.permanentConditions?.includes(a.dataset.condition))break;let prev=c.conditions[a.dataset.condition];c.conditions[a.dataset.condition]=prev==='clear'?'marked':prev==='marked'?'locked':'clear';save();render();break}
@@ -2843,6 +2875,7 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
+case 'relationship-open': relationshipDetails(a); break;
 case 'relationship-new':relationshipModal(null);break;
 case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
 case 'relationship-delete':if(confirm('Delete this relationship?')){c.relationships.splice(Number(a.dataset.index),1);save();closeModal();render();}break;
@@ -2977,6 +3010,15 @@ if (e.target.id === 'attribute-roll-form') {
   updateAttributeRoll(e.target, true);
   return;
 }
+if (e.target.id === 'level-form') {
+  e.preventDefault();
+  const level = Number(new FormData(e.target).get('level'));
+  if (!Number.isInteger(level) || level < 1 || level > 99) return;
+  const c = current(), old = maxHp(c);
+  c.level = level;
+  c.hp = clamp(c.hp + maxHp(c) - old,0,maxHp(c));
+  save(); closeModal(); render(); return;
+}
 if (e.target.id === 'attribute-form') {
   e.preventDefault();
   const c = current(), data = new FormData(e.target);
@@ -3004,7 +3046,7 @@ if(e.target.id === 'character-record-form') {
   render();
   return;
 }
-if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description')).slice(0,800),depth:Number(d.get('depth'))};
+if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description') || '').slice(0,12000),depth:Number(d.get('depth'))};
   const bondId = d.get('bondId');
   if (relationshipBonds.some(entry => entry.id === bondId)) r.bondId = bondId;
   let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0)current().relationships.push(r);else current().relationships[i]=r;save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});

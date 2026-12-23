@@ -938,7 +938,8 @@ test('inventory refills limited items and shows all their keyword definitions', 
   app.click('nav', {screen:'equipment'});
   assert.match(app.screen(), /aria-label="View Razor dagger"/);
   assert.match(app.screen(), /aria-label="Edit Razor dagger"/);
-  assert.doesNotMatch(app.screen(), /inventory-refill|inventory-use/);
+  assert.doesNotMatch(app.screen(), /inventory-refill/);
+  assert.doesNotMatch(app.screen(), /aria-label="Use one charge of Razor dagger"/);
   assert.match(app.screen(), /<span class="inventory-keyword">#piercing<\/span>/);
   assert.doesNotMatch(app.screen(), /class="small muted">[^<]*#piercing/);
   app.click('inventory-open', {id:dagger.id});
@@ -1251,13 +1252,13 @@ test('advancement tracking respects level gates, cumulative quotas, and saved hi
   assert.equal(c().levelChoices[2].detail,'DEX');
   assert.equal(c().stats.DEX,2);
   assert.match(app.screen(),/1\/1 level-up choices recorded/);
-  app.click('level',{delta:'1'});
+  app.submit('level-form',{level:'3'});
   record(3,'stat2','CHA');
-  app.click('level',{delta:'1'});
+  app.submit('level-form',{level:'4'});
   record(4,'stat2','STR');
   assert.equal(c().levelChoices[4],undefined);
   record(4,'path','Diplomat');
-  app.click('level',{delta:'1'});
+  app.submit('level-form',{level:'5'});
   record(5,'stat2','STR');
   assert.equal(c().levelChoices[5].detail,'STR');
   app = openApp(app.state());
@@ -1627,9 +1628,11 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   assert.equal(form.match(/<option value="bond-/g).length,7);
   const fields = {name:'Kai', description:'Old friend', depth:'2'};
   app.submit('relationship-form',{...fields,bondId:'bond-rivals'},{index:''});
-  assert.match(app.screen(),/relationship-bond" data-action="reference-open" data-id="bond-rivals"/);
+  assert.match(app.screen(),/data-action="relationship-open"[^>]*>[\s\S]*Rivals/);
+  assert.doesNotMatch(app.screen(),/Old friend/);
   assert.doesNotMatch(app.screen(),/Always a Competition/);
-  app.click('reference-open',{id:'bond-rivals'});
+  app.click('relationship-open',{index:'0'});
+  assert.match(app.element('modal-content').innerHTML,/Old friend[\s\S]*Bond · Rivals/);
   assert.match(app.element('modal-content').innerHTML,/Always a Competition/);
   const saved = app.state();
   assert.equal(app.normalizeImported(saved.characters[0]).relationships[0].bondId,'bond-rivals');
@@ -1639,6 +1642,52 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   restored.click('relationship-edit',{index:'0'});
   assert.match(restored.element('modal-content').innerHTML,/value="bond-rivals" selected>Rivals/);
   restored.submit('relationship-form',{...fields,bondId:''},{index:'0'});
-  assert.doesNotMatch(restored.screen(),/relationship-bond/);
+  assert.doesNotMatch(restored.screen(),/Rivals|Old friend/);
+  restored.click('relationship-open',{index:'0'});
+  assert.match(restored.element('modal-content').innerHTML,/Old friend/);
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/Bond ·/);
   assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2}]);
+});
+
+test('inventory row spends a single use and disables at zero until refilled', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'equipment'});
+  assert.match(app.screen(),/inventory-spend" data-action="inventory-use" data-id="samples"/);
+  app.click('inventory-use',{id:'samples'});
+  assert.equal(app.element('inventory-row-uses-samples').textContent,'1/2 uses');
+  assert.equal(app.element('inventory-spend-samples').disabled,false);
+  app.click('inventory-use',{id:'samples'});
+  assert.equal(app.element('inventory-spend-samples').disabled,true);
+  app.click('inventory-open',{id:'samples'});
+  assert.match(app.element('modal-content').innerHTML,/0\/2 uses/);
+  app.click('inventory-refill',{id:'samples'});
+  assert.equal(app.element('inventory-spend-samples').disabled,false);
+});
+
+test('manual level changes require the editor and preserve XP', () => {
+  const app = bardApp();
+  app.click('xp',{value:'3'});
+  const before = app.state().characters[0];
+  assert.doesNotMatch(app.screen(),/data-action="level"/);
+  assert.match(app.screen(),/data-action="edit-level"[^>]*>Mick's lock/);
+  app.click('edit-level');
+  assert.match(app.element('modal-content').innerHTML,/id="level-form"/);
+  app.submit('level-form',{level:'100'});
+  assert.equal(app.state().characters[0].level,before.level);
+  app.submit('level-form',{level:'4'});
+  const after = app.state().characters[0];
+  assert.equal(after.level,4);
+  assert.equal(after.hp,before.hp+2);
+  assert.equal(after.xp,3);
+});
+
+test('condition cards follow status changes and Struggles reuse outcome styling', () => {
+  const app = bardApp();
+  for (const state of ['marked','locked','clear']) {
+    app.click('condition',{condition:'Angry',state});
+    assert.ok(app.screen().includes(`class="condition ${state}"><div class="condition-top"><strong>Angry`));
+  }
+  app.click('reference-track-struggle',{id:'struggle-untrusting'});
+  assert.match(app.screen(),/reference-outcome hit"><h3>Benefit/);
+  assert.match(app.screen(),/reference-outcome miss"><h3>Drawback/);
 });
