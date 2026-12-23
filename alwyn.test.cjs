@@ -361,18 +361,20 @@ test('switching ages shares inventory and wounds while preserving separate build
   assert.equal(restored.inventory[0].name, 'Travel cloak');
 });
 
-test('the overview and every age read the same campaign journal', () => {
+test('shared journal entries move once into Encyclopedia Notes for every age', () => {
   const kid = openApp().fresh('Alwyn (Kid)');
-  kid.journalEntries = [{id: 'old', name: 'First session', date: '', details: 'An existing entry'}];
-  const app = openApp({characters: [kid], activeId: kid.id});
-  app.submit('alwyn-form', {});
-  app.click('nav', {screen: 'notes'});
-  assert.match(app.screen(), /Shared campaign journal.*First session/s);
-  app.submit('character-record-form', {name: 'The royal library', date: '', details: 'We met the archivist.'}, {key: 'journalEntries'});
-  app.click('alwyn-age', {age: 'sage'});
-  app.click('nav', {screen: 'notes'});
-  assert.match(app.screen(), /Shared campaign journal.*The royal library/s);
-  assert.equal(app.state().characters[0].journalEntries.length, 2);
+  kid.journalEntries = [{id:'old',name:'First session',date:'2026-11-01',details:'An existing entry'}];
+  const app = openApp({characters:[kid],activeId:kid.id});
+  app.submit('alwyn-form',{});
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('workspace-section',{section:'notes'});
+  assert.match(app.screen(),/First session/);
+  app.click('alwyn-age',{age:'sage'});
+  app.click('nav',{screen:'encyclopedia'});
+  assert.match(app.screen(),/First session/);
+  const character = app.state().characters[0];
+  assert.equal(character.worldNotes[0].body,'2026-11-01\n\nAn existing entry');
+  assert.equal(app.normalizeImported(character).worldNotes.length,1);
 });
 
 test('spells open details first and the roller applies MAG, penalties, and move outcomes', () => {
@@ -736,7 +738,7 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   const mobile=app.element('nav-mobile').innerHTML;
   assert.deepEqual([...mobile.matchAll(/data-screen="([^"]+)"/g)].map(match=>match[1]),['sheet','play','magic','equipment']);
   const pages = {sheet:'Character sheet', play:'Play tools', magic:'Spellbook', paths:'Paths & growth',
-    equipment:'Equipment & inventory', notes:'Campaign journal',
+    equipment:'Equipment & inventory', notes:'Ties & Trials',
     characters:'Character library', saves:'App & saves'};
   for(const [screen, title] of Object.entries(pages)){
     app.click('nav',{screen});
@@ -864,7 +866,7 @@ test('Amnesia tracking saves across Alwyn’s ages, reloads, and imports', () =>
   const app = openApp({characters:[kid],activeId:kid.id});
   app.submit('alwyn-form', {});
   app.click('nav', {screen:'notes'});
-  assert.match(app.screen(), /Shared journal/);
+  assert.doesNotMatch(app.screen(), /Shared journal/);
   assert.doesNotMatch(app.screen(), /Struggle · Amnesia/);
   app.swipe({dx:-105, dy:8});
   assert.match(app.screen(), /Struggle · Amnesia/);
@@ -960,10 +962,10 @@ test('mobile age selector changes Alwyn view and the journal renders only the se
   assert.equal(app.state().age, 'sage');
   assert.match(picker.innerHTML, /value="sage" selected/);
   app.click('nav', {screen:'notes'});
-  assert.match(app.screen(), /Shared campaign journal/);
-  assert.doesNotMatch(app.screen(), /No relationships yet/);
-  app.click('workspace-section', {section:'relationships'});
   assert.match(app.screen(), /No relationships yet/);
+  app.click('workspace-section', {section:'bonds'});
+  assert.match(app.screen(), /Champions/);
+  assert.doesNotMatch(app.screen(), /No relationships yet/);
   assert.doesNotMatch(app.screen(), /Shared campaign journal/);
   app.change('', {id:'mobile-age-picker', value:'overview'});
   assert.match(picker.innerHTML, /value="overview" selected/);
@@ -1647,7 +1649,7 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   restored.click('relationship-open',{index:'0'});
   assert.match(restored.element('modal-content').innerHTML,/Old friend/);
   assert.doesNotMatch(restored.element('modal-content').innerHTML,/Bond ·/);
-  assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2}]);
+  assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2,id:saved.characters[0].relationships[0].id,history:[]}]);
 });
 
 test('inventory row spends a single use and disables at zero until refilled', () => {
@@ -1697,17 +1699,19 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
   assert.equal(app.element('page-title').textContent,'Encyclopedia');
-  assert.equal(app.screen().match(/<details class="card lore-chapter"/g).length,5);
+  assert.doesNotMatch(app.screen(),/<details|FIVE HUNDRED/);
+  assert.equal(app.screen().match(/data-action="overview-topic"/g).length,5);
+  app.click('overview-topic',{index:'4'});
   assert.doesNotMatch(app.screen(),/data-action="atlas-open"|class="region-topic"/);
   assert.match(app.screen(),/FIVE HUNDRED/);
   const search = value => {
     app.input('#lore-search',{id:'lore-search',value});
     return app.element('lore-results').innerHTML;
   };
-  assert.match(search('oSRic'),/lore-chapter" open>[\s\S]*Osric Vane/);
+  assert.match(search('oSRic'),/lore-chapter">[\s\S]*Osric Vane/);
   assert.doesNotMatch(search('osric'),/Lands Across the Sea/);
   assert.match(search('not-a-real-place'),/No matches/);
-  assert.match(search(''),/Free State of Vendrel/);
+  assert.match(search(''),/FIVE HUNDRED/);
   app.click('workspace-section',{section:'maps'});
   assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
   assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
@@ -1815,4 +1819,38 @@ test('sheet disadvantage label stays out of layout and the page clips horizontal
   const app = bardApp();
   app.click('cycle-condition',{condition:'Angry'});
   assert.match(app.screen(),/Roll INT 0 with disadvantage/);
+});
+
+test('history and linked notes follow a renamed relationship through import and deletion', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'notes'});
+  const person = {name:'Elias',description:'Captain',depth:'2',bondId:'bond-rivals'};
+  app.submit('relationship-form',person,{index:''});
+  const id = app.state().characters[0].relationships[0].id;
+  app.click('relationship-open',{index:'0'});
+  assert.match(app.element('modal-content').innerHTML,/What happened/);
+  app.submit('history-form',{text:'We met'},{id,index:'-1'});
+  app.submit('history-form',{text:'Made a <promise>'},{id,index:'-1'});
+  assert.match(app.element('history-log').innerHTML,/We met[\s\S]*Made a &lt;promise&gt;/);
+  app.submit('history-form',{text:'We met in port'},{id,index:'0'});
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('workspace-section',{section:'notes'});
+  app.click('world-note-edit');
+  assert.match(app.element('modal-content').innerHTML,/link-rel-.*Elias/);
+  app.submit('world-note-form',{title:'At sea',body:'A storm',type:'Event',['link-rel-'+id]:'on','link-map-town':'on'});
+  app.click('nav',{screen:'notes'});
+  app.submit('relationship-form',{...person,name:'Elias Vane'},{index:'0'});
+  const copy = app.normalizeImported(app.state().characters[0]);
+  assert.equal(copy.relationships[0].history.length,2);
+  const restored = openApp({characters:[copy],activeId:copy.id});
+  restored.click('nav',{screen:'notes'});
+  restored.click('workspace-section',{section:'bonds'});
+  assert.match(restored.screen(),/Rivals[\s\S]*Elias Vane/);
+  restored.click('nav',{screen:'encyclopedia'});
+  restored.click('workspace-section',{section:'notes'});
+  assert.match(restored.screen(),/Elias Vane/);
+  restored.click('lore-go',{id:'rel-'+id});
+  assert.match(restored.element('modal-content').innerHTML,/At sea[\s\S]*We met in port/);
+  restored.click('relationship-delete',{index:'0'});
+  assert.deepEqual(restored.state().characters[0].worldNotes[0].links,['map-town']);
 });

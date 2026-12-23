@@ -80,7 +80,7 @@ const PRIMARY_NAV=[
 ];
 const MORE_NAV=[
   {id:'paths',label:'Paths & growth',icon:'layers'},
-  {id:'notes',label:'Campaign journal',icon:'book'},
+  {id:'notes',label:'Ties & Trials',icon:'book'},
   {id:'encyclopedia',label:'Encyclopedia',icon:'atlas'},
   {id:'characters',label:'Character library',icon:'user'},
   {id:'saves',label:'App & saves',icon:'save'}
@@ -171,7 +171,7 @@ function current() {
 }
 
 if (currentCharacter().alwyn) screen = 'alwyn';
-const pageTitles={ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Campaign journal',encyclopedia:'Encyclopedia',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
+const pageTitles={ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Ties & Trials',encyclopedia:'Encyclopedia',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
 function driveCharacters() {
   return db.characters.map(({updatedAt, ...character}) => character);
 }
@@ -341,7 +341,7 @@ function renderAlwyn() {
       <div class="flex-row overview-actions">
         <button class="btn" data-action="alwyn-edit">${ico('edit')} Edit profile</button>
         <button class="btn" data-action="nav" data-screen="equipment">Equipment</button>
-        <button class="btn" data-action="nav" data-screen="notes">${ico('book')} Campaign journal</button>
+        <button class="btn" data-action="nav" data-screen="notes">${ico('book')} Ties & Trials</button>
       </div>
     </section>
     ${morningRollCard(alwyn.morningRoll)}
@@ -441,7 +441,7 @@ function createAlwyn(root, selection) {
   }
 
   const merged = db.characters.filter(entry => mergedIds.has(entry.id));
-  for (const key of ['inventory', 'journalEntries', 'debts']) {
+  for (const key of ['inventory', 'worldNotes', 'debts']) {
     const records = new Map((root[key] || []).map(record => [record.id, record]));
     for (const record of merged.flatMap(source => source[key] || [])) {
       const existing = records.get(record.id);
@@ -531,24 +531,11 @@ function inventoryRow(item) {
   </div>`;
 }
 
-function recordCard(c, key) {
-  const inventory = key === 'inventory';
-  const sharedJournal = !inventory && Boolean(c.alwyn);
-  const rows = (c[key] || []).map(record => inventory ? inventoryRow(record) :
-    `<div class="group-item"><div class="record-content"><strong>${esc(record.name)}</strong>
-      <div class="micro muted">${esc(record.date)}</div>
-      <div class="small record-details">${esc(record.details)}</div></div>
-      <button class="btn tiny" data-action="record-edit" data-key="${key}" data-id="${esc(record.id)}" aria-label="Edit ${esc(record.name)}">Edit</button>
-    </div>`).join('');
-  const earlier = !inventory && !sharedJournal && c.notes
-    ? `<details><summary>Earlier campaign notes</summary><label><span class="field-label">Notes</span><textarea data-bind="notes">${esc(c.notes)}</textarea></label></details>`
-    : '';
-  const content = `<div class="block-stack">${earlier}
-    ${sharedJournal ? '<p class="small muted">One journal for all three ages.</p>' : ''}
-    <div class="group-list">${rows || `<div class="empty">${inventory ? 'No carried items yet' : 'No journal entries yet'}</div>`}</div>
-    <div><button class="btn" data-action="record-edit" data-key="${key}">${ico('plus')} Add ${inventory ? 'item' : 'entry'}</button></div></div>`;
-  return inventory ? `<section class="card" aria-label="Inventory">${content}</section>` :
-    infoCard(sharedJournal ? 'Shared campaign journal' : 'Campaign journal', content);
+function inventoryCard(c) {
+  return `<section class="card" aria-label="Inventory"><div class="block-stack">
+    <div class="group-list">${(c.inventory || []).map(inventoryRow).join('') || '<div class="empty">No carried items yet</div>'}</div>
+    <div><button class="btn" data-action="record-edit" data-key="inventory">${ico('plus')} Add item</button></div>
+  </div></section>`;
 }
 
 function itemNumberField(label, name, value, min, max) {
@@ -725,10 +712,10 @@ const workspaceSections = {
   encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Moves']],
-  notes: [['journal', 'Shared journal'], ['struggle', 'Struggle'], ['relationships', 'Relationships']],
+  notes: [['relationships', 'Relationships'], ['struggle', 'Struggle'], ['bonds', 'Bonds']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
-const selectedSection = {encyclopedia:'overview', magic: 'spells', play: 'roll', notes: 'journal', equipment: 'inventory'};
+const selectedSection = {encyclopedia:'overview', magic: 'spells', play: 'roll', notes: 'relationships', equipment: 'inventory'};
 
 function workspaceNav(page) {
   const style = {encyclopedia:'journal-nav', notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
@@ -974,6 +961,25 @@ function migrateCharacter(character) {
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
     .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
   migrateInventory(character);
+  const seen = new Set();
+  character.relationships = (Array.isArray(character.relationships) ? character.relationships : [])
+    .filter(r=>r && typeof r === 'object').map(r=>{
+      let id = typeof r.id === 'string' && /^[a-zA-Z0-9_-]+$/.test(r.id) ? r.id : uid();
+      while (seen.has(id)) id += '-' + seen.size;
+      seen.add(id);
+      const history = Array.isArray(r.history) ? r.history.filter(h=>h && typeof h.text === 'string' && Number.isFinite(h.time)) : [];
+      return {...r,id,history};
+    });
+  // Move older journal records once, keeping their original date in the note.
+  if (Array.isArray(character.journalEntries) && character.journalEntries.length) {
+    const notes = character.worldNotes ||= [];
+    for (const entry of character.journalEntries) {
+      if (!entry || typeof entry !== 'object') continue;
+      notes.push({id:'journal-'+uid()+'-'+notes.length, type:'Event', title:entry.name || 'Journal entry',
+        body:[entry.date,entry.details].filter(Boolean).join('\n\n'),links:[]});
+    }
+    character.journalEntries = [];
+  }
   applyTreasureMarks(character, treasureMarks(character));
   character.className = CLASS_RULES[character.className] ? character.className : 'Wizard';
   character.permanentConditions = validPermanent(character.permanentConditions);
@@ -1617,7 +1623,7 @@ function openReference(id, trigger) {
     ${entry.links ? `<div class="group-list">${entry.links.map(([target, name]) =>
       `<button class="btn reference-open" data-action="reference-open" data-id="${esc(target)}">${esc(name)}${ico('chevron')}</button>`).join('')}</div>` : ''}
     ${entry.item ? `<button class="btn primary btn-wide" data-action="reference-add-item" data-id="${esc(id)}">${ico('plus')} Add to inventory</button>` : ''}
-    ${entry.group === 'Struggle' ? `<button class="btn primary btn-wide" data-action="reference-track-struggle" data-id="${esc(id)}">Track in Campaign journal</button>` : ''}
+    ${entry.group === 'Struggle' ? `<button class="btn primary btn-wide" data-action="reference-track-struggle" data-id="${esc(id)}">Track in Ties & Trials</button>` : ''}
   </div>`, 'reference');
   if (referenceRolls.has(id)) showModalRollButton('reference-roll-open', id, 'Roll for this move');
   document.getElementById('modal-close').focus?.({preventScroll: true});
@@ -2175,7 +2181,10 @@ const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,na
 const loreTargets = [...loreEntries,...loreMaps];
 const loreTypes = ['Place','Person','Event'];
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
-const noteLinks = note => loreTargets.filter(item => Array.isArray(note.links) && note.links.includes(item.id));
+const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name});
+const relationshipTargets = () => current().relationships.map(relationshipTarget);
+const noteTargets = () => [...loreTargets,...relationshipTargets()];
+const noteLinks = note => noteTargets().filter(item => Array.isArray(note.links) && note.links.includes(item.id));
 
 function noteRow(note,compact = false) {
   return `<button class="ledger-row" data-action="world-note-open" data-id="${esc(note.id)}" aria-haspopup="dialog">
@@ -2185,7 +2194,7 @@ function noteRow(note,compact = false) {
 }
 
 function linkedNotes(item) {
-  const notes = worldNotes().filter(note => noteLinks(note).includes(item));
+  const notes = worldNotes().filter(note => Array.isArray(note.links) && note.links.includes(item.id));
   return notes.length ? `<div class="lore-links">${notes.map(note=>noteRow(note,true)).join('')}</div>` : '';
 }
 
@@ -2195,6 +2204,13 @@ const regionLabels = {
   'free-state-of-vendrel':'Vendrel', 'isle-of-eolass':'Eolas'
 };
 let selectedRegion = regions[0]?.id;
+let overviewIndex = 0;
+const overviewLabels = ['Powers','Overseas','Faith','History','Warrant'];
+function overviewPicker() {
+  return `<div class="region-picker overview-picker" role="group" aria-label="Overview topic">
+    ${loreChapters.map(({title},idx)=>`<button data-action="overview-topic" data-index="${idx}" aria-pressed="${idx === overviewIndex}">${esc(overviewLabels[idx] || title)}</button>`).join('')}
+  </div>`;
+}
 
 function regionLink(item, title) {
   return `<button class="region-link" data-action="lore-go" data-id="${item.id}">${esc(title)} ${ico('chevron')}</button>`;
@@ -2226,16 +2242,18 @@ function campaignResults(query) {
         <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
       </button><p class="small muted">${esc(map.caption)}</p>${linkedNotes(map)}</section>`);
   }
-  if (show('overview')) for (const {title,intro,entries} of loreChapters) {
+  if (section === 'notes' && current().notes && !term) result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
+  if (section === 'overview' && !term) result.push(overviewPicker());
+  if (show('overview')) for (const {title,intro,entries} of term ? loreChapters : [loreChapters[overviewIndex]]) {
     const all = matches(title) || (intro && matches(intro));
     const rows = entries.filter(item=>all || matches(item.heading+' '+item.body));
     if (!rows.length) continue;
-    result.push(`<details class="card lore-chapter" open>
-      <summary>${esc(title)}</summary>
+    result.push(`<section class="card lore-chapter">
+      <h2>${esc(title)}</h2>
       ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
       ${rows.map(item=>`<article id="overview-${item.id}"><h3>${item.guide ? regionLink(item,item.heading) : esc(item.heading)}</h3>
         <p>${esc(item.body)}</p>${linkedNotes(item)}</article>`).join('')}
-    </details>`);
+    </section>`);
   }
   if (!term && section === 'places') result.push(regionPicker());
   if (show('places')) for (const item of regions) {
@@ -2261,10 +2279,13 @@ function renderEncyclopedia() {
 }
 
 function visitLore(id, fromPicker) {
+  const index = current().relationships.findIndex(r=>'rel-'+r.id === id);
+  if (index >= 0) return relationshipDetails({dataset:{index}});
   const item = loreTargets.find(item=>item.id === id);
   if (!item) return;
   closeModal();
   if (item.guide) selectedRegion = id;
+  if (item.section === 'overview') overviewIndex = loreChapters.findIndex(ch=>ch.entries.includes(item));
   selectedSection.encyclopedia = item.section;
   render();
   const target = document.getElementById((item.section === 'overview' ? 'overview-' : 'lore-') + id);
@@ -2297,11 +2318,14 @@ function worldNoteDialog(button) {
       <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
       <label><span class="field-label">Name or title</span><input class="input" required name="title" maxlength="120" value="${esc(note?.title)}"></label>
       <label><span class="field-label">Notes</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
+      ${current().relationships.length ? `<fieldset class="note-people"><legend>Relationships</legend>
+        ${relationshipTargets().map(item=>`<label class="lore-check"><input type="checkbox" name="link-${item.id}" ${links.includes(item.id) ? 'checked' : ''}>${esc(item.name)}</label>`).join('')}
+      </fieldset>` : ''}
       <details class="bond-rules"><summary>Link to the world</summary>
         ${[...loreChapters,{title:'Maps',entries:loreMaps}].map(group=>`<strong>${esc(group.title)}</strong>
         ${group.entries.map(item=>`<label class="lore-check"><input type="checkbox" name="link-${item.id}" ${links.includes(item.id) ? 'checked' : ''}>${esc(item.name)}</label>`).join('')}`).join('')}
       </details>
-      <span class="small muted" id="lore-selection" aria-live="polite">${loreTargets.filter(item=>links.includes(item.id)).map(item=>esc(item.name)).join(' · ')}</span>
+      <span class="small muted" id="lore-selection" aria-live="polite">${noteTargets().filter(item=>links.includes(item.id)).map(item=>esc(item.name)).join(' · ')}</span>
     </div>
     <div class="modal-actions">${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
@@ -2313,11 +2337,9 @@ function storeWorldNotes(notes) {
   current().worldNotes = notes;
   save();
   closeModal();
+  if (screen !== 'encyclopedia') { render(); return; }
   const results = document.getElementById('lore-results');
-  const key = d => [d.closest('.region-guide')?.id,d.firstElementChild.textContent].join('/');
-  const expanded = new Set(Array.from(results.querySelectorAll?.('details[open]') || [],key));
   results.innerHTML = campaignResults(document.getElementById('lore-search').value || '');
-  for (const d of results.querySelectorAll?.('details') || []) d.open = expanded.has(key(d));
 }
 
 function openAtlas(button) {
@@ -2333,9 +2355,12 @@ function openAtlas(button) {
 
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
-  const journal = () => recordCard(c, 'journalEntries') + (c.alwyn && c.notes
-    ? infoCard('Earlier notes for this age', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(c.notes)+'</textarea>') : '');
-  const panels = {journal, struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
+  const panels = {bonds: () => infoCard('Bonds', `<div class="group-list">${relationshipBonds.map(bond=>{
+    const names = c.relationships.filter(rel=>rel.bondId === bond.id).map(rel=>rel.name);
+    return `<button class="ledger-row" data-action="reference-open" data-id="${bond.id}">
+      <span class="ledger-person"><strong>${esc(bond.name)}</strong>${names.length ? `<span class="small muted">${esc(names.join(' · '))}</span>` : ''}</span>
+      <span>${names.length ? pill('Active','mint') : ''}</span>${ico('chevron')}</button>`;
+  }).join('')}</div>`), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
   return workspaceNav('notes')
     + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
 }
@@ -2404,7 +2429,7 @@ function treasureTrackCard(c) {
 function renderEquipment() {
   const section = selectedSection.equipment, c = currentCharacter();
   return workspaceNav('equipment') + '<div class="equipment-layout">' +
-    workspacePanel('equipment', section, section === 'treasure' ? treasureTrackCard(c) : recordCard(c, 'inventory')) + '</div>';
+    workspacePanel('equipment', section, section === 'treasure' ? treasureTrackCard(c) : inventoryCard(c)) + '</div>';
 }
 const palettes = ['Arcanum', 'Cobalt', 'Evergreen', 'Parchment'];
 function themePicker() {
@@ -2792,13 +2817,56 @@ function relationshipCard(rel,index) {
   </button>`;
 }
 
+function historyRows(rel) {
+  return rel.history.map((entry,i)=>`<div class="history-entry">
+    <div class="record-details">${esc(entry.text)}</div>
+    <div class="flex-spread"><time class="small muted">${esc(new Date(entry.time).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))}</time>
+      <button type="button" data-action="history-edit" data-index="${i}" aria-label="Edit update ${i+1}">${ico('edit')}</button></div>
+  </div>`).join('') || '<p class="small muted">Record a meeting, promise or change in trust.</p>';
+}
+
+function historyComposer(rel, index = -1) {
+  const entry = rel.history[index];
+  return `<form id="history-form" data-id="${esc(rel.id)}" data-index="${index}">
+    ${entry ? `<div class="flex-spread"><button type="button" class="btn tiny danger" data-action="history-delete">Delete update</button>
+      <button type="button" class="btn tiny" data-action="history-cancel">Cancel</button></div>` : ''}
+    <div class="history-input"><textarea name="text" rows="1" maxlength="12000" required aria-label="Relationship update" placeholder="What happened?">${esc(entry?.text)}</textarea>
+    <button class="btn primary" type="submit" aria-label="${entry ? 'Save changes' : 'Add update'}">${ico('arrow')}</button></div>
+  </form>`;
+}
+
+function refreshHistory(rel, edit = -1) {
+  const log = document.getElementById('history-log');
+  const form = document.getElementById('history-form');
+  const composer = document.getElementById('history-composer');
+  if (edit >= 0 && form.dataset.index === '-1') composer.dataset.draft = form.elements.text.value;
+  if (edit < 0) log.innerHTML = historyRows(rel);
+  if (edit < 0 && form.dataset.index === '-1') form.reset();
+  else composer.innerHTML = historyComposer(rel, edit);
+  const input = document.querySelector('#history-form textarea');
+  if (input) {
+    if (edit < 0 && composer.dataset.draft) {
+      input.value = composer.dataset.draft;
+      delete composer.dataset.draft;
+    }
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+    input.focus({preventScroll:true});
+  }
+  if (edit < 0) {
+    const panel = document.getElementById('modal-content');
+    panel.scrollTop = panel.scrollHeight;
+  }
+}
+
 function relationshipDetails(button) {
   const index = Number(button.dataset.index);
   const c = current();
   const rel = c.relationships[index];
   if (!rel) return;
   const bond = relationshipBonds.find(entry => entry.id === rel.bondId);
-  castTrigger = button;
+  if (button.focus) castTrigger = button;
+  const linked = linkedNotes(relationshipTarget(rel));
   modal(rel.name, `<div class="block-stack">
     <div class="flex-spread">${pill('Depth ' + clamp(rel.depth || 0,0,3),'accent')}
       <button class="btn" data-action="relationship-edit" data-index="${index}">${ico('edit')} Edit relationship</button>
@@ -2811,7 +2879,16 @@ function relationshipDetails(button) {
       ${bond.notes ? referenceText(bond.notes) : ''}
       <div id="limit-controls">${limitsFor(bond,c).map(limitRow).join('')}</div>
     </div></details>` : ''}
-  </div>`, 'reference');
+    ${linked ? `<details class="bond-rules reference-notes"><summary>Linked notes</summary>${linked}</details>` : ''}
+    <section class="history-section"><strong>History</strong>
+      <div id="history-log" role="log" aria-label="Relationship history">${historyRows(rel)}</div>
+    </section>
+  </div>
+  <div id="history-composer">${historyComposer(rel)}</div>`, 'reference');
+  if (rel.history.length) {
+    const panel = document.getElementById('modal-content');
+    panel.scrollTop = panel.scrollHeight;
+  }
 }
 
 function relationshipModal(index) {
@@ -2843,7 +2920,7 @@ function exportJSON(data,filename){const blob=new Blob([JSON.stringify(data,null
 function exportAll(){save();exportJSON({format:'Arcanum DW2 Wizard Keeper',version:1,exportedAt:new Date().toISOString(),characters:db.characters},'Arcanum-DW2-all-characters.json')}
 function exportChar(){save();exportJSON({format:'Arcanum DW2 Wizard Keeper',version:1,exportedAt:new Date().toISOString(),characters:[currentCharacter()]},`Arcanum-${characterName(currentCharacter()).replace(/[^a-z0-9-]+/gi,'-')}.json`)}
 function normalizeImported(x, includeAlwyn = true){if(!x||typeof x!=='object'||Array.isArray(x))return null;x=migrateCharacter(structuredClone(x));const d=fresh(String(x.name||'Imported wizard').slice(0,120));const safe=(key,defaultVal)=>Array.isArray(x[key])?x[key]:defaultVal;
-Object.assign(d,{...x,id:uid(),name:String(x.name||'Imported wizard').slice(0,120),level:clamp(Number(x.level)||1,1,99),stats:{...d.stats,...(x.stats||{})},origins:{...d.origins,...(x.origins||{})},conditions:{...d.conditions,...(x.conditions||{})},hp:Math.max(0,Number(x.hp)||0),paths:safe('paths',[]).filter(p=>PATHS.some(q=>q.id===p)||classPathByKey(p)),moves:safe('moves',[]).filter(m=>PATHS.some(q=>q.moves.some(v=>v.id===m))||Object.values(CLASS_RULES).some(rule=>rule.paths.some(path=>path.moves.some(move=>m===rule.name+'::'+path.id+'::'+move.id)))),prepared:safe('prepared',[]).filter(p=>SCHOOLS.some(q=>q.id===p)).slice(0,3),forgotten:safe('forgotten',[]),equipment:safe('equipment',[]).filter(e=>EQUIPMENT.some(q=>q.id===e)),used:{...d.used,...(x.used||{})},spells:safe('spells',[]).slice(0,300).filter(sp=>sp&&typeof sp==='object').map(sp=>({...sp,id:uid()})),relationships:safe('relationships',[]).slice(0,40).filter(r=>r&&typeof r==='object'),createdAt:Date.now(),updatedAt:Date.now()});
+Object.assign(d,{...x,id:uid(),name:String(x.name||'Imported wizard').slice(0,120),level:clamp(Number(x.level)||1,1,99),stats:{...d.stats,...(x.stats||{})},origins:{...d.origins,...(x.origins||{})},conditions:{...d.conditions,...(x.conditions||{})},hp:Math.max(0,Number(x.hp)||0),paths:safe('paths',[]).filter(p=>PATHS.some(q=>q.id===p)||classPathByKey(p)),moves:safe('moves',[]).filter(m=>PATHS.some(q=>q.moves.some(v=>v.id===m))||Object.values(CLASS_RULES).some(rule=>rule.paths.some(path=>path.moves.some(move=>m===rule.name+'::'+path.id+'::'+move.id)))),prepared:safe('prepared',[]).filter(p=>SCHOOLS.some(q=>q.id===p)).slice(0,3),forgotten:safe('forgotten',[]),equipment:safe('equipment',[]).filter(e=>EQUIPMENT.some(q=>q.id===e)),used:{...d.used,...(x.used||{})},spells:safe('spells',[]).slice(0,300).filter(sp=>sp&&typeof sp==='object').map(sp=>({...sp,id:uid()})),relationships:x.relationships,createdAt:Date.now(),updatedAt:Date.now()});
   d.backstory = Object.fromEntries(storyFields.map(([key]) => [key, typeof x.backstory?.[key] === "string" ? x.backstory[key] : ""]));
   for (const key of ["inventory", "journalEntries", "debts"]) {
     d[key] = safe(key, []).map(record => cleanRecord(key, record, uid())).filter(Boolean);
@@ -3080,13 +3157,43 @@ case 'world-note-edit': worldNoteDialog(a); break;
 case 'world-note-delete':
   if (confirm('Delete this note?')) storeWorldNotes(worldNotes().filter(note=>note.id !== a.dataset.id));
   break;
+case 'overview-topic': {
+  const index = Number(a.dataset.index);
+  if (!loreChapters[index]) break;
+  overviewIndex = index;
+  render();
+  document.querySelector('.overview-picker [aria-pressed="true"]')?.focus({preventScroll:true});
+  break;
+}
 case 'lore-go': visitLore(a.dataset.id,a.closest('.region-picker')); break;
 case 'atlas-open': openAtlas(a); break;
 case 'atlas-zoom': a.setAttribute('aria-pressed',String(a.getAttribute('aria-pressed') !== 'true')); break;
+case 'history-edit':
+case 'history-delete':
+case 'history-cancel': {
+  const form = document.getElementById('history-form');
+  const rel = c.relationships.find(r=>r.id === form?.dataset.id);
+  if (!rel) break;
+  if (kind === 'history-delete') {
+    if (!confirm('Delete this update?')) break;
+    rel.history.splice(Number(form.dataset.index),1);
+    save();
+  }
+  refreshHistory(rel, kind === 'history-edit' ? Number(a.dataset.index) : -1);
+  break;
+}
 case 'relationship-open': relationshipDetails(a); break;
 case 'relationship-new':relationshipModal(null);break;
 case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
-case 'relationship-delete':if(confirm('Delete this relationship?')){c.relationships.splice(Number(a.dataset.index),1);save();closeModal();render();}break;
+case 'relationship-delete': {
+  const index = Number(a.dataset.index), rel = c.relationships[index];
+  if (rel && confirm('Delete this relationship and its history? Linked Encyclopedia notes will be kept.')) {
+    c.relationships.splice(index,1);
+    for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
+    save();closeModal();render();
+  }
+  break;
+}
 case 'character-new':characterNewModal();break;
 case 'character-duplicate':{const x=normalizeImported(currentCharacter());x.name+=' (copy)';if(x.alwyn)x.alwyn.name+=' (copy)';db.characters.push(x);db.activeId=x.id;resetCharacterTools();save();render();toast('Duplicate character created.');break;}
 case 'character-switch':if(!db.characters.some(character=>character.id===a.dataset.id))break;save();db.activeId=a.dataset.id;resetCharacterTools();screen=currentCharacter().alwyn?'alwyn':'sheet';save();render();toast('Character opened.');break;
@@ -3097,7 +3204,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');
 document.addEventListener('change',e=>{const a=e.target;
 if (a.form?.id === 'world-note-form' && a.type === 'checkbox') {
   const fields = new FormData(a.form);
-  document.getElementById('lore-selection').textContent = loreTargets.filter(item=>fields.has('link-'+item.id)).map(item=>item.name).join(' · ');
+  document.getElementById('lore-selection').textContent = noteTargets().filter(item=>fields.has('link-'+item.id)).map(item=>item.name).join(' · ');
   return;
 }
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
@@ -3155,6 +3262,11 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
+  if (e.target.form?.id === 'history-form') {
+    e.target.style.height = 'auto';
+    e.target.style.height = e.target.scrollHeight + 'px';
+    return;
+  }
   if (e.target.id === 'lore-search') {
     document.getElementById('lore-results').innerHTML = campaignResults(e.target.value);
     return;
@@ -3227,13 +3339,25 @@ if (e.target.id === 'attribute-roll-form') {
   updateAttributeRoll(e.target, true);
   return;
 }
+if (e.target.id === 'history-form') {
+  e.preventDefault();
+  const {id,index} = e.target.dataset;
+  const rel = current().relationships.find(r=>r.id === id);
+  const text = String(new FormData(e.target).get('text') || '').trim().slice(0,12000);
+  if (!rel || !text) return;
+  if (index === '-1') rel.history.push({text,time:Date.now()});
+  else if (rel.history[index]) rel.history[index].text = text;
+  save();
+  refreshHistory(rel);
+  return;
+}
 if (e.target.id === 'world-note-form') {
   e.preventDefault();
   const data = new FormData(e.target), id = e.target.dataset.id;
   const title = String(data.get('title') || '').trim().slice(0,120);
   if (!title || !loreTypes.includes(data.get('type'))) { toast('Enter a name or title.'); return; }
   const note = {id:id || uid(),title,type:data.get('type'),body:String(data.get('body') || '').slice(0,12000),
-    links:loreTargets.filter(item=>data.has('link-'+item.id)).map(item=>item.id)};
+    links:noteTargets().filter(item=>data.has('link-'+item.id)).map(item=>item.id)};
   storeWorldNotes(id ? worldNotes().map(old=>old.id === id ? note : old) : [note,...worldNotes()]);
   return;
 }
@@ -3276,10 +3400,19 @@ if(e.target.id === 'character-record-form') {
 if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description') || '').slice(0,12000),depth:Number(d.get('depth'))};
   const bondId = d.get('bondId');
   if (relationshipBonds.some(entry => entry.id === bondId)) r.bondId = bondId;
-  let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0)current().relationships.push(r);else current().relationships[i]=r;save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
+  let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0) current().relationships.push({...r,id:uid(),history:[]});
+  else {
+    const old = current().relationships[i];
+    current().relationships[i] = {...r,id:old.id,history:old.history};
+  }save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
+  if (e.target?.form?.id === 'history-form' && e.target.name === 'text' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    e.target.form.requestSubmit();
+    return;
+  }
   if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('select[data-roll-select]:is(:open)')) closeModal();
 });
 // Initial data and offline registration
