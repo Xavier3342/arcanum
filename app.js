@@ -2083,6 +2083,7 @@ function resetCharacterTools() {
   pathClassFilter = ''; pathOnly = ''; growthSection = 'paths';
   selectedSection.play = 'roll';
   noteFilter = 'All types';
+  relationshipFilter = '';
   sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
 }
 
@@ -2193,7 +2194,7 @@ const loreEntries = loreChapters.flatMap(chapter => chapter.entries);
 const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption,section:'maps'}));
 const loreTargets = [...loreEntries,...loreMaps];
 const loreTypes = ['Place','Person','Event','Organization'];
-let noteFilter = 'All types';
+let noteFilter = 'All types', relationshipFilter = '';
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
 const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name,type:'Relationship'});
 const relationshipTargets = () => current().relationships.map(relationshipTarget);
@@ -2246,16 +2247,15 @@ function linkMatches() {
 }
 const noteLinks = note => noteTargets().filter(item => Array.isArray(note.links) && note.links.includes(item.id));
 
-function noteRow(note,compact = false) {
+function noteRow(note) {
   return `<button class="ledger-row" data-action="world-note-open" data-id="${esc(note.id)}" aria-haspopup="dialog">
     <span class="ledger-person"><strong>${esc(note.title)}</strong>
-    ${compact ? '' : `<span class="small muted">${noteLinks(note).map(item=>esc(item.name)).join(' · ')}</span>`}</span>
+    <span class="small muted">${noteLinks(note).map(item=>esc(item.name)).join(' · ')}</span></span>
     ${pill(esc(note.type),'accent')}${ico('chevron')}</button>`;
 }
 
-function linkedNotes(item) {
-  const notes = worldNotes().filter(note => Array.isArray(note.links) && note.links.includes(item.id));
-  return notes.length ? `<div class="lore-links">${notes.map(note=>noteRow(note,true)).join('')}</div>` : '';
+function filteredRelationship() {
+  return relationshipFilter && relationshipTargets().find(item=>item.id === relationshipFilter);
 }
 
 const regions = loreEntries.filter(item=>item.guide);
@@ -2289,8 +2289,12 @@ function campaignResults(query) {
   const show = key => section !== 'notes' && (term || section === key);
   const result = [];
   if (section === 'notes') {
+    const person = filteredRelationship();
+    if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear relationship filter for ${esc(person.name)}">
+      ${ico('user')} <span>${esc(person.name)}</span> ${ico('x')}</button>`);
     result.push(categoryPicker(false));
     const notes = worldNotes().filter(note=>{
+      if (person && !note.links?.includes(person.id)) return false;
       const links = noteLinks(note);
       const included = noteFilter === 'All types' || note.type === noteFilter ||
         (noteFilter === 'Relationships' && links.some(item=>item.type === 'Relationship'));
@@ -2298,7 +2302,7 @@ function campaignResults(query) {
     });
     result.push(`<section class="group-list">
       <div class="flex-spread"><strong>My notes · ${notes.length}</strong><button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button></div>
-      ${notes.map(note=>noteRow(note)).join('') || (term || noteFilter !== 'All types' ? '<div class="empty">No matching notes.</div>' : '<div class="empty">Save a note for this character and link it to the world.</div>')}
+      ${notes.map(note=>noteRow(note)).join('') || (term || noteFilter !== 'All types' ? '<div class="empty">No matching notes.</div>' : person ? '<div class="empty">No linked notes yet. Add a note to link it to this relationship.</div>' : '<div class="empty">Save a note for this character and link it to the world.</div>')}
     </section>`);
   }
   if (show('maps')) for (const map of loreMaps) {
@@ -2308,7 +2312,7 @@ function campaignResults(query) {
         <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
       </button><p class="small muted">${esc(map.caption)}</p></section>`);
   }
-  if (section === 'notes' && current().notes && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
+  if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (section === 'overview' && !term) result.push(overviewPicker());
   if (show('overview')) for (const {title,intro,entries} of term ? loreChapters : [loreChapters[overviewIndex]]) {
     const all = matches(title) || (intro && matches(intro));
@@ -2390,8 +2394,9 @@ function worldNoteDialog(button) {
   editingNoteId = id;
   linkCategory = '';
   linkPage = 0;
-  draftLinks = new Set(note ? noteLinks(note).map(item=>item.id) : []);
-  const type = note?.type || (loreTypes.includes(noteFilter) ? noteFilter : noteFilter === 'Relationships' ? 'Event' : 'Place');
+  const person = filteredRelationship();
+  draftLinks = new Set(note ? noteLinks(note).map(item=>item.id) : person ? [person.id] : []);
+  const type = note?.type || (loreTypes.includes(noteFilter) ? noteFilter : person || noteFilter === 'Relationships' ? 'Event' : 'Place');
   modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
@@ -2405,11 +2410,10 @@ function worldNoteDialog(button) {
       </div>
     </div>
     <div class="modal-actions">
-      <button class="btn primary link-done" type="button" data-action="link-category" data-type="">Done</button>
       ${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
       <button class="btn primary" type="submit">Save note</button></div>
-  </form>`);
+  </form>`,'note-editor');
 }
 
 function storeWorldNotes(notes) {
@@ -2909,7 +2913,8 @@ function relationshipDetails(button) {
   if (!rel) return;
   const bond = relationshipBonds.find(entry=>entry.id === rel.bondId);
   if (button.focus) castTrigger = button;
-  const linked = linkedNotes(relationshipTarget(rel));
+  const target = relationshipTarget(rel);
+  const count = worldNotes().filter(note=>note.links?.includes(target.id)).length;
   modal(rel.name,`<div class="block-stack">
     <div class="flex-spread">
       <div class="record-details">${esc(rel.description || 'Add a short description')}</div>
@@ -2921,9 +2926,9 @@ function relationshipDetails(button) {
       ${bond.notes ? referenceText(bond.notes) : ''}
       <div id="limit-controls">${limitsFor(bond,c).map(limitRow).join('')}</div></div>
     </details>` : ''}
-    <div><strong>Linked notes</strong>
-      ${linked || '<p class="muted">Link a note from Encyclopedia → Notes to add it here.</p>'}
-    </div>
+    <button class="ledger-row" data-action="relationship-notes" data-id="${esc(target.id)}">
+      <strong>View notes</strong>${pill(count,'accent')}${ico('chevron')}
+    </button>
   </div>`,'reference');
 }
 
@@ -3188,6 +3193,19 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
+case 'relationship-notes':
+  closeModal();
+  relationshipFilter = a.dataset.id;
+  noteFilter = 'All types';
+  screen = 'encyclopedia';
+  selectedSection.encyclopedia = 'notes';
+  render();
+  window.scrollTo({top:0,behavior:'instant'});
+  break;
+case 'clear-person-filter':
+  relationshipFilter = '';
+  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
+  break;
 case 'note-filter':
   noteFilter = a.dataset.type;
   document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
@@ -3198,6 +3216,7 @@ case 'link-category':
   linkPage = 0;
   document.getElementById('link-categories').innerHTML = categoryPicker(true);
   document.getElementById('link-options').innerHTML = linkMatches();
+  if (linkCategory) document.getElementById('link-categories').scrollIntoView?.({block:'start'});
   break;
 case 'link-page':
   linkPage = Number(a.dataset.page);
@@ -3247,6 +3266,7 @@ case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
 case 'relationship-delete': {
   const index = Number(a.dataset.index), rel = c.relationships[index];
   if (rel && confirm('Delete this relationship? Linked Encyclopedia notes will be kept.')) {
+    if (relationshipFilter === 'rel-'+rel.id) relationshipFilter = '';
     c.relationships.splice(index,1);
     for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
     save();closeModal();render();
