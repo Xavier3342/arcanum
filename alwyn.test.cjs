@@ -24,6 +24,9 @@ function openApp(saved = null, random = Math.random) {
     querySelectorAll: () => [],
   };
   const window = {addEventListener() {}, scrollTo() {}, matchMedia: () => ({matches: true}), innerWidth: 390, scrollY: 0};
+  const viewportEvents = {};
+  window.visualViewport = {height:800,offsetTop:0,addEventListener(name,fn){viewportEvents[name]=fn;}};
+  document.getElementById('modal-scrim').style = {setProperty(key,value){this[key]=value;}};
   const context = {
     document, window, navigator: {}, structuredClone, Math: Object.assign(Object.create(Math), {random}),
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
@@ -36,6 +39,10 @@ function openApp(saved = null, random = Math.random) {
   vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported}; })();'), context);
   return {
     ...window.test,
+    resizeViewport(height,offsetTop) {
+      Object.assign(window.visualViewport,{height,offsetTop});
+      viewportEvents.resize();
+    },
     state: () => JSON.parse(storage.get('arcanum_dw2_v3_v1')),
     screen: () => document.getElementById('screen').innerHTML,
     element: id => document.getElementById(id),
@@ -738,7 +745,7 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   const mobile=app.element('nav-mobile').innerHTML;
   assert.deepEqual([...mobile.matchAll(/data-screen="([^"]+)"/g)].map(match=>match[1]),['sheet','play','magic','equipment']);
   const pages = {sheet:'Character sheet', play:'Play tools', magic:'Spellbook', paths:'Paths & growth',
-    equipment:'Equipment & inventory', notes:'Ties & Trials',
+    equipment:'Equipment & inventory', notes:'Relationship & Struggle',
     characters:'Character library', saves:'App & saves'};
   for(const [screen, title] of Object.entries(pages)){
     app.click('nav',{screen});
@@ -1634,8 +1641,18 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   assert.doesNotMatch(app.screen(),/Old friend/);
   assert.doesNotMatch(app.screen(),/Always a Competition/);
   app.click('relationship-open',{index:'0'});
-  assert.match(app.element('modal-content').innerHTML,/Old friend[\s\S]*Bond · Rivals/);
-  assert.match(app.element("modal-content").innerHTML, /<details class="bond-rules reference-notes">\s*<summary>Bond · Rivals<\/summary>/);
+  const thread = app.element('modal-content').innerHTML;
+  assert.equal(app.element('modal').dataset.view,'thread');
+  app.resizeViewport(390,65);
+  assert.equal(app.element('modal-scrim').style['--thread-height'],'390px');
+  assert.equal(app.element('modal-scrim').style['--thread-top'],'65px');
+  assert.match(thread,/Bond · Rivals[\s\S]*Old friend/);
+  assert.doesNotMatch(thread,/<details|> Edit relationship/);
+  assert.match(thread,/aria-label="Edit relationship"/);
+  app.click('thread-panel',{panel:'bond'});
+  assert.equal(app.element('history-composer').hidden,true);
+  app.click('thread-panel',{panel:'history'});
+  assert.equal(app.element('thread-history').hidden,false);
   assert.match(app.element('modal-content').innerHTML,/Always a Competition/);
   const saved = app.state();
   assert.equal(app.normalizeImported(saved.characters[0]).relationships[0].bondId,'bond-rivals');
@@ -1780,7 +1797,11 @@ test('character world notes link to multiple entries, survive import and support
   app.click('nav',{screen:'encyclopedia'});
   app.click('workspace-section',{section:'notes'});
   app.click('world-note-edit');
-  assert.match(app.element('modal-content').innerHTML,/name="link-free-state-of-vendrel"/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/checkbox|Two years ago|Town plan/);
+  app.click('toggle-link',{id:'free-state-of-vendrel'});
+  assert.match(app.element('lore-selection').innerHTML,/name="link-free-state-of-vendrel"/);
+  app.click('toggle-link',{id:'free-state-of-vendrel'});
+  assert.equal(app.element('lore-selection').innerHTML,'');
   const fields = {type:'Person',title:'Celia <Vey>',body:'Check the pier','link-free-state-of-vendrel':'on','link-map-town':'on','link-this-year-3-ah':'on'};
   app.submit('world-note-form',fields);
   const saved = app.state();
@@ -1795,7 +1816,8 @@ test('character world notes link to multiple entries, survive import and support
     assert.equal((restored.screen().match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
     restored.input('#lore-search',{id:'lore-search',value:'Celia'});
     assert.equal((restored.element('lore-results').innerHTML.match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
-    assert.match(restored.screen(),/Celia &lt;Vey&gt;/);
+    assert.equal(restored.screen().includes('Celia &lt;Vey&gt;'),section === 'notes');
+    assert.equal(restored.element('lore-results').innerHTML.includes('Celia &lt;Vey&gt;'),section === 'notes');
     assert.doesNotMatch(restored.screen(),/Check the pier/);
   }
   restored.click('world-note-open',{id:note.id});
@@ -1806,6 +1828,7 @@ test('character world notes link to multiple entries, survive import and support
   restored.submit('world-note-form',{type:'Event',title:'Meeting',body:'Pier 9','link-map-town':'on'},{id:note.id});
   assert.equal(restored.state().characters[0].worldNotes.length,1);
   assert.doesNotMatch(restored.element('lore-results').innerHTML,/Meeting/);
+  restored.click('workspace-section',{section:'notes'});
   restored.input('#lore-search',{id:'lore-search',value:'pier 9'});
   assert.match(restored.element('lore-results').innerHTML,/Meeting/);
   restored.click('world-note-delete',{id:note.id});
@@ -1836,7 +1859,7 @@ test('history and linked notes follow a renamed relationship through import and 
   app.click('nav',{screen:'encyclopedia'});
   app.click('workspace-section',{section:'notes'});
   app.click('world-note-edit');
-  assert.match(app.element('modal-content').innerHTML,/link-rel-.*Elias/);
+  assert.match(app.element('modal-content').innerHTML,/data-id="rel-.*Elias/s);
   app.submit('world-note-form',{title:'At sea',body:'A storm',type:'Event',['link-rel-'+id]:'on','link-map-town':'on'});
   app.click('nav',{screen:'notes'});
   app.submit('relationship-form',{...person,name:'Elias Vane'},{index:'0'});
@@ -1853,4 +1876,27 @@ test('history and linked notes follow a renamed relationship through import and 
   assert.match(restored.element('modal-content').innerHTML,/At sea[\s\S]*We met in port/);
   restored.click('relationship-delete',{index:'0'});
   assert.deepEqual(restored.state().characters[0].worldNotes[0].links,['map-town']);
+});
+
+test('note search combines type and linked subjects and removes deleted cross-links', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('workspace-section',{section:'notes'});
+  app.submit('world-note-form',{title:'New guild',type:'Organization',body:'At the docks'});
+  const id = app.state().characters[0].worldNotes[0].id;
+  app.click('world-note-edit');
+  app.input('',{id:'link-search',value:'Lucente'});
+  assert.match(app.element('link-options').innerHTML,/House Lucente[\s\S]*Aurelio Lucente/);
+  assert.doesNotMatch(app.element('link-options').innerHTML,/Harrowfall/);
+  app.input('',{id:'link-search',value:'guild'});
+  assert.ok(app.element('link-options').innerHTML.includes('note-'+id));
+  app.submit('world-note-form',{title:'Secret meeting',type:'Event',body:'At night',['link-note-'+id]:'on','link-subject-house-lucente':'on'});
+  app.change('',{id:'note-filter',value:'Event'});
+  app.input('',{id:'lore-search',value:'New guild'});
+  assert.match(app.element('lore-results').innerHTML,/Secret meeting/);
+  assert.doesNotMatch(app.element('lore-results').innerHTML,/<strong>New guild/);
+  app.click('lore-go',{id:'note-'+id});
+  assert.match(app.element('modal-content').innerHTML,/At the docks/);
+  app.click('world-note-delete',{id});
+  assert.deepEqual(app.state().characters[0].worldNotes[0].links,['subject-house-lucente']);
 });
