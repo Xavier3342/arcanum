@@ -881,6 +881,13 @@ const limitNames = {
   'ability-wizard-illusionist-0': ['Trickster'],
   'ability-bard-swashbuckler-0': ['Reset Panache'],
   'struggle-amnesia': ['Shards'],
+  'struggle-emotionally-scarred': ['Instincts'],
+  'struggle-forbidden-romance': ['The Power of Love'],
+  'struggle-lost-heritage': ['Seeker'],
+  'struggle-reformed': ['Reparation'],
+  'struggle-secret-identity': ['Scion'],
+  'struggle-treasure-obsession': ['On the Trail'],
+  'struggle-vengeful': ['Unwavering'],
   'struggle-innocent': ['Wide-Eyed','Impressionable'],
   'bond-student-teacher': ['Words of Wisdom','Just Like We Practiced']
 };
@@ -1656,22 +1663,74 @@ function currentStruggle(c) {
     ? {id: 'struggle-amnesia', progress: 0, notes: '', prompts: '', used: false, resolved: false} : null;
 }
 
+// Short table reminders. The complete text stays in the reference data.
+const struggleGuide = {
+  amnesia: ['Once per session, replace your last Condition with a Memory and a flashback. Mark 1 XP.', 'The GM advances a Threat. At 5 Memories, confess a truth and resolve Amnesia.'],
+  betrayed: ['Take 1d4 piercing damage to ignore Condition penalties on your next roll. Sharing your betrayal can improve Comfort or Support.', 'Mark a Condition when you gain Depth with another PC.'],
+  caretaker: ['With your dependent, turn one No into Yes during Comfort or Support. Mark a Condition to check on them when worried.', 'Mark a Condition if you hurt them or fail to protect them.'],
+  coward: ['While Frightened, roll with advantage and mark 1 XP to flee or hide. Land or claim the final blow to clear Frightened.', 'Mark an extra Condition when you become Frightened or mark another Condition while Frightened. This does not chain.'],
+  'dark-whisperer': ['Accept the voice’s advice to gain advantage on your next roll and mark 1 Whisper.', 'Reject it to roll +Whispers, then clear them. Higher rolls give the voice more control.'],
+  disillusioned: ['Ask an extra Sense Motive question even on a miss. Defy Danger with advantage against deception.', 'When you Comfort or Support someone, they choose one fewer option.'],
+  untrusting: ['Ask one extra Sense Motive question, even on a miss. Roll Defy Danger with advantage against deception.', 'When you receive Comfort or Support from another PC, choose one fewer option (minimum zero) unless you record a debt to them. Settle it before using this exception with them again.'],
+  doomed: ['At session end, progress toward a cure or new knowledge earns 1 XP and clears 1 Condition and 1 Doom. You can also mark Doom to survive at 1 HP instead of facing death.', 'Without progress or new knowledge, mark 1 Doom and a Condition. At 5 Doom, the affliction claims you next session.'],
+  'emotionally-scarred': ['Roll with advantage to prevent or de-escalate violence directly.', 'Once per scene, when hurt or witnessing unexpected violence, choose fight, flight or freeze. Mark a Condition each time you resist it until the violence or scene ends.'],
+  'folk-hero': ['Ordinary people offer shelter and resources. On a 10+ defending them with Trade Blows, you can clear another PC’s Condition instead.', 'Mark a Condition if you refuse a chance to help ordinary people.'],
+  'forbidden-romance': ['Once per session, share a memory of your beloved with a PC to clear Conditions equal to your Depth with them (minimum one).', 'News of danger to your beloved costs a Condition. Mark another unless you immediately go to their rescue.'],
+  hunted: ['Leave evidence and mark Heat instead of a Condition. Spend 1 Treasure during downtime to clear all Heat.', 'At 3 Heat or when making camp with any Heat, roll +Heat, then clear it. Higher rolls bring hunters closer.'],
+  indebted: ['Mark Debt instead of spending Treasure, or mark 1 per Wealth tier above yours. Give your creditor something they really want to clear all Debt.', 'After downtime, roll +Debt. Higher rolls mean bigger demands from collectors.'],
+  innocent: ['Once per session, match the number of benefits another nearby PC receives from Comfort or Support.', 'Once per scene, mark a Condition when you reject someone’s words.'],
+  loner: ['When giving or receiving Comfort or Support, ask whether you showed you care. Yes gives the recipient an extra benefit. No earns you 1 XP.', 'To Forge a Bond, both PCs need 1 extra Depth.'],
+  'lost-heritage': ['Roll Unearth Secrets or Sneak Past with advantage when pursuing your heritage. Once per session, study a newly found relic and share what you learned for 1 XP.', 'Mark a Condition when you encounter a lost, incomplete part of your culture or a stolen relic.'],
+  'ominous-dreams': ['Gain Wyrd equal to WIS after successful camp. Spend 1 or 2 to let a PC reroll that many dice after a terrible outcome.', 'At successful camp, recover half your usual HP, rounded down.'],
+  pariah: ['Revealing your secret makes an NPC afraid. Gain advantage against afraid NPCs on Defy Danger, Pull Strings and Trade Blows.', 'Roll those moves with disadvantage against NPCs who aren’t afraid of you.'],
+  reformed: ['Act selfishly to mark Guilt for advantage. Add Guilt to Trade Blows damage against people from your villainous past. Once per session, significantly help an NPC to clear 1 Guilt and a Condition.', 'Immediately mark Conditions until your marked and locked total is at least your Guilt.'],
+  renowned: ['Tell a story about yourself at session start. Roll +Fame in public or to live up to it. Fulfill it for 1 Fame at session end.', 'Lose 1 Fame on a Fame roll of 9 or less. Fail the story and lose 1 Fame and mark a Condition.'],
+  'secret-identity': ['Once per session, mark a resource for temporary access. Assume your real identity to clear one marked resource.', 'Each new person who learns your identity risks alerting your enemies or advancing a Threat.'],
+  'treasure-obsession': ['Once per session after Spout Lore or Unearth Secrets, mark a Lead to ask about your treasure. On the fifth, ask for its exact location.', 'Only exchange Comfort or Support with PCs who promised to help find the treasure.'],
+  vengeful: ['Roll damage with advantage when trading blows with your archenemy or their allies. Once per session while pursuing them, stay at 1 HP instead of facing death.', 'Mark a Condition when you take a course of action that pulls you away from vengeance.']
+};
+
+function struggleRange(entry) {
+  // Fame has four steps, but its scale begins at −1.
+  return entry.id === 'struggle-renowned' ? {min:-1, max:3} : {min:0, max:entry.capacity || 0};
+}
+
+function struggleMeter(entry, struggle) {
+  if (!entry.capacity) return '';
+  const {min,max} = struggleRange(entry);
+  const value = itemInteger(struggle.progress,min,max);
+  const label = esc(entry.track);
+  const button = delta => `<button class="btn" data-action="struggle-step" data-delta="${delta}"
+    aria-label="${delta > 0 ? 'Increase' : 'Decrease'} ${label}" ${value+delta < min || value+delta > max ? 'disabled' : ''}>${delta > 0 ? '+' : '−'}</button>`;
+  return `<div class="struggle-meter">${button(-1)}<div>
+    <strong aria-live="polite">${label} ${value} / ${max}</strong>
+    <div aria-hidden="true">${Array.from({length:max-min},(_,i)=>`<i class="${i+min < value ? 'filled' : ''}"></i>`).join('')}</div>
+    </div>${button(1)}</div>`;
+}
+
 function journalStruggle(c) {
   const struggle = currentStruggle(c);
   const entry = referenceById.get(struggle?.id);
-  if (!entry) return infoCard('Struggle', `<button class="btn" data-action="journal-struggles">Browse Struggles</button>`);
+  const browse = '<button class="btn" data-action="journal-struggles">Browse Struggles</button>';
+  if (!entry) return infoCard('Struggle', `<p class="para">Choose a Struggle to see its benefits, drawbacks and tracker here.</p>${browse}`);
+  const guide = struggleGuide[entry.id.slice('struggle-'.length)];
   const amnesia = entry.id === 'struggle-amnesia';
-  return infoCard('Struggle · ' + esc(entry.name), `<div class="block-stack">
-    ${struggle.resolved ? pill('Resolved', 'mint') : entry.capacity ? pill(`${entry.track} ${struggle.progress} / ${entry.capacity}`, 'accent') : ''}
-    ${amnesia && !struggle.resolved ? `<p class="small muted">${struggle.used ? 'Shards used this session.' : 'Shards available this session.'}</p>` : ''}
-    <div class="reference-body">${referenceText(entry.body)}</div>
+  const limits = limitsFor(entry,c);
+  return infoCard('Struggle · ' + esc(entry.name), `<div class="struggle-panel">
+    <div class="struggle-tools">${browse}<button class="btn" data-action="reference-open" data-id="struggle-rules">Reveal & resolve</button></div>
+    ${struggle.resolved ? pill('Resolved', 'mint') : ''}
+    ${guide ? `<div class="struggle-effects"><p><strong>Benefit</strong>${esc(guide[0])}</p><p><strong>Drawback</strong>${esc(guide[1])}</p></div>` : ''}
+    ${struggle.resolved ? '' : `${struggleMeter(entry,struggle)}
+      ${limits.map(l=>`<div class="struggle-use"><span>${esc(l.label)} ${l.left ? 'available' : 'used'} this ${l.period}</span>
+        <button class="btn" data-action="limit-use" data-key="${esc(l.key)}">${l.left ? 'Use' : 'Reset'}</button></div>`).join('')}
+      ${entry.id === 'struggle-untrusting' ? '<button class="btn" data-action="record-edit" data-key="debts">Record a debt</button>' : ''}`}
+    <details ${guide ? '' : 'open'}><summary>Full rules & prompts</summary>
+      <div class="reference-body">${referenceParagraphs(entry.body)}</div>
+      ${amnesia ? '<p>When you resolve Amnesia, Level Up, keep marked XP and lose its benefits and drawbacks.</p>' : ''}
+    </details>
     ${struggle.prompts ? `<div><strong>Answers to the prompts</strong><p class="record-details">${esc(struggle.prompts)}</p></div>` : ''}
     ${struggle.notes ? `<div><strong>${amnesia ? 'Flashbacks & clues' : 'Struggle notes'}</strong><p class="record-details">${esc(struggle.notes)}</p></div>` : ''}
-    ${amnesia ? `<p class="small muted">On the fifth Memory, confess a truth and resolve the Struggle. Level Up while keeping marked XP, then lose the Struggle’s benefits and drawbacks and clear its advancement box if marked.</p>` : ''}
-    <div class="flex-row"><button class="btn" data-action="edit-struggle">${ico('edit')} Edit tracker</button>
-      <button class="btn" data-action="journal-struggles">Browse Struggles</button>
-      <button class="btn" data-action="reference-open" data-id="struggle-rules">Reveal & resolve rules</button></div>
-  </div>`);
+  </div>`, '<button class="btn" data-action="edit-struggle">Edit</button>');
 }
 
 function editStruggle(trigger) {
@@ -1680,10 +1739,13 @@ function editStruggle(trigger) {
   if (!entry) return;
   const amnesia = entry.id === 'struggle-amnesia';
   castTrigger = trigger;
-  modal('Track ' + entry.name, `<form id="struggle-form" class="block-stack">
+  const {min,max} = struggleRange(entry);
+  const questions = entry.body.split('\n').find(line => line.startsWith('Questions: '));
+  modal('Edit ' + entry.name, `<form id="struggle-form" class="block-stack">
     ${entry.capacity ? `<label><span class="field-label">${esc(entry.track)}</span>
-      <select name="progress">${numberOptions(0, entry.capacity, struggle.progress)}</select></label>` : ''}
+      <select name="progress">${numberOptions(min, max, itemInteger(struggle.progress,min,max))}</select></label>` : ''}
     ${amnesia ? `<label class="spell-availability"><input type="checkbox" name="used"${struggle.used ? ' checked' : ''}>Shards used this session</label>` : ''}
+    ${questions ? `<div class="reference-body">${referenceParagraphs(questions)}</div>` : ''}
     <label><span class="field-label">Answers to the prompts</span><textarea name="prompts" maxlength="12000">${esc(struggle.prompts)}</textarea></label>
     <label><span class="field-label">${amnesia ? 'Flashbacks & clues' : 'Struggle notes'}</span><textarea name="notes" maxlength="12000">${esc(struggle.notes)}</textarea></label>
     <label class="spell-availability"><input type="checkbox" name="resolved"${struggle.resolved ? ' checked' : ''}>Resolved</label>
@@ -1698,7 +1760,7 @@ function trackStruggle(id) {
   const old = currentStruggle(c);
   if (old?.id !== id) {
     if (old && !confirm('Replace the current Struggle and its tracker?')) return;
-    c.struggle = {id, progress: entry.initial || 0, notes: '', prompts: '', used: false, resolved: false};
+    c.struggle = {id, progress: id === 'struggle-renowned' ? 1 : entry.initial || 0, notes: '', prompts: '', used: false, resolved: false};
     save();
   }
   closeModal();
@@ -2643,6 +2705,19 @@ case 'move-roll': castTrigger = a; openReferenceRoll(a.dataset.move); break;
 case 'reference-roll-open': openReferenceRoll(a.dataset.id); break;
 case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
+case 'struggle-step': {
+  const struggle = currentStruggle(c);
+  const entry = referenceById.get(struggle?.id);
+  const delta = Number(a.dataset.delta);
+  if (!entry?.capacity || struggle.resolved || Math.abs(delta) !== 1) break;
+  const {min,max} = struggleRange(entry);
+  const progress = clamp(itemInteger(struggle.progress,min,max) + delta,min,max);
+  c.struggle = {...struggle,progress};
+  save();
+  render();
+  document.querySelector('.struggle-meter button[data-delta="' + delta + '"]:enabled')?.focus({preventScroll:true});
+  break;
+}
 case 'edit-struggle': editStruggle(a); break;
 case 'journal-struggles': playRulesCategory='Struggles'; playRulesFamily='All'; selectedSection.play='moves'; screen='play'; render(); window.scrollTo({top:0}); break;
 case 'growth-section':
@@ -2810,7 +2885,8 @@ if (e.target.id === 'struggle-form') {
   const entry = referenceById.get(struggle?.id);
   if (!entry) return;
   const data = new FormData(e.target);
-  c.struggle = {...struggle, progress: itemInteger(data.get('progress'), 0, entry.capacity || 0),
+  const {min,max} = struggleRange(entry);
+  c.struggle = {...struggle, progress: itemInteger(data.get('progress'), min, max),
     prompts: String(data.get('prompts') || '').slice(0, 12000), notes: String(data.get('notes') || '').slice(0, 12000),
     used: data.has('used'), resolved: data.has('resolved')};
   save();

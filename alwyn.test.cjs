@@ -1581,3 +1581,39 @@ test('Attribute rolls apply gear and conditions, and advantage cancels disadvant
   app.submit('attribute-roll-form',{extra:'advantage'},{stat:'WIS'});
   assert.doesNotMatch(app.element('attribute-result').innerHTML,/Discarded die/);
 });
+
+test('journal surfaces effects before prompts and opens Vykk’s debt editor', () => {
+  const app = bardApp();
+  app.click('reference-track-struggle',{id:'struggle-untrusting'});
+  const page = app.screen();
+  assert.match(page,/Benefit[\s\S]*extra Sense Motive[\s\S]*Drawback[\s\S]*Record a debt[\s\S]*Full rules & prompts/);
+  assert.doesNotMatch(page,/struggle-step/);
+  app.click('record-edit',{key:'debts'});
+  assert.match(app.element('modal-content').innerHTML,/I owe/);
+});
+
+test('journal steps preserve notes, share limited uses and stop on resolution', () => {
+  const app = bardApp();
+  app.click('reference-track-struggle',{id:'struggle-amnesia'});
+  app.submit('struggle-form',{progress:'4', notes:'Tower'});
+  app.click('struggle-step',{delta:'1'});
+  app.click('struggle-step',{delta:'1'});
+  assert.match(app.screen(),/Memories 5 \/ 5/);
+  app.click('limit-use',{key:'struggle-amnesia:0'});
+  assert.match(app.screen(),/Shards used this session/);
+  app.click('renew',{period:'session'});
+  assert.match(app.screen(),/Shards available this session/);
+  assert.match(app.screen(),/Tower/);
+  app.submit('struggle-form',{progress:'5',resolved:'on'});
+  assert.doesNotMatch(app.screen(),/struggle-step|Shards available/);
+  app.click('struggle-step',{delta:'-1'});
+  assert.equal(app.state().characters[0].struggle.progress,5);
+});
+
+test('Renowned starts at 1 Fame and can drop to −1', () => {
+  const app = bardApp();
+  app.click('reference-track-struggle',{id:'struggle-renowned'});
+  assert.match(app.screen(),/Fame 1 \/ 3/);
+  for(let i=0;i<3;i++) app.click('struggle-step',{delta:'-1'});
+  assert.match(app.screen(),/Fame -1 \/ 3/);
+});
