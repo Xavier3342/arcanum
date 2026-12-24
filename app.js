@@ -699,8 +699,8 @@ function updateAttributeRoll(form, roll = false) {
 }
 
 function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),stats=CONDITIONS.reduce((a,x)=>(a[x.stat]=x.name,a),{});return `<div class="page-actions hide-mobile"><button class="btn" data-action="print">${ico('printer')} Print</button></div>` +
-`<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div><div class="hero-controls">${field('Character name','name',c.name,'Your Wizard')}</div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
-`<div class="cols-2" style="margin-top:18px"><div class="block-stack">
+`<section class="card hero"><div class="hero-inner"><div class="hero-top"><button class="avatar" data-action="portrait" title="Change character portrait" aria-label="Change character portrait">${c.origins.portrait?`<img src="${esc(c.origins.portrait)}" alt="Character portrait" style="width:100%;height:100%;border-radius:inherit;object-fit:cover"/>`:'✦'}</button><div><div class="sheet-name"><h2 class="hero-name">${esc(c.name||'Unnamed Wizard')}</h2><button type="button" class="icon-btn" data-action="rename-character" aria-label="Edit character name" title="Edit character name" aria-haspopup="dialog">${ico('edit')}</button></div><div class="hero-meta">${pill(`Level ${c.level} ${c.className || 'Wizard'}`,'accent')}${c.paths.length?c.paths.map(p=>pill(p,'mint')).join(''):pill('No Path acquired')}${pill(`${armor(c)} Armor`)}</div></div></div>${c.level<2&&c.paths.length?'<div class="hero-sub">Rules check: Wizard Paths are normally gained through advancements after level 1.</div>':''}</div></section>`+
+`<div class="cols-2 sheet-sections"><div class="block-stack">
 ${ageRoleplay()}
 ${infoCard('Attributes',`<div class="stats-grid">${attributes.map(stat=>attributeTile(c, stat, stats[stat])).join('')}</div>`, '<button class="btn tiny mick-lock" data-action="edit-attributes" aria-haspopup="dialog">Mick\'s lock</button>')}
 </div><div class="block-stack">
@@ -713,7 +713,7 @@ function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allP
 const workspaceSections = {
   encyclopedia: [['world','World'],['maps','Maps'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
-  play: [['roll', 'Roll'], ['moves', 'Moves']],
+  play: [['roll', 'Roll'], ['moves', 'Rules']],
   notes: [['relationships', 'Relationships'], ['struggle', 'Struggle'], ['bonds', 'Bonds']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
@@ -2701,14 +2701,21 @@ function openAtlas(button, expand = false) {
   }
 }
 
+function activeBonds(c) {
+  const rows = relationshipBonds.map(bond=>{
+    const names = c.relationships.filter(rel=>rel.bondId === bond.id).map(rel=>rel.name);
+    if (!names.length) return '';
+    return `<button class="ledger-row" data-action="reference-open" data-id="${bond.id}">
+      <span class="ledger-person"><strong>${esc(bond.name)}</strong>
+        <span class="small muted">${esc(names.join(' · '))}</span></span>
+      <span></span>${ico('chevron')}</button>`;
+  }).join('');
+  return infoCard('Bonds', `<div class="group-list">${rows || '<div class="empty">No active bonds. Choose a bond when adding or editing a relationship.</div>'}</div>`);
+}
+
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
-  const panels = {bonds: () => infoCard('Bonds', `<div class="group-list">${relationshipBonds.map(bond=>{
-    const names = c.relationships.filter(rel=>rel.bondId === bond.id).map(rel=>rel.name);
-    return `<button class="ledger-row" data-action="reference-open" data-id="${bond.id}">
-      <span class="ledger-person"><strong>${esc(bond.name)}</strong>${names.length ? `<span class="small muted">${esc(names.join(' · '))}</span>` : ''}</span>
-      <span>${names.length ? pill('Active','mint') : ''}</span>${ico('chevron')}</button>`;
-  }).join('')}</div>`), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
+  const panels = {bonds: () => activeBonds(c), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
   return workspaceNav('notes')
     + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
 }
@@ -3198,6 +3205,17 @@ function relationshipDetails(button) {
   </div>`,'reference');
 }
 
+function bondPicker(id) {
+  const options = [{id:'',name:'No Bond'},...relationshipBonds];
+  const selected = options.find(option=>option.id === id) || options[0];
+  return `<summary aria-label="Bond, ${esc(selected.name)}"><span>${esc(selected.name)}</span>${ico('chevron')}</summary>
+    <div class="note-options" role="group" aria-label="Bond">
+      ${options.map(option=>`<button type="button" data-action="choose-bond" data-id="${esc(option.id)}" aria-pressed="${option === selected}">
+        ${esc(option.name)}${option === selected ? ico('check') : ''}
+      </button>`).join('')}
+    </div>`;
+}
+
 function relationshipModal(index) {
   const r = index === null ? {name:'',description:'',depth:0} : current().relationships[index];
   modal(index === null ? 'Add relationship' : 'Edit relationship', `<form id="relationship-form" data-index="${index ?? ''}">
@@ -3205,10 +3223,10 @@ function relationshipModal(index) {
       <label class="full"><span class="field-label">Character name</span><input class="input" name="name" required value="${esc(r.name)}"/></label>
       <label class="full"><span class="field-label">Short description</span><textarea name="description" maxlength="12000">${esc(r.description)}</textarea></label>
       <label><span class="field-label">Depth</span><select name="depth">${opts(['0','1','2','3'],String(r.depth))}</select></label>
-      <label class="full"><span class="field-label">Bond (optional)</span><select name="bondId">
-        ${diceOption('',r.bondId || '','No Bond')}
-        ${relationshipBonds.map(bond => diceOption(bond.id,r.bondId,bond.name)).join('')}
-      </select></label>
+      <div class="full"><span class="field-label">Bond (optional)</span>
+        <input type="hidden" id="bond-value" name="bondId" value="${esc(r.bondId || '')}">
+        <details id="bond-picker">${bondPicker(r.bondId)}</details>
+      </div>
     </div>
     <div class="modal-actions">
       ${index !== null ? `<button type="button" class="btn danger" data-action="relationship-delete" data-index="${index}">Delete</button>` : ''}
@@ -3400,6 +3418,21 @@ case 'export':exportAll();break;
 case 'export-character':exportChar();break;
 case 'import':document.getElementById('import-file').click();break;
 case 'print':screen='sheet';render();requestAnimationFrame(()=>window.print());break;
+case 'rename-character': {
+  modal('Edit character name',`<form id="rename-character-form">
+    <label><span class="field-label">Character name</span>
+      <input class="input" id="character-name-input" name="name" required maxlength="100" value="${esc(c.name)}">
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>`);
+  const input = document.getElementById('character-name-input');
+  input.focus?.();
+  input.select?.();
+  break;
+}
 case 'portrait':portraitModal();break;
 case 'portrait-remove':c.origins.portrait='';save();closeModal();render();break;
 case 'portrait-save':{const f=document.getElementById('portrait-input').files?.[0];if(!f){toast('Choose an image first.');break}if(f.size>8*1024*1024){toast('Portrait must be smaller than 8 MB.');break}const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas'),scale=Math.min(1,360/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);c.origins.portrait=canvas.toDataURL('image/jpeg',.78);save();closeModal();render();toast('Portrait saved.');};img.onerror=()=>toast('Could not read this image.');img.src=rd.result;};rd.readAsDataURL(f);break}
@@ -3523,6 +3556,16 @@ case 'world-note-delete':
     storeWorldNotes(remaining);
   }
   break;
+case 'choose-bond': {
+  const id = a.dataset.id;
+  if (id !== '' && !relationshipBonds.some(bond=>bond.id === id)) break;
+  document.getElementById('bond-value').value = id;
+  const menu = document.getElementById('bond-picker');
+  menu.open = false;
+  menu.innerHTML = bondPicker(id);
+  menu.querySelector?.('summary')?.focus({preventScroll:true});
+  break;
+}
 case 'choose-note-type': {
   const type = a.dataset.type;
   if (!loreTypes.includes(type)) break;
@@ -3588,13 +3631,13 @@ case 'character-switch':if(!db.characters.some(character=>character.id===a.datas
 case 'character-delete':if(db.characters.length<=1){toast('Create another character before deleting the last one.');break;}if(confirm(`Delete ${characterName(currentCharacter())}${c.alwyn?' and all three age sheets':''} ${db.drive?'from this device and your next Drive sync':'from this browser'}? Export a backup first if you want to keep a copy.`)){db.characters=db.characters.filter(x=>x.id!==c.id);db.activeId=db.characters[0].id;save();render();}break;
 default:break;
 }}
-function dismissNoteFilter(event) {
-  for (const menu of document.querySelectorAll('#note-type[open], #note-filter[open]')) {
+function dismissPicker(event) {
+  for (const menu of document.querySelectorAll('#note-type[open], #note-filter[open], #bond-picker[open]')) {
     if (!menu.contains(event.target)) menu.open = false;
   }
 }
-document.addEventListener('pointerdown',dismissNoteFilter);
-document.addEventListener('focusin',dismissNoteFilter);
+document.addEventListener('pointerdown',dismissPicker);
+document.addEventListener('focusin',dismissPicker);
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
@@ -3669,6 +3712,16 @@ document.addEventListener('input', e => {
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
 });
 document.addEventListener('submit',e=>{
+if (e.target.id === 'rename-character-form') {
+  e.preventDefault();
+  const name = String(new FormData(e.target).get('name') || '').trim().slice(0,100);
+  if (!name) { toast('Enter a character name.'); return; }
+  current().name = name;
+  save();
+  closeModal();
+  render();
+  return;
+}
 if (e.target.id === 'struggle-form') {
   e.preventDefault();
   const c = current();
@@ -3788,7 +3841,7 @@ if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new Form
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
-  const menu = e.key === 'Escape' && document.querySelector('#note-type[open], #note-filter[open]');
+  const menu = e.key === 'Escape' && document.querySelector('#note-type[open], #note-filter[open], #bond-picker[open]');
   if (menu) {
     menu.open = false;
     menu.querySelector('summary').focus({preventScroll:true});

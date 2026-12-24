@@ -72,11 +72,12 @@ function openApp(saved = null, random = Math.random) {
 
 const item = (id, name) => ({id, name, quantity: 1, details: '', location: ''});
 
-test('Moves filters the full reference and rolls moves in a separate popup', () => {
+test('Rules filters the full reference and rolls moves in a separate popup', () => {
   const wizard = openApp().fresh('Test Wizard');
   const app = openApp({characters: [wizard], activeId: wizard.id}, () => 0.5);
   app.click('nav', {screen: 'play'});
   app.click('workspace-section', {section: 'moves'});
+  assert.match(app.screen(),/data-section="moves" aria-pressed="true">Rules</);
   const tabs = [...app.screen().matchAll(/data-category="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(tabs, ['All', 'Your moves', 'Class moves', 'Extra moves', 'Bonds', 'Struggles', 'Classes', 'Paths', 'Equipment', 'Keywords', 'GM', 'Table rules']);
   assert.doesNotMatch(app.screen(), /type="search"/);
@@ -971,8 +972,8 @@ test('mobile age selector changes Alwyn view and the journal renders only the se
   app.click('nav', {screen:'notes'});
   assert.match(app.screen(), /No relationships yet/);
   app.click('workspace-section', {section:'bonds'});
-  assert.match(app.screen(), /Champions/);
-  assert.doesNotMatch(app.screen(), /No relationships yet/);
+  assert.match(app.screen(), /No active bonds/);
+  assert.doesNotMatch(app.screen(), /Champions|No relationships yet/);
   assert.doesNotMatch(app.screen(), /Shared campaign journal/);
   app.change('', {id:'mobile-age-picker', value:'overview'});
   assert.match(picker.innerHTML, /value="overview" selected/);
@@ -1164,7 +1165,7 @@ test('Trade Blows result opens damage, omits the follow-up line and clears when 
   assert.equal(outcome().innerHTML,'');
 });
 
-test('Limited uses persist across Moves and reload, with separate reset periods', () => {
+test('Limited uses persist across Rules and reload, with separate reset periods', () => {
   let app = bardApp();
   app.click('nav',{screen:'play'});
   app.click('workspace-section',{section:'moves'});
@@ -1634,8 +1635,13 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   app.click('workspace-section',{section:'relationships'});
   app.click('relationship-new');
   const form = app.element('modal-content').innerHTML;
-  assert.match(form,/value="" selected>No Bond/);
-  assert.equal(form.match(/<option value="bond-/g).length,7);
+  assert.doesNotMatch(form,/<select name="bondId"/);
+  assert.match(form,/aria-label="Bond, No Bond"/);
+  assert.equal(form.match(/data-action="choose-bond" data-id="bond-/g).length,7);
+  app.click('choose-bond',{id:'bond-rivals'});
+  assert.equal(app.element('bond-value').value,'bond-rivals');
+  assert.equal(app.element('bond-picker').open,false);
+  assert.match(app.element('bond-picker').innerHTML,/data-id="bond-rivals" aria-pressed="true"/);
   const fields = {name:'Kai', description:'Old friend', depth:'2'};
   app.submit('relationship-form',{...fields,bondId:'bond-rivals'},{index:''});
   assert.match(app.screen(),/data-action="relationship-open"[^>]*>[\s\S]*Rivals/);
@@ -1662,7 +1668,9 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   restored.click('nav',{screen:'notes'});
   restored.click('workspace-section',{section:'relationships'});
   restored.click('relationship-edit',{index:'0'});
-  assert.match(restored.element('modal-content').innerHTML,/value="bond-rivals" selected>Rivals/);
+  assert.match(restored.element('modal-content').innerHTML,/aria-label="Bond, Rivals"/);
+  restored.click('choose-bond',{id:''});
+  assert.equal(restored.element('bond-value').value,'');
   restored.submit('relationship-form',{...fields,bondId:''},{index:'0'});
   assert.doesNotMatch(restored.screen(),/Rivals|Old friend/);
   restored.click('relationship-open',{index:'0'});
@@ -2166,4 +2174,39 @@ test('lore search shows distinct excerpts and jumps to the selected paragraph',(
   assert.equal(app.element('lore-results').innerHTML,html);
   app.input('',{id:'lore-search',value:'harbour'});
   assert.match(app.element('lore-results').innerHTML,/Port Vendrel/);
+});
+
+test('Bonds groups active relationships and drops the last cleared assignment',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'notes'});
+  for (const name of ['Kai','Mae']) app.submit('relationship-form',{name,depth:'1',bondId:'bond-rivals'},{index:''});
+  app.click('workspace-section',{section:'bonds'});
+  assert.equal(app.screen().match(/data-id="bond-rivals"/g).length,1);
+  assert.match(app.screen(),/Kai · Mae/);
+  assert.doesNotMatch(app.screen(),/Champions|Siblings/);
+  app.submit('relationship-form',{name:'Kai',depth:'1',bondId:''},{index:'0'});
+  assert.match(app.screen(),/Rivals[\s\S]*Mae/);
+  assert.doesNotMatch(app.screen(),/Kai/);
+  app.submit('relationship-form',{name:'Mae',depth:'1',bondId:''},{index:'1'});
+  assert.match(app.screen(),/No active bonds/);
+  assert.doesNotMatch(app.screen(),/Rivals/);
+});
+
+test('sheet name is edited only through the pencil dialog',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'sheet'});
+  assert.match(app.screen(),/data-action="rename-character"/);
+  assert.doesNotMatch(app.screen(),/data-bind="name"|hero-controls/);
+  assert.match(app.screen(),/cols-2 sheet-sections/);
+  const before = app.state().characters[0].name;
+  app.click('rename-character');
+  assert.ok(app.element('modal-content').innerHTML.includes('value="'+before+'"'));
+  app.click('close-modal');
+  assert.equal(app.state().characters[0].name,before);
+  app.click('rename-character');
+  app.submit('rename-character-form',{name:'   '});
+  assert.equal(app.state().characters[0].name,before);
+  app.submit('rename-character-form',{name:'  Kai & Mira  '});
+  assert.match(app.screen(),/Kai &amp; Mira/);
+  assert.equal(openApp(app.state()).state().characters[0].name,'Kai & Mira');
 });
