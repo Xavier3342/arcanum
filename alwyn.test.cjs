@@ -1786,7 +1786,21 @@ test('condition cards cycle once per press and explicit choices stay independent
 test('World lists every region, local sites and map-only places and searches full guides', () => {
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
-  for (const name of ['Kharvesk','Aldermark','Vendrel','Eolass','Cartolia','Thessar','Carrow','Greywatch','The Harrow','Free Row','Northgate','Carrowgate','Frostwall','Northreach']) assert.ok(app.screen().includes(name),name);
+  for (const name of ['Kharvesk','Aldermark','Vendrel','Eolass','Cartolia','Thessar','Carrow','The Harrow']) assert.ok(app.screen().includes(name),name);
+  assert.doesNotMatch(app.screen(),/Greywatch|Free Row|Northgate|Carrowgate|Frostwall|Northreach/);
+  for (const region of ['Kingdom of Aldermark','Tsardom of Kharvesk','The Carrow Republic','Free State of Vendrel']) {
+    assert.equal(app.screen().split(region).length-1,1);
+  }
+  for (const [site,region] of [['Greywatch','Kingdom of Aldermark'],['Free Row','Free State of Vendrel'],['Northgate','The Carrow Republic'],['The Frostwall','Tsardom of Kharvesk']]) {
+    app.input('',{id:'lore-search',value:site});
+    const results = app.element('lore-results').innerHTML;
+    assert.ok(results.includes(region));
+    const id = 'subject-'+site.toLowerCase().replaceAll(' ','-');
+    assert.ok(results.includes('data-id="'+id+'"'));
+    app.click('lore-go',{id});
+    assert.ok(app.screen().includes('<h2>'+region+'</h2>'));
+    assert.ok(app.screen().toLowerCase().includes('<mark class="place-match">'+site.toLowerCase()+'</mark>'),site);
+  }
   app.click('lore-go',{id:'free-state-of-vendrel'});
   assert.match(app.screen(),/data-section="world" aria-pressed="true"/);
   assert.match(app.screen(),/House Lucente/);

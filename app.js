@@ -2248,7 +2248,7 @@ for (const [parent,topics] of [[alder,['Law-Oaths','Bread-Right','The Clerics of
   }
 }
 for (const [map,names] of [['carrow',['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']],['world',['Ysmere','The Collegium']]]) {
-  for (const name of names) worldIndex.push({id:subjectId(name),name,type:'Place',map,
+  for (const name of names) worldIndex.push({id:subjectId(name),name,type:'Place',map,parent:map === 'carrow' ? carrow : undefined,
     group:map === 'carrow' ? 'Carrow regional map' : 'World map',body:'Marked on the map. No separate description is available.'});
 }
 const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
@@ -2316,21 +2316,47 @@ const subjectDescriptions = {
   'Free Row':'Independent merchants',
   'The Harrow':'Scar left by the Harrowfall'
 };
-function worldCard(item) {
-  const caption = subjectDescriptions[item.name] || (item.type === 'Event' ? item.heading : item.guide ? 'Regional guide' : item.group);
-  return `<button class="ledger-row" data-action="lore-go" data-id="${esc(item.id)}">
+function placeRegion(item) {
+  const parent = worldById.get(item.parent);
+  return item.type === 'Place' && parent?.type === 'Place' ? parent : null;
+}
+
+function worldCard(item, matchedPlace) {
+  const caption = matchedPlace?.name || subjectDescriptions[item.name] ||
+    (item.type === 'Event' ? item.heading : item.guide ? 'Regional guide' : item.type === 'Place' ? '' : item.group);
+  return `<button class="ledger-row" data-action="lore-go" data-id="${esc(matchedPlace?.id || item.id)}">
     <span class="ledger-person"><strong>${esc(item.name)}</strong>
     ${caption ? `<span class="small muted">${esc(caption)}</span>` : ''}</span><span></span>${ico('chevron')}</button>`;
 }
-function worldArticle(item) {
+function worldArticle(entry) {
+  const item = placeRegion(entry) || entry;
+  const sites = item.type === 'Place' ? worldIndex.filter(site=>placeRegion(site) === item) : [];
+  const locations = sites.filter(site=>!site.map);
+  const mapped = sites.filter(site=>site.map);
+  // A local link points to the actual passage, so the guide only prints it once.
+  function passage(line) {
+    const text = esc(line);
+    if (entry === item || entry.map) return text;
+    const start = line.toLowerCase().indexOf(entry.name.toLowerCase());
+    if (start < 0) return text;
+    const end = start + entry.name.length;
+    return esc(line.slice(0,start)) + '<mark class="place-match">' + esc(line.slice(start,end)) + '</mark>' + esc(line.slice(end));
+  }
   const parent = worldById.get(item.parent);
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span><h2>${esc(item.name)}</h2>
       ${['Event','Document'].includes(item.type) ? `<h3>${esc(item.heading)}</h3>` : ''}
-      <p>${esc(item.body)}</p>
+      <p>${passage(item.body)}</p>
+      ${locations.length && item.guide ? `<nav class="place-jumps" aria-label="Jump to a place">
+        ${locations.map(site=>`<button class="btn tiny" data-action="lore-go" data-id="${esc(site.id)}">${esc(site.name)}</button>`).join('')}
+      </nav>` : ''}
+      ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
+        <p>${mapped.map(site=>site === entry ? `<mark class="place-match">${esc(site.name)}</mark>` : esc(site.name)).join(' · ')}</p>
+        <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
+      </article>` : ''}
       ${(item.guide?.topics || []).map(([name,lines])=>`<article class="region-topic">
-        <h3>${esc(name)}</h3>${lines.map(line=>`<p>${esc(line)}</p>`).join('')}</article>`).join('')}
+        <h3>${esc(name)}</h3>${lines.map(line=>`<p>${passage(line)}</p>`).join('')}</article>`).join('')}
       ${parent ? worldCard(parent) : ''}
       ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
     </section>`;
@@ -2339,9 +2365,16 @@ function worldDirectory(term) {
   const currentEntry = worldById.get(worldEntry);
   if (currentEntry && !term) return worldArticle(currentEntry);
   const groups = new Map();
+  const localMatches = new Map();
+  if (term) for (const site of worldIndex) {
+    const region = placeRegion(site);
+    if (region && (site.name+' '+(subjectDescriptions[site.name] || '')).toLowerCase().includes(term)) {
+      localMatches.set(region.id,site);
+    }
+  }
   for (const item of worldIndex) {
-    if (!term && item.type !== worldType) continue;
-    if (term && ![item.name,subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
+    if (placeRegion(item) || (!term && item.type !== worldType)) continue;
+    if (term && !localMatches.has(item.id) && ![item.name,subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
       ...(item.guide?.topics.flat(2) || [])].join(' ').toLowerCase().includes(term)) continue;
     const group = term ? categoryNames[item.type] : item.group;
     if (!groups.has(group)) groups.set(group,[]);
@@ -2351,7 +2384,7 @@ function worldDirectory(term) {
       ${loreTypes.map(type=>`<button data-action="world-type" data-type="${type}" aria-pressed="${worldType === type}">${categoryNames[type]}</button>`).join('')}
     </div>`) + [...groups].map(([group,items])=>`<section class="group-list world-group">
       <h2>${esc(group)}</h2>${!term && items[0].intro ? `<p class="muted">${esc(items[0].intro)}</p>` : ''}
-      ${items.map(worldCard).join('')}</section>`).join('');
+      ${items.map(item=>worldCard(item,localMatches.get(item.id))).join('')}</section>`).join('');
 }
 function campaignResults(query) {
   const section = selectedSection.encyclopedia;
@@ -2425,7 +2458,9 @@ function visitLore(id) {
   screen = 'encyclopedia';
   selectedSection.encyclopedia = 'world';
   render();
-  window.scrollTo({top:0,behavior:'instant'});
+  const match = document.querySelector('.region-guide .place-match');
+  if (match) match.scrollIntoView({block:'center',behavior:'instant'});
+  else window.scrollTo({top:0,behavior:'instant'});
 }
 
 function noteTypeMenu(type) {
