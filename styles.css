@@ -1047,3 +1047,10 @@ html { -webkit-tap-highlight-color: transparent; }
 .place-jumps .btn { min-height:36px; color:var(--accent); }
 .place-match { color:var(--accent); background:var(--accent-glow); border-radius:4px; font-weight:700; }
 .region-topic p + [data-action="atlas-open"] { margin-top:12px; }
+
+.world-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.world-title h2 { min-width:0; overflow-wrap:anywhere; }
+.icon-btn.linked-note { flex:none; width:44px; height:44px; color:var(--accent); border-color:transparent; vertical-align:middle; }
+.linked-note svg { width:18px; height:18px; }
+.lore-map { position:relative; }
+.lore-map .linked-note { position:absolute; top:8px; right:8px; background:var(--surface); border-color:var(--line); }

@@ -2328,7 +2328,17 @@ function worldCard(item, matchedPlace) {
     <span class="ledger-person"><strong>${esc(item.name)}</strong>
     ${caption ? `<span class="small muted">${esc(caption)}</span>` : ''}</span><span></span>${ico('chevron')}</button>`;
 }
+function linkedNoteButton(item) {
+  const label = 'Create note for ' + esc(item.name);
+  return `<button type="button" class="icon-btn linked-note" aria-label="${label}" title="${label}" aria-haspopup="dialog" data-action="quick-note" data-link="${esc(item.id)}">${ico('note')}</button>`;
+}
 function worldArticle(entry) {
+  let marked = false;
+  function highlight(name) {
+    const shortcut = marked ? '' : linkedNoteButton(entry);
+    marked = true;
+    return `<mark class="place-match">${esc(name)}</mark>${shortcut}`;
+  }
   const item = placeRegion(entry) || entry;
   const sites = item.type === 'Place' ? worldIndex.filter(site=>placeRegion(site) === item) : [];
   const locations = sites.filter(site=>!site.map);
@@ -2340,19 +2350,20 @@ function worldArticle(entry) {
     const start = line.toLowerCase().indexOf(entry.name.toLowerCase());
     if (start < 0) return text;
     const end = start + entry.name.length;
-    return esc(line.slice(0,start)) + '<mark class="place-match">' + esc(line.slice(start,end)) + '</mark>' + esc(line.slice(end));
+    return esc(line.slice(0,start)) + highlight(line.slice(start,end)) + esc(line.slice(end));
   }
   const parent = worldById.get(item.parent);
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
-      <span class="small muted">${esc(item.group)}</span><h2>${esc(item.name)}</h2>
+      <span class="small muted">${esc(item.group)}</span>
+      <div class="world-title"><h2>${esc(item.name)}</h2>${linkedNoteButton(item)}</div>
       ${['Event','Document'].includes(item.type) ? `<h3>${esc(item.heading)}</h3>` : ''}
       <p>${passage(item.body)}</p>
       ${locations.length && item.guide ? `<nav class="place-jumps" aria-label="Jump to a place">
         ${locations.map(site=>`<button class="btn tiny" data-action="lore-go" data-id="${esc(site.id)}">${esc(site.name)}</button>`).join('')}
       </nav>` : ''}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
-        <p>${mapped.map(site=>site === entry ? `<mark class="place-match">${esc(site.name)}</mark>` : esc(site.name)).join(' · ')}</p>
+        <p>${mapped.map(site=>site === entry ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
       </article>` : ''}
       ${(item.guide?.topics || []).map(([name,lines])=>`<article class="region-topic">
@@ -2413,7 +2424,7 @@ function campaignResults(query) {
     result.push(`<section class="card lore-map" id="lore-${map.id}">
       <button data-action="atlas-open" data-id="${map.key}" aria-haspopup="dialog">
         <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
-      </button><p class="small muted">${esc(map.caption)}</p></section>`);
+      </button>${linkedNoteButton(map)}<p class="small muted">${esc(map.caption)}</p></section>`);
   }
   if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (show('world')) {
@@ -2492,7 +2503,9 @@ function worldNoteDialog(button) {
   const person = inNotes && filteredRelationship();
   const filter = inNotes ? noteFilter : 'All types';
   draftLinks = new Set(note ? noteLinks(note).map(item=>legacySubjects[item.id] || item.id) : person ? [person.id] : []);
-  const type = note?.type || (loreTypes.includes(filter) ? filter : person || filter === 'Relationships' ? 'Event' : 'Place');
+  const target = button.dataset.link && noteTargets().find(item=>item.id === button.dataset.link);
+  if (target && !note) draftLinks.add(target.id);
+  const type = note?.type || target?.type || (loreTypes.includes(filter) ? filter : person || filter === 'Relationships' ? 'Event' : 'Place');
   modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <div><span class="field-label">Type</span><input type="hidden" id="note-type-value" name="type" value="${esc(type)}">
@@ -3318,9 +3331,10 @@ case 'relationship-bond': {
   openReference(bond.id,row);
   break;
 }
+case 'open-notes':
 case 'relationship-notes':
   closeModal();
-  relationshipFilter = a.dataset.id;
+  relationshipFilter = kind === 'relationship-notes' ? a.dataset.id : '';
   noteFilter = 'All types';
   screen = 'encyclopedia';
   selectedSection.encyclopedia = 'notes';

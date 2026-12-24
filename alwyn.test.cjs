@@ -2023,26 +2023,26 @@ test('relationship filter uses exact IDs, combines with types and prelinks new n
   assert.doesNotMatch(results(),/First meeting/);
 });
 
-test('top bar adds a note in place and only inherits filters while viewing Notes',()=>{
+test('top bar opens all Encyclopedia notes from any screen and resets relationship filters',()=>{
   const html = fs.readFileSync(require.resolve('./index.html'),'utf8');
-  assert.match(html,/aria-label="Add note"[^>]*data-action="quick-note".*?data-action="quick-roll"/);
+  assert.match(html,/aria-label="Open notes"[^>]*data-action="open-notes".*?data-action="quick-roll"/);
   const app = bardApp();
   app.click('nav',{screen:'notes'});
   app.submit('relationship-form',{name:'Mira',depth:'1'},{index:''});
   const key = 'rel-'+app.state().characters[0].relationships[0].id;
   app.click('relationship-notes',{id:key});
-  app.click('quick-note');
+  app.click('world-note-edit');
   assert.ok(app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));
   app.click('close-modal');
-  for (const screen of ['sheet','play','equipment','notes']) {
+  for (const screen of ['sheet','play','equipment','notes','encyclopedia']) {
     app.click('nav',{screen});
-    const before = app.screen();
-    app.click('quick-note');
-    assert.equal(app.element('modal').dataset.view,'note-editor');
+    app.click('open-notes');
+    assert.match(app.screen(),/Search notes/);
+    assert.match(app.screen(),/My notes/);
+    assert.doesNotMatch(app.screen(),/Mira/);
+    app.click('world-note-edit');
     assert.ok(!app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));
-    app.submit('world-note-form',{title:screen,type:'Event',body:'A quick update'});
-    assert.equal(app.state().characters[0].worldNotes[0].title,screen);
-    assert.equal(app.screen(),before);
+    app.click('close-modal');
   }
 });
 
@@ -2078,4 +2078,35 @@ test('mobile map requests fullscreen with the correct orientation and exits on c
     assert.equal(active(),false);
   }
   assert.deepEqual(locks,['landscape','portrait','landscape']);
+});
+
+test('Encyclopedia shortcuts prelink the specific subject and preserve the article', () => {
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  const link = 'subject-osric-vane';
+  app.click('lore-go',{id:link});
+  const before = app.screen();
+  assert.match(before,/data-action="quick-note" data-link="subject-osric-vane"/);
+  app.click('quick-note',{link});
+  const editor = app.element('modal-content').innerHTML;
+  assert.match(editor,/name="link-subject-osric-vane"/);
+  assert.match(editor,/name="type" value="Person"/);
+  app.submit('world-note-form',{type:'Person',title:'A clue','link-subject-osric-vane':'on'});
+  assert.deepEqual(app.state().characters[0].worldNotes[0].links,[link]);
+  assert.equal(app.screen(),before);
+  app.click('lore-go',{id:'subject-greywatch'});
+  assert.match(app.screen(),/data-link="subject-greywatch"/);
+  app.click('quick-note',{link:'subject-greywatch'});
+  assert.match(app.element('modal-content').innerHTML,/name="link-subject-greywatch"/);
+  app.click('toggle-link',{id:'subject-greywatch'});
+  assert.equal(app.element('lore-selection').innerHTML,'');
+  app.click('close-modal');
+  app.click('workspace-section',{section:'maps'});
+  assert.match(app.screen(),/data-link="map-world"/);
+  app.click('quick-note',{link:'map-world'});
+  assert.match(app.element('modal-content').innerHTML,/name="link-map-world"/);
+  app.click('close-modal');
+  app.click('open-notes');
+  app.click('world-note-edit');
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/name="link-/);
 });
