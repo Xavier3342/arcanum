@@ -283,6 +283,7 @@ window.ARCANUM_CAMPAIGN = [
   },
   {
     "title": "Emergency Obsidional Warrant",
+    "section": "documents",
     "entries": [
       [
         "BY ORDER OF THE HIGH COUNCIL OF THE CARROW REPUBLIC\nEMERGENCY OBSIDIONAL WARRANT — THIRD YEAR OF THE BORDER WAR",

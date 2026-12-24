@@ -711,7 +711,7 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
-  encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['notes','Notes']],
+  encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['documents','Documents'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Moves']],
   notes: [['relationships', 'Relationships'], ['struggle', 'Struggle'], ['bonds', 'Bonds']],
@@ -2178,20 +2178,22 @@ function debtModal(record) {
 }
 
 const campaignMaps = [
-  ['world', 'World map', 'The Harrow is shaded red.'],
-  ['carrow', 'Carrow Republic', 'Regional map with settlements and garrison strength.'],
-  ['town', 'Town plan', 'Streets and districts inside the town walls.']
+  ['world', 'World map', 'The Harrow is shaded red.', 'landscape'],
+  ['carrow', 'Carrow Republic', 'Regional map with settlements and garrison strength.', 'landscape'],
+  ['town', 'Town plan', 'Streets and districts inside the town walls.', 'portrait']
 ];
 
 // Stable link targets shared by Overview, Places and personal notes.
-const loreChapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries}) => ({
+const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries,section}) => ({
   title,intro,entries:entries.map(([heading,body,guide]) => ({
     id:heading.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,''),
     name:heading.includes('\n') ? title : heading, heading,body,guide,
-    section:guide ? 'places' : 'overview'
+    section:guide ? 'places' : section || 'overview'
   }))
 }));
-const loreEntries = loreChapters.flatMap(chapter => chapter.entries);
+const documents = chapters.filter(ch=>ch.entries[0]?.section === 'documents');
+const loreChapters = chapters.filter(ch=>!documents.includes(ch));
+const loreEntries = chapters.flatMap(chapter => chapter.entries);
 const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption,section:'maps'}));
 const loreTargets = [...loreEntries,...loreMaps];
 const loreTypes = ['Place','Person','Event','Organization'];
@@ -2266,7 +2268,7 @@ const regionLabels = {
 };
 let selectedRegion = regions[0]?.id;
 let overviewIndex = 0;
-const overviewLabels = ['Powers','Overseas','Faith','History','Warrant'];
+const overviewLabels = ['Powers','Overseas','Faith','History'];
 function overviewPicker() {
   return `<div class="region-picker overview-picker" role="group" aria-label="Overview topic">
     ${loreChapters.map(({title},idx)=>`<button data-action="overview-topic" data-index="${idx}" aria-pressed="${idx === overviewIndex}">${esc(overviewLabels[idx] || title)}</button>`).join('')}
@@ -2314,7 +2316,8 @@ function campaignResults(query) {
   }
   if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (section === 'overview' && !term) result.push(overviewPicker());
-  if (show('overview')) for (const {title,intro,entries} of term ? loreChapters : [loreChapters[overviewIndex]]) {
+  const reading = term ? chapters : section === 'documents' ? documents : [loreChapters[overviewIndex]];
+  if (show('overview') || show('documents')) for (const {title,intro,entries} of reading) {
     const all = matches(title) || (intro && matches(intro));
     const rows = entries.filter(item=>all || matches(item.heading+' '+item.body));
     if (!rows.length) continue;
@@ -2375,7 +2378,7 @@ function visitLore(id, fromPicker) {
   screen = 'encyclopedia';
   selectedSection.encyclopedia = item.section;
   render();
-  const target = document.getElementById((item.section === 'overview' ? 'overview-' : 'lore-') + id);
+  const target = document.getElementById((['overview','documents'].includes(item.section) ? 'overview-' : 'lore-') + id);
   if (item.guide) {
     if (subject) {
       const paragraph = [...document.querySelectorAll('.region-topic p')].find(p=>p.textContent.includes(subject.name));
@@ -2396,7 +2399,7 @@ function worldNoteDialog(button) {
   if (button.closest && !button.closest('#modal')) castTrigger = button;
   if (action === 'world-note-open') {
     modal(note.title,`<div class="block-stack">
-      <div class="flex-spread">${pill(esc(note.type),'accent')}<button class="btn" data-action="world-note-edit" data-id="${esc(id)}">Edit note</button></div>
+      <div class="flex-spread">${pill(esc(note.type),'accent')}<button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
       <div class="record-details">${esc(note.body)}</div>
       <div class="group-list">${noteLinks(note).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
     </div>`);
@@ -2441,12 +2444,18 @@ function storeWorldNotes(notes) {
 function openAtlas(button) {
   const map = campaignMaps.find(([id]) => id === button.dataset.id);
   if (!map) return;
-  const [id,title,caption] = map;
+  const [id,title,caption,orientation] = map;
   castTrigger = button;
   modal(title, `<p class="small muted">${esc(caption)}</p>
-    <div class="atlas-scroll"><button type="button" data-action="atlas-zoom" aria-pressed="false" aria-label="Zoom map">
+    <div class="atlas-scroll" data-orientation="${orientation}"><button type="button" data-action="atlas-zoom" aria-pressed="false" aria-label="Zoom map">
       <img src="./atlas/${id}.webp" alt="${esc(title)}">
     </button></div><p class="small muted">Tap to zoom. Drag to explore.</p>`, 'atlas');
+  const viewer = document.getElementById('modal-scrim');
+  if (window.matchMedia('(pointer:coarse), (max-width:720px)').matches && viewer.requestFullscreen) {
+    viewer.requestFullscreen().then(()=>{
+      if (document.fullscreenElement === viewer) return window.screen?.orientation?.lock?.(orientation);
+    }).catch(()=>{}); // CSS fits and rotates the map when the browser denies either request.
+  }
 }
 
 function renderNotes() {
@@ -2501,7 +2510,7 @@ function treasureTrackCard(c) {
   return `<section class="card" aria-label="Treasure Track"><div class="block-stack treasure-track">
     <div class="treasure-summary">
       <div class="treasure-standing"><span class="field-label">Current Wealth</span><strong>${currentTier.name}</strong>
-        <span class="small muted">${summary}</span><progress max="${currentTier.boxes || 1}" value="${currentTier.boxes ? marks-currentTier.start : 1}" aria-label="Progress to next Wealth tier"></progress></div>
+        <span class="small muted">${summary}</span><progress class="xp-progress" max="${currentTier.boxes || 1}" value="${currentTier.boxes ? marks-currentTier.start : 1}" aria-label="Progress to next Wealth tier"></progress></div>
       <div class="treasure-actions">
         <button class="btn" type="button" data-action="treasure-step" data-delta="-1" aria-label="Remove one Treasure" ${marks === 0 ? 'disabled' : ''}>−1 Spend</button>
         <button class="btn primary" type="button" data-action="treasure-step" data-delta="1" aria-label="Mark one Treasure" ${marks === maxTreasureMarks ? 'disabled' : ''}>+1 Gain</button>
@@ -2573,6 +2582,9 @@ function showModalRollButton(action, id, label) {
 }
 
 function closeModal() {
+  if (document.fullscreenElement === document.getElementById('modal-scrim')) {
+    document.exitFullscreen().catch(()=>{});
+  }
   if (libraryReturn) {
     const {id, action, scrollTop} = libraryReturn;
     libraryReturn = undefined;
@@ -3277,7 +3289,14 @@ case 'overview-topic': {
 }
 case 'lore-go': visitLore(a.dataset.id,a.closest('.region-picker')); break;
 case 'atlas-open': openAtlas(a); break;
-case 'atlas-zoom': a.setAttribute('aria-pressed',String(a.getAttribute('aria-pressed') !== 'true')); break;
+case 'atlas-zoom': {
+  const zoom = a.getAttribute('aria-pressed') !== 'true';
+  a.setAttribute('aria-pressed',String(zoom));
+  const viewport = a.parentElement;
+  viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+  viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+  break;
+}
 case 'relationship-depth': {
   const index = Number(a.dataset.index), rel = c.relationships[index];
   if (!rel) break;

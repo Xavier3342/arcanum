@@ -36,6 +36,13 @@ function openApp(saved = null, random = Math.random) {
   vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported}; })();'), context);
   return {
     ...window.test,
+    simulateFullscreen(lock) {
+      const viewer = document.getElementById('modal-scrim');
+      viewer.requestFullscreen = async () => { document.fullscreenElement = viewer; };
+      document.exitFullscreen = async () => { document.fullscreenElement = null; };
+      window.screen = {orientation:{lock}};
+      return () => document.fullscreenElement === viewer;
+    },
     state: () => JSON.parse(storage.get('arcanum_dw2_v3_v1')),
     screen: () => document.getElementById('screen').innerHTML,
     element: id => document.getElementById(id),
@@ -1026,6 +1033,7 @@ test('Treasure Track respects both limits and preserves established legacy stand
   ui.click('nav', {screen: 'equipment'});
   ui.click('workspace-section', {section: 'treasure'});
   assert.match(ui.screen(), /11 of 12 marks toward Aristocratic/);
+  assert.match(ui.screen(), /class="xp-progress" max="12" value="11"/);
   ui.click('treasure-step', {delta: '1'});
   ui.click('treasure-step', {delta: '1'});
   assert.deepEqual([ui.state().characters[0].wealth, ui.state().characters[0].treasure], ['Aristocratic', 0]);
@@ -1711,8 +1719,10 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   app.click('nav',{screen:'encyclopedia'});
   assert.equal(app.element('page-title').textContent,'Encyclopedia');
   assert.doesNotMatch(app.screen(),/<details|FIVE HUNDRED/);
-  assert.equal(app.screen().match(/data-action="overview-topic"/g).length,5);
-  app.click('overview-topic',{index:'4'});
+  assert.equal(app.screen().match(/data-action="overview-topic"/g).length,4);
+  assert.doesNotMatch(app.screen(),/Warrant/);
+  app.click('workspace-section',{section:'documents'});
+  assert.match(app.screen(),/Emergency Obsidional Warrant/);
   assert.doesNotMatch(app.screen(),/data-action="atlas-open"|class="region-topic"/);
   assert.match(app.screen(),/FIVE HUNDRED/);
   const search = value => {
@@ -1728,6 +1738,8 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
   for (const id of ['world','town','carrow']) {
     app.click('atlas-open',{id});
+    const orientation = id === 'town' ? 'portrait' : 'landscape';
+    assert.ok(app.element('modal-content').innerHTML.includes('data-orientation="'+orientation+'"'));
     assert.ok(app.element('modal-content').innerHTML.includes('./atlas/'+id+'.webp'));
   }
 });
@@ -1804,7 +1816,7 @@ test('character world notes link to multiple entries, survive import and support
   assert.deepEqual(Array.from(app.normalizeImported(saved.characters[0]).worldNotes[0].links),note.links);
   const restored = openApp(saved);
   restored.click('nav',{screen:'encyclopedia'});
-  for (const section of ['overview','maps','places','notes']) {
+  for (const section of ['overview','maps','places','documents','notes']) {
     restored.click('workspace-section',{section});
     if (section === 'places') restored.click('lore-go',{id:'free-state-of-vendrel'});
     assert.equal((restored.screen().match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
@@ -1815,6 +1827,8 @@ test('character world notes link to multiple entries, survive import and support
     assert.doesNotMatch(restored.screen(),/Check the pier/);
   }
   restored.click('world-note-open',{id:note.id});
+  assert.match(restored.element('modal-content').innerHTML,/class="icon-btn" aria-label="Edit note"/);
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/>Edit note</);
   assert.match(restored.element('modal-content').innerHTML,/Check the pier[\s\S]*Free State of Vendrel[\s\S]*Town plan/);
   restored.click('lore-go',{id:'free-state-of-vendrel'});
   assert.match(restored.screen(),/region-guide/);
@@ -1992,4 +2006,18 @@ test('a profile opened from Encyclopedia links straight to Champions in Bonds',(
   assert.match(app.element('modal-content').innerHTML,/One Vision/);
   app.click('close-modal');
   assert.match(app.screen(),/Champions[\s\S]*Mira/);
+});
+
+test('mobile map requests fullscreen with the correct orientation and exits on close',async()=>{
+  const app = bardApp();
+  const locks = [];
+  const active = app.simulateFullscreen(value=>locks.push(value));
+  for (const id of ['world','town','carrow']) {
+    app.click('atlas-open',{id});
+    await Promise.resolve();
+    assert.equal(active(),true);
+    app.click('close-modal');
+    assert.equal(active(),false);
+  }
+  assert.deepEqual(locks,['landscape','portrait','landscape']);
 });
