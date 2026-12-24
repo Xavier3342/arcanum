@@ -852,6 +852,12 @@ html { -webkit-tap-highlight-color: transparent; }
 .lore-chapter p { margin:0; font-size:15px; line-height:1.7; white-space:pre-line; }
 .lore-chapter > p { margin-bottom:14px; }
 .modal[data-view="atlas"] { width:min(100%,1100px); }
+.modal[data-view="atlas-preview"] { width:min(100%,880px); }
+.atlas-preview {
+  display:grid; width:100%; gap:12px; padding:0; border:0; background:transparent;
+  color:var(--accent); font-weight:600; cursor:zoom-in;
+}
+.atlas-preview img { width:100%; max-height:58dvh; object-fit:contain; border-radius:10px; }
 .atlas-scroll { max-height:60dvh; overflow:auto; border-radius:10px; overscroll-behavior:contain; }
 .atlas-scroll button { display:block; width:100%; padding:0; border:0; cursor:zoom-in; }
 .atlas-scroll button[aria-pressed="true"] { width:max(190%,1050px); cursor:zoom-out; }

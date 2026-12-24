@@ -2487,17 +2487,26 @@ function storeWorldNotes(notes) {
   results.innerHTML = campaignResults(document.getElementById('lore-search').value || '');
 }
 
-function openAtlas(button) {
+function openAtlas(button, expand = false) {
   const map = campaignMaps.find(([id]) => id === button.dataset.id);
   if (!map) return;
   const [id,title,caption,orientation] = map;
-  castTrigger = button;
+  if (!expand) castTrigger = button;
+  const mobile = window.matchMedia('(pointer:coarse), (max-width:720px)').matches;
+  if (mobile && !expand) {
+    modal(title, `<p class="small muted">${esc(caption)}</p>
+      <button type="button" class="atlas-preview" data-action="atlas-expand" data-id="${id}" aria-label="Open ${esc(title)} fullscreen">
+        <img src="./atlas/${id}.webp" alt="${esc(title)}">
+        <span>Tap map for fullscreen</span>
+      </button>`, 'atlas-preview');
+    return;
+  }
   modal(title, `<p class="small muted">${esc(caption)}</p>
     <div class="atlas-scroll" data-orientation="${orientation}"><button type="button" data-action="atlas-zoom" aria-pressed="false" aria-label="Zoom map">
       <img src="./atlas/${id}.webp" alt="${esc(title)}">
     </button></div><p class="small muted">Tap to zoom. Drag to explore.</p>`, 'atlas');
   const viewer = document.getElementById('modal-scrim');
-  if (window.matchMedia('(pointer:coarse), (max-width:720px)').matches && viewer.requestFullscreen) {
+  if (expand && mobile && viewer.requestFullscreen) {
     viewer.requestFullscreen().then(()=>{
       if (document.fullscreenElement === viewer) return window.screen?.orientation?.lock?.(orientation);
     }).catch(()=>{}); // CSS fits and rotates the map when the browser denies either request.
@@ -3352,6 +3361,7 @@ case 'world-back': {
 }
 case 'lore-go': visitLore(a.dataset.id); break;
 case 'atlas-open': openAtlas(a); break;
+case 'atlas-expand': openAtlas(a,true); break;
 case 'atlas-zoom': {
   const zoom = a.getAttribute('aria-pressed') !== 'true';
   a.setAttribute('aria-pressed',String(zoom));

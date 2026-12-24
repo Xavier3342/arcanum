@@ -1744,6 +1744,9 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
   for (const id of ['world','town','carrow']) {
     app.click('atlas-open',{id});
+    assert.equal(app.element('modal').dataset.view,'atlas-preview');
+    assert.match(app.element('modal-content').innerHTML,/data-action="atlas-expand"/);
+    app.click('atlas-expand',{id});
     const orientation = id === 'town' ? 'portrait' : 'landscape';
     assert.ok(app.element('modal-content').innerHTML.includes('data-orientation="'+orientation+'"'));
     assert.ok(app.element('modal-content').innerHTML.includes('./atlas/'+id+'.webp'));
@@ -2049,6 +2052,12 @@ test('mobile map requests fullscreen with the correct orientation and exits on c
   const active = app.simulateFullscreen(value=>locks.push(value));
   for (const id of ['world','town','carrow']) {
     app.click('atlas-open',{id});
+    await Promise.resolve();
+    assert.equal(active(),false);
+    assert.equal(app.element('modal').dataset.view,'atlas-preview');
+    assert.ok(app.element('modal-content').innerHTML.includes('./atlas/'+id+'.webp'));
+    app.click('atlas-expand',{id});
+    assert.equal(app.element('modal').dataset.view,'atlas');
     await Promise.resolve();
     assert.equal(active(),true);
     app.click('close-modal');
