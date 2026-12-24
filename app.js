@@ -535,8 +535,8 @@ function inventoryRow(item) {
 
 function inventoryCard(c) {
   return `<section class="card" aria-label="Inventory"><div class="block-stack">
+    <div><button class="btn" data-action="item-catalog" aria-haspopup="dialog">${ico('plus')} Add item</button></div>
     <div class="group-list">${(c.inventory || []).map(inventoryRow).join('') || '<div class="empty">No carried items yet</div>'}</div>
-    <div><button class="btn" data-action="record-edit" data-key="inventory">${ico('plus')} Add item</button></div>
   </div></section>`;
 }
 
@@ -1723,6 +1723,52 @@ function openReference(id, trigger) {
   if (trigger?.dataset.jump === 'advancements') document.querySelector('#reference-notes')?.scrollIntoView({block:'start'});
 }
 
+const itemCatalog = tableReference.filter(entry=>entry.item).sort((a,b)=>a.name.localeCompare(b.name));
+let catalogQuery = '', catalogFamily = 'All';
+
+function catalogFilters() {
+  return ['All',...equipmentFamilies].map(family=>`<button type="button" data-action="catalog-family"
+    data-family="${esc(family)}" aria-pressed="${family === catalogFamily}">${esc(family)}</button>`).join('');
+}
+
+function catalogRows() {
+  const score = searchScore(catalogQuery);
+  const available = itemCatalog.filter(entry=>catalogFamily === 'All' || entry.family === catalogFamily);
+  const matches = ranked(available,entry=>score(entry.name,[entry.group,entry.body,...entry.item.tags].join(' ')));
+  return `<div class="small muted" role="status">${matches.length === 1 ? '1 item' : matches.length+' items'}</div>` +
+    matches.map(entry=>{
+      const {damage,armor,uses,tags} = entry.item;
+      const bundle = (entry.bundle || []).map(id=>referenceById.get(id)?.name).filter(Boolean);
+      const details = [entry.group,damage,armor && armor+' armor',uses && uses+(uses===1?' use':' uses'),
+        ...bundle.map(name=>'Includes '+name)].filter(Boolean);
+      return `<div class="catalog-row">
+        <details><summary><span><strong>${esc(entry.name)}</strong><small>${esc(details.join(' · '))}</small></span>${ico('chevron')}</summary>
+          <div class="reference-body">${tags.length ? `<span class="small muted">${esc(tags.join(' '))}</span>` : ''}${referenceText(entry.body)}</div>
+        </details>
+        <button type="button" class="icon-btn" data-action="catalog-add" data-id="${esc(entry.id)}"
+          aria-label="Add ${esc(entry.name)} from ${esc(entry.group)}">${ico('plus')}</button>
+      </div>`;
+    }).join('');
+}
+
+function openItemCatalog(trigger) {
+  castTrigger = trigger;
+  catalogQuery = '';
+  catalogFamily = 'All';
+  modal('Add item',`<div class="catalog-tools">
+    <button class="btn btn-wide" data-action="record-edit" data-key="inventory">${ico('edit')} Create custom item</button>
+    <input class="input" type="search" id="catalog-search" placeholder="Search items" aria-label="Search items">
+    <div class="region-picker" id="catalog-filters" role="group" aria-label="Item category">${catalogFilters()}</div>
+  </div>
+  <div id="catalog-results">${catalogRows()}</div>`,'item-catalog');
+}
+
+function refreshCatalog() {
+  const list = document.getElementById('catalog-results');
+  list.innerHTML = catalogRows();
+  list.scrollTop = 0;
+}
+
 function addReferenceItem(id, button) {
   const entry = referenceById.get(id);
   if (!entry?.item || button.disabled) return;
@@ -1734,6 +1780,12 @@ function addReferenceItem(id, button) {
   const items = [entry, ...(entry.bundle || []).map(id => referenceById.get(id)).filter(source => source?.item)];
   current().inventory.unshift(...items.map(toRecord));
   save();
+  if (button.dataset.action === 'catalog-add') {
+    closeModal();
+    render();
+    toast('Added ' + items.map(item=>item.name).join(' + '));
+    return;
+  }
   button.disabled = true;
   button.textContent = items.length === 1 ? 'Added to inventory' : `Added ${items.length} items to inventory`;
 }
@@ -3384,6 +3436,14 @@ case 'rules-category':
 case 'reference-open': openReference(a.dataset.id, a); break;
 case 'move-roll': castTrigger = a; openReferenceRoll(a.dataset.move); break;
 case 'reference-roll-open': openReferenceRoll(a.dataset.id); break;
+case 'item-catalog': openItemCatalog(a); break;
+case 'catalog-family':
+  catalogFamily = a.dataset.family;
+  document.getElementById('catalog-filters').innerHTML = catalogFilters();
+  document.querySelector('#catalog-filters [aria-pressed="true"]')?.focus({preventScroll:true});
+  refreshCatalog();
+  break;
+case 'catalog-add':
 case 'reference-add-item': addReferenceItem(a.dataset.id, a); break;
 case 'reference-track-struggle': trackStruggle(a.dataset.id); break;
 case 'struggle-step': {
@@ -3728,6 +3788,11 @@ document.addEventListener('input', e => {
       worldEntry = '';
     }
     document.getElementById('lore-results').innerHTML = campaignResults(e.target.value);
+    return;
+  }
+  if (e.target.id === 'catalog-search') {
+    catalogQuery = e.target.value;
+    refreshCatalog();
     return;
   }
   if (e.target.id === 'equipment-search') {

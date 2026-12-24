@@ -2231,3 +2231,38 @@ test('every Struggle shows signed effect cards in Rules and the journal',()=>{
     assert.deepEqual(cards(app.screen().split('Full rules & prompts').at(-1)),expected,id);
   }
 });
+
+test('Inventory catalog lists all items, searches within categories and saves bundles or custom gear',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'equipment'});
+  app.click('workspace-section',{section:'inventory'});
+  assert.match(app.screen(),/data-action="item-catalog"/);
+  app.click('item-catalog');
+  const content = ()=>app.element('modal-content').innerHTML;
+  assert.equal(content().match(/data-action="catalog-add"/g).length,140);
+  assert.match(content(),/Create custom item/);
+  assert.match(content(),/Includes Shield/);
+  app.input('',{id:'catalog-search',value:'knife'});
+  const results = ()=>app.element('catalog-results').innerHTML;
+  assert.match(results(),/>Dagger</);
+  app.click('catalog-family',{family:'Armor'});
+  assert.doesNotMatch(results(),/>Dagger</);
+  app.input('',{id:'catalog-search',value:''});
+  assert.match(results(),/Medium armor/);
+  app.click('catalog-family',{family:'Weapons'});
+  assert.match(results(),/Ancestral longsword/);
+  app.click('catalog-add',{id:'starting-ancestral-longsword'});
+  assert.equal(app.element('modal').dataset.view,'');
+  assert.match(app.screen(),/Ancestral longsword/);
+  const saved = app.state().characters[0].inventory;
+  assert.deepEqual(saved.slice(0,2).map(i=>i.name),['Ancestral longsword','Shield']);
+  assert.equal(saved[0].damage,'1d6');
+  app.click('item-catalog');
+  app.click('catalog-add',{id:'magic-item-potion-of-flying'});
+  assert.equal(app.state().characters[0].inventory[0].uses,1);
+  app.click('item-catalog');
+  app.click('record-edit',{key:'inventory'});
+  assert.match(content(),/Item name/);
+  app.submit('character-record-form',{name:'Copper token',quantity:'2'},{key:'inventory'});
+  assert.ok(app.state().characters[0].inventory.some(i=>i.name==='Copper token' && i.quantity===2));
+});
