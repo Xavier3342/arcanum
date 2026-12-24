@@ -2147,3 +2147,23 @@ test('notes rank literal matches above related words and keep type filters',()=>
   assert.match(result(),/Dagger/);
   assert.doesNotMatch(result(),/Knife|Sailor/);
 });
+
+test('lore search shows distinct excerpts and jumps to the selected paragraph',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.input('',{id:'lore-search',value:'Mon'});
+  const html = app.element('lore-results').innerHTML;
+  const money = 'bad with <mark class="place-match">mon</mark>ey';
+  assert.equal(html.split(money).length,2);
+  assert.match(html,/Decisions take <mark class="place-match">mon<\/mark>ths/);
+  const hit = [...html.matchAll(/data-id="([^"]+)" data-passage="([^"]+)">([\s\S]*?)<\/button>/g)].find(row=>row[3].includes(money));
+  assert.match(hit[3],/Major Houses/);
+  app.click('lore-go',{id:hit[1],passage:hit[2]});
+  assert.ok(app.screen().includes(money));
+  assert.equal(app.screen().split('<mark class="place-match">').length,2);
+  app.click('world-back');
+  assert.equal(app.element('lore-search').value,'Mon');
+  assert.equal(app.element('lore-results').innerHTML,html);
+  app.input('',{id:'lore-search',value:'harbour'});
+  assert.match(app.element('lore-results').innerHTML,/Port Vendrel/);
+});

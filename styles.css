@@ -1054,3 +1054,12 @@ html { -webkit-tap-highlight-color: transparent; }
 .linked-note svg { width:18px; height:18px; }
 .lore-map { position:relative; }
 .lore-map .linked-note { position:absolute; top:8px; right:8px; background:var(--surface); border-color:var(--line); }
+
+.passage-results { background:var(--surface-2); border:1px solid var(--line); border-radius:12px; padding:12px 0 2px; overflow-wrap:anywhere; }
+.passage-results > strong { display:block; padding:0 12px; }
+.passage-results button { width:100%; display:grid; grid-template-columns:minmax(0,1fr) 16px; gap:10px; align-items:center; text-align:left; background:transparent; border:0; color:var(--text); font:inherit; font-size:14px; line-height:1.55; padding:10px 12px; border-radius:10px; }
+.passage-results button + button { border-top:1px solid var(--line); border-radius:0; }
+.passage-results button:is(:hover,:focus-visible) { background:var(--accent-glow); }
+.passage-results small { display:block; color:var(--accent); font-size:12px; font-weight:650; margin-bottom:4px; }
+.passage-results svg { width:16px; color:var(--muted); }
+.passage-results > small { display:block; padding:0 12px 3px; }

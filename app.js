@@ -1244,7 +1244,7 @@ function searchScore(query) {
     }
     return scores;
   });
-  return (name,body)=>{
+  const scoreText = (name,body)=>{
     const title = String(name || '').toLowerCase();
     if (title === term) return 5;
     if (title.includes(term)) return 4;
@@ -1265,6 +1265,8 @@ function searchScore(query) {
     }
     return score/weights.length;
   };
+  scoreText.words = new Set(weights.flatMap(options=>[...options.keys()]));
+  return scoreText;
 }
 function ranked(items,score) {
   return items.map(item=>({item,value:score(item)})).filter(row=>row.value)
@@ -2382,7 +2384,74 @@ function linkedNoteButton(item) {
   const label = 'Create note for ' + esc(item.name);
   return `<button type="button" class="icon-btn linked-note" aria-label="${label}" title="${label}" aria-haspopup="dialog" data-action="quick-note" data-link="${esc(item.id)}">${ico('note')}</button>`;
 }
+// Passage keys follow the article structure, independent of search ranking.
+let activePassage = '';
+function lorePassages(item) {
+  const rows = [];
+  if (['Event','Document'].includes(item.type)) rows.push(['heading',item.heading,'']);
+  item.body.split('\n\n').forEach((line,i)=>rows.push(['body-'+i,line,'']));
+  item.guide?.topics.forEach(([topic,lines],i)=>{
+    rows.push(['topic-'+i,topic,'']);
+    lines.forEach((line,j)=>rows.push([i+'-'+j,line,topic]));
+  });
+  return rows;
+}
+
+function passageText(line,term,score,preview) {
+  const lower = line.toLowerCase();
+  const spans = [];
+  for (let at=lower.indexOf(term); at>=0; at=lower.indexOf(term,at+term.length)) {
+    spans.push([at,at+term.length]);
+  }
+  if (!spans.length) {
+    for (const match of lower.matchAll(/[\p{L}\p{N}]+/gu)) {
+      if (score.words.has(match[0])) spans.push([match.index,match.index+match[0].length]);
+    }
+  }
+  if (!spans.length) return esc(line);
+  const [start,end] = spans[0];
+  let left = preview ? Math.max(0,start-52) : 0;
+  let right = preview ? Math.min(line.length,Math.max(left+150,end+45)) : line.length;
+  if (left) left = line.lastIndexOf(' ',left)+1;
+  if (right < line.length) right = Math.max(end,line.lastIndexOf(' ',right));
+  let html = left ? '…' : '';
+  for (const [a,b] of spans) {
+    if (b > right) break;
+    html += esc(line.slice(left,a)) + '<mark class="place-match">' + esc(line.slice(a,b)) + '</mark>';
+    left = b;
+  }
+  return html + esc(line.slice(left,right)) + (right < line.length ? '…' : '');
+}
+
+function passageResults(item,site,term,score,seen) {
+  if (!term || site) return worldCard(item,site);
+  const rows = ranked(lorePassages(item),([,line,topic])=>{
+    const value = score('',line);
+    if (value === 3) {
+      const offset = line.toLowerCase().indexOf(term);
+      return offset > 0 && /[\p{L}\p{N}]/u.test(line[offset-1]) ? 2 : 3;
+    }
+    if (value || !term.includes(' ')) return value;
+    // Allow a qualifier such as "Vendrel" to come from the article title.
+    const words = line.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    return words.some(w=>score.words.has(w)) && score('',line+' '+topic+' '+item.name);
+  });
+  if (!rows.length) return worldCard(item);
+  // Person and topic pages quote their regional guide verbatim.
+  const unique = rows.filter(([,line])=>!seen.has(line));
+  if (!unique.length) return item.name.toLowerCase().includes(term) ? worldCard(item) : '';
+  const shown = term.length < 3 ? unique.slice(0,1) : unique;
+  for (const [,line] of shown) seen.add(line);
+  return `<div class="passage-results">${item.parent ? `<small class="muted">${esc(item.group)}</small>` : ''}<strong>${esc(item.name)}</strong>
+    ${shown.map(([key,line,topic])=>`
+      <button data-action="lore-go" data-id="${esc(item.id)}" data-passage="${key}">
+        <span>${topic ? `<small>${esc(topic)}</small>` : ''}${passageText(line,term,score,true)}</span>${ico('chevron')}
+      </button>`).join('')}</div>`;
+}
+
 function worldArticle(entry) {
+  const term = worldQuery.trim().toLowerCase();
+  const score = term && activePassage && searchScore(term);
   let marked = false;
   function highlight(name) {
     const shortcut = marked ? '' : linkedNoteButton(entry);
@@ -2394,7 +2463,8 @@ function worldArticle(entry) {
   const locations = sites.filter(site=>!site.map);
   const mapped = sites.filter(site=>site.map);
   // A local link points to the actual passage, so the guide only prints it once.
-  function passage(line) {
+  function passage(line,key) {
+    if (score && activePassage === key) return passageText(line,term,score,false);
     const text = esc(line);
     if (entry === item || entry.map) return text;
     const start = line.toLowerCase().indexOf(entry.name.toLowerCase());
@@ -2407,8 +2477,8 @@ function worldArticle(entry) {
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
       <div class="world-title"><h2>${esc(item.name)}</h2>${linkedNoteButton(item)}</div>
-      ${['Event','Document'].includes(item.type) ? `<h3>${esc(item.heading)}</h3>` : ''}
-      <p>${passage(item.body)}</p>
+      ${['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
+      <p>${item.body.split('\n\n').map((line,i)=>passage(line,'body-'+i)).join('\n\n')}</p>
       ${locations.length && item.guide ? `<nav class="place-jumps" aria-label="Jump to a place">
         ${locations.map(site=>`<button class="btn tiny" data-action="lore-go" data-id="${esc(site.id)}">${esc(site.name)}</button>`).join('')}
       </nav>` : ''}
@@ -2416,8 +2486,8 @@ function worldArticle(entry) {
         <p>${mapped.map(site=>site === entry ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
       </article>` : ''}
-      ${(item.guide?.topics || []).map(([name,lines])=>`<article class="region-topic">
-        <h3>${esc(name)}</h3>${lines.map(line=>`<p>${passage(line)}</p>`).join('')}</article>`).join('')}
+      ${(item.guide?.topics || []).map(([name,lines],i)=>`<article class="region-topic">
+        <h3>${passage(name,'topic-'+i)}</h3>${lines.map((line,j)=>`<p>${passage(line,i+'-'+j)}</p>`).join('')}</article>`).join('')}
       ${parent ? worldCard(parent) : ''}
       ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
     </section>`;
@@ -2446,20 +2516,23 @@ function worldDirectory(term,score,related) {
     scores.set(item.id,Math.max(value,local));
     return scores.get(item.id);
   });
+  const seen = new Set();
   for (const item of results) {
+    const card = passageResults(item,localMatches.get(item.id),term,score,seen);
+    if (!card) continue;
     if (term && scores.get(item.id) < 1) {
-      related.push(worldCard(item,localMatches.get(item.id)));
+      related.push(card);
       continue;
     }
     const group = term ? categoryNames[item.type] : item.group;
     if (!groups.has(group)) groups.set(group,[]);
-    groups.get(group).push(item);
+    groups.get(group).push({card,intro:item.intro});
   }
   return (term ? '' : `<div class="region-picker world-types" role="group" aria-label="Browse the world">
       ${loreTypes.map(type=>`<button data-action="world-type" data-type="${type}" aria-pressed="${worldType === type}">${categoryNames[type]}</button>`).join('')}
     </div>`) + [...groups].map(([group,items])=>`<section class="group-list world-group">
       <h2>${esc(group)}</h2>${!term && items[0].intro ? `<p class="muted">${esc(items[0].intro)}</p>` : ''}
-      ${items.map(item=>worldCard(item,localMatches.get(item.id))).join('')}</section>`).join('');
+      ${items.map(item=>item.card).join('')}</section>`).join('');
 }
 function campaignResults(query) {
   const section = selectedSection.encyclopedia;
@@ -2520,7 +2593,8 @@ function renderEncyclopedia() {
   </div>`;
 }
 
-function visitLore(id) {
+function visitLore(id,passageKey = '') {
+  activePassage = passageKey;
   if (id.startsWith('note-')) return worldNoteDialog({dataset:{id:id.slice(5),action:'world-note-open'}});
   const index = current().relationships.findIndex(r=>'rel-'+r.id === id);
   if (index >= 0) return relationshipDetails({dataset:{index}});
@@ -3474,7 +3548,7 @@ case 'world-back': {
   window.scrollTo({top:0,behavior:'instant'});
   break;
 }
-case 'lore-go': visitLore(a.dataset.id); break;
+case 'lore-go': visitLore(a.dataset.id,a.dataset.passage); break;
 case 'atlas-open': openAtlas(a); break;
 case 'atlas-expand': openAtlas(a,true); break;
 case 'atlas-zoom': {
