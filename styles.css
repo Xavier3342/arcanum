@@ -966,3 +966,15 @@ html { -webkit-tap-highlight-color: transparent; }
 .person-filter { justify-self:start; max-width:100%; background:var(--accent-glow); color:var(--accent); }
 .person-filter span { overflow-wrap:anywhere; }
 .person-filter svg { flex:none; }
+
+.lore-search-row #note-filter {
+  flex:0 0 min(46%,154px); min-width:0; padding:8px 28px 8px 12px;
+  background-position:right 8px center; background-color:var(--accent-glow);
+  color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));
+  border-radius:12px; font-size:14px; font-weight:650; text-overflow:ellipsis;
+}
+#note-filter option { background:var(--surface); color:var(--text); }
+@media(max-width:350px) {
+  .lore-search-row:has(#note-filter) { flex-direction:column; }
+  .lore-search-row #note-filter { flex:auto; width:100%; min-height:44px; }
+}

@@ -2223,11 +2223,11 @@ function selectedLinks() {
 }
 const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Relationships:'Relationships'};
 let linkCategory = '', linkPage = 0;
-function categoryPicker(forLinks) {
-  const selected = forLinks ? linkCategory : noteFilter;
-  const types = forLinks ? ['Relationships',...loreTypes] : Object.keys(categoryNames);
-  return `<div class="region-picker note-categories" role="group" aria-label="${forLinks ? 'Link to' : 'Filter notes'}">
-    ${types.map(type=>`<button type="button" data-action="${forLinks ? 'link-category' : 'note-filter'}" data-type="${type}" aria-pressed="${type === selected}">${categoryNames[type]}</button>`).join('')}
+function linkCategoryPicker() {
+  const selected = linkCategory;
+  const types = ['Relationships',...loreTypes];
+  return `<div class="region-picker note-categories" role="group" aria-label="Link to">
+    ${types.map(type=>`<button type="button" data-action="link-category" data-type="${type}" aria-pressed="${type === selected}">${categoryNames[type]}</button>`).join('')}
   </div>`;
 }
 function linkMatches() {
@@ -2292,7 +2292,6 @@ function campaignResults(query) {
     const person = filteredRelationship();
     if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear relationship filter for ${esc(person.name)}">
       ${ico('user')} <span>${esc(person.name)}</span> ${ico('x')}</button>`);
-    result.push(categoryPicker(false));
     const notes = worldNotes().filter(note=>{
       if (person && !note.links?.includes(person.id)) return false;
       const links = noteLinks(note);
@@ -2344,7 +2343,10 @@ function campaignResults(query) {
 function renderEncyclopedia() {
   return `<div class="encyclopedia">${workspaceNav('encyclopedia')}
     <div class="lore-search-row">
-      <input class="input" type="search" id="lore-search" aria-label="Search" placeholder="${selectedSection.encyclopedia === 'notes' ? 'Search notes or links' : 'Search the world'}">
+      <input class="input" type="search" id="lore-search" aria-label="Search" placeholder="${selectedSection.encyclopedia === 'notes' ? 'Search notes' : 'Search the world'}">
+      ${selectedSection.encyclopedia === 'notes' ? `<select id="note-filter" aria-label="Filter notes">
+        ${Object.entries(categoryNames).map(([type,label])=>diceOption(type,noteFilter,type === 'All types' ? type : label)).join('')}
+      </select>` : ''}
     </div>
     <div class="block-stack" id="lore-results">${campaignResults('')}</div>
   </div>`;
@@ -2405,7 +2407,7 @@ function worldNoteDialog(button) {
       <div class="link-picker">
         <span class="field-label">Link to</span>
         <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
-        <div id="link-categories">${categoryPicker(true)}</div>
+        <div id="link-categories">${linkCategoryPicker()}</div>
         <div id="link-options">${linkMatches()}</div>
       </div>
     </div>
@@ -3206,15 +3208,10 @@ case 'clear-person-filter':
   relationshipFilter = '';
   document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
   break;
-case 'note-filter':
-  noteFilter = a.dataset.type;
-  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
-  document.querySelector('#lore-results .note-categories [aria-pressed="true"]')?.focus({preventScroll:true});
-  break;
 case 'link-category':
   linkCategory = linkCategory === a.dataset.type ? '' : a.dataset.type;
   linkPage = 0;
-  document.getElementById('link-categories').innerHTML = categoryPicker(true);
+  document.getElementById('link-categories').innerHTML = linkCategoryPicker();
   document.getElementById('link-options').innerHTML = linkMatches();
   if (linkCategory) document.getElementById('link-categories').scrollIntoView?.({block:'start'});
   break;
@@ -3281,6 +3278,11 @@ default:break;
 }}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
+if (a.id === 'note-filter') {
+  noteFilter = a.value;
+  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
+  return;
+}
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
