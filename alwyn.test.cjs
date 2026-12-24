@@ -1719,9 +1719,11 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   app.click('nav',{screen:'encyclopedia'});
   assert.equal(app.element('page-title').textContent,'Encyclopedia');
   assert.doesNotMatch(app.screen(),/<details|FIVE HUNDRED/);
-  assert.equal(app.screen().match(/data-action="overview-topic"/g).length,4);
+  assert.equal(app.screen().match(/data-action="overview-topic"/g).length,5);
   assert.doesNotMatch(app.screen(),/Warrant/);
-  app.click('workspace-section',{section:'documents'});
+  assert.doesNotMatch(app.screen(),/data-section="documents"/);
+  assert.match(app.screen(),/data-index="4" aria-pressed="false">Docs/);
+  app.click('overview-topic',{index:'4'});
   assert.match(app.screen(),/Emergency Obsidional Warrant/);
   assert.doesNotMatch(app.screen(),/data-action="atlas-open"|class="region-topic"/);
   assert.match(app.screen(),/FIVE HUNDRED/);
@@ -1733,6 +1735,11 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   assert.doesNotMatch(search('osric'),/Lands Across the Sea/);
   assert.match(search('not-a-real-place'),/No matches/);
   assert.match(search(''),/FIVE HUNDRED/);
+  const warrant = app.screen().match(/id="overview-([^"]+)"/)[1];
+  app.click('overview-topic',{index:'0'});
+  assert.match(search('obsidional warrant'),/FIVE HUNDRED/);
+  app.click('lore-go',{id:warrant});
+  assert.match(app.screen(),/aria-pressed="true">Docs[\s\S]*FIVE HUNDRED/);
   app.click('workspace-section',{section:'maps'});
   assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
   assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
@@ -1816,7 +1823,7 @@ test('character world notes link to multiple entries, survive import and support
   assert.deepEqual(Array.from(app.normalizeImported(saved.characters[0]).worldNotes[0].links),note.links);
   const restored = openApp(saved);
   restored.click('nav',{screen:'encyclopedia'});
-  for (const section of ['overview','maps','places','documents','notes']) {
+  for (const section of ['overview','maps','places','notes']) {
     restored.click('workspace-section',{section});
     if (section === 'places') restored.click('lore-go',{id:'free-state-of-vendrel'});
     assert.equal((restored.screen().match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);

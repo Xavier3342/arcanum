@@ -711,7 +711,7 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
-  encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['documents','Documents'],['notes','Notes']],
+  encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Moves']],
   notes: [['relationships', 'Relationships'], ['struggle', 'Struggle'], ['bonds', 'Bonds']],
@@ -2269,9 +2269,11 @@ const regionLabels = {
 let selectedRegion = regions[0]?.id;
 let overviewIndex = 0;
 const overviewLabels = ['Powers','Overseas','Faith','History'];
+const overviewTopics = loreChapters.map((chapter,i)=>({label:overviewLabels[i] || chapter.title, chapters:[chapter]}));
+if (documents.length) overviewTopics.push({label:'Docs',chapters:documents});
 function overviewPicker() {
   return `<div class="region-picker overview-picker" role="group" aria-label="Overview topic">
-    ${loreChapters.map(({title},idx)=>`<button data-action="overview-topic" data-index="${idx}" aria-pressed="${idx === overviewIndex}">${esc(overviewLabels[idx] || title)}</button>`).join('')}
+    ${overviewTopics.map(({label},idx)=>`<button data-action="overview-topic" data-index="${idx}" aria-pressed="${idx === overviewIndex}">${esc(label)}</button>`).join('')}
   </div>`;
 }
 
@@ -2316,8 +2318,8 @@ function campaignResults(query) {
   }
   if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (section === 'overview' && !term) result.push(overviewPicker());
-  const reading = term ? chapters : section === 'documents' ? documents : [loreChapters[overviewIndex]];
-  if (show('overview') || show('documents')) for (const {title,intro,entries} of reading) {
+  const reading = term ? chapters : overviewTopics[overviewIndex].chapters;
+  if (show('overview')) for (const {title,intro,entries} of reading) {
     const all = matches(title) || (intro && matches(intro));
     const rows = entries.filter(item=>all || matches(item.heading+' '+item.body));
     if (!rows.length) continue;
@@ -2374,11 +2376,12 @@ function visitLore(id, fromPicker) {
   if (!item) return;
   closeModal();
   if (item.guide) selectedRegion = id;
-  if (item.section === 'overview') overviewIndex = loreChapters.findIndex(ch=>ch.entries.includes(item));
+  const section = item.section === 'documents' ? 'overview' : item.section;
+  if (section === 'overview') overviewIndex = overviewTopics.findIndex(topic=>topic.chapters.some(ch=>ch.entries.includes(item)));
   screen = 'encyclopedia';
-  selectedSection.encyclopedia = item.section;
+  selectedSection.encyclopedia = section;
   render();
-  const target = document.getElementById((['overview','documents'].includes(item.section) ? 'overview-' : 'lore-') + id);
+  const target = document.getElementById((section === 'overview' ? 'overview-' : 'lore-') + id);
   if (item.guide) {
     if (subject) {
       const paragraph = [...document.querySelectorAll('.region-topic p')].find(p=>p.textContent.includes(subject.name));
@@ -3281,7 +3284,7 @@ case 'world-note-delete':
   break;
 case 'overview-topic': {
   const index = Number(a.dataset.index);
-  if (!loreChapters[index]) break;
+  if (!overviewTopics[index]) break;
   overviewIndex = index;
   render();
   document.querySelector('.overview-picker [aria-pressed="true"]')?.focus({preventScroll:true});

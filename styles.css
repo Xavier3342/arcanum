@@ -887,15 +887,7 @@ html { -webkit-tap-highlight-color: transparent; }
   .encyclopedia .workspace-nav button { font-size:clamp(12px,3.4vw,14px); }
 }
 .encyclopedia { touch-action:pan-y pinch-zoom; }
-.encyclopedia .workspace-nav { flex-wrap:nowrap; gap:2px; }
-.encyclopedia .workspace-nav button { flex:1 0 auto; padding-inline:2px; }
-@media(max-width:390px) {
-  .encyclopedia .workspace-nav button { font-size:12px; }
-}
-@media(max-width:350px) {
-  .encyclopedia .workspace-nav button[data-section="documents"] { font-size:0; }
-  .encyclopedia .workspace-nav button[data-section="documents"]::after { content:"Docs"; font-size:12px; }
-}
+.encyclopedia .workspace-nav { flex-wrap:nowrap; }
 .encyclopedia #lore-search { margin-bottom:14px; }
 .encyclopedia :is(article,.lore-map,.region-guide) { scroll-margin-top:140px; }
 .lore-map button[data-action="atlas-open"] { display:grid; width:100%; gap:12px; background:none; border:0; padding:0; color:var(--text); }
@@ -924,6 +916,11 @@ html { -webkit-tap-highlight-color: transparent; }
 .region-topic p + p { margin-top:12px; }
 @media (max-width:355px) { .region-picker { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
+.overview-picker { grid-template-columns:1.15fr 1.4fr .9fr 1.1fr .85fr; gap:5px; }
+.overview-picker button { font-size:clamp(12px,3.2vw,14px); padding-inline:1px; }
+@media(max-width:345px) {
+  .overview-picker { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
 @media(max-width:440px) { #page-title[data-page="notes"] { font-size:clamp(15px,4.4vw,19px); white-space:normal; line-height:1.12; } }
 
 .lore-search-row { display:flex; gap:8px; margin-bottom:14px; }
