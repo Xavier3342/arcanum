@@ -1882,8 +1882,8 @@ test('note search combines type and linked subjects and removes deleted cross-li
   const id = app.state().characters[0].worldNotes[0].id;
   app.click('world-note-edit');
   assert.doesNotMatch(app.element('modal-content').innerHTML,/link-search|House Lucente/);
-  const filter = app.screen().match(/<select id="note-filter"[\s\S]*?<\/select>/)[0];
-  assert.equal(filter.match(/<option /g).length,6);
+  const filter = app.screen().match(/<details id="note-filter"[\s\S]*?<\/details>/)[0];
+  assert.equal(filter.match(/data-action="choose-note-filter"/g).length,6);
   assert.doesNotMatch(app.screen(),/data-action="note-filter"/);
   app.click('link-category',{type:'Organization'});
   assert.doesNotMatch(app.element('link-options').innerHTML,/Aurelio Lucente/);
@@ -1894,10 +1894,14 @@ test('note search combines type and linked subjects and removes deleted cross-li
   assert.match(app.element('lore-selection').innerHTML,/House Lucente/);
   assert.doesNotMatch(app.element('link-options').innerHTML,/Harrowfall/);
   app.click('link-category',{type:'Organization'});
+  assert.match(app.element('link-options').innerHTML,/class="link-pager"[\s\S]*class="btn" type="button" data-action="link-page" data-page="1"/);
   app.click('link-page',{page:'1'});
   assert.ok(app.element('link-options').innerHTML.includes('note-'+id));
   app.submit('world-note-form',{title:'Secret meeting',type:'Event',body:'At night',['link-note-'+id]:'on','link-subject-house-lucente':'on'});
-  app.change('',{id:'note-filter',value:'Event'});
+  app.element('note-filter').open = true;
+  app.click('choose-note-filter',{type:'Event'});
+  assert.equal(app.element('note-filter').open,false);
+  assert.match(app.element('note-filter').innerHTML,/data-type="Event" aria-pressed="true"/);
   app.input('',{id:'lore-search',value:'New guild'});
   assert.match(app.element('lore-results').innerHTML,/Secret meeting/);
   assert.doesNotMatch(app.element('lore-results').innerHTML,/<strong>New guild/);
@@ -1939,7 +1943,7 @@ test('relationship filter uses exact IDs, combines with types and prelinks new n
   const results = ()=>app.element('lore-results').innerHTML;
   assert.match(results(),/First meeting/);
   assert.doesNotMatch(results(),/Mira Bay/);
-  app.change('',{id:'note-filter',value:'Place'});
+  app.click('choose-note-filter',{type:'Place'});
   assert.doesNotMatch(results(),/First meeting|Mira Bay/);
   app.click('world-note-edit',{id:app.state().characters[0].worldNotes[0].id});
   assert.ok(!app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));

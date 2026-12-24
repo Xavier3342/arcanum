@@ -2240,10 +2240,10 @@ function linkMatches() {
   const size = 6, pages = Math.ceil(choices.length/size);
   return `<div class="region-picker link-grid">
     ${choices.slice(linkPage*size,(linkPage+1)*size).map(item=>`<button type="button" data-action="toggle-link" data-id="${esc(item.id)}" aria-pressed="${draftLinks.has(item.id)}">${draftLinks.has(item.id) ? '✓ ' : ''}${esc(item.name)}${item.id.startsWith('note-') ? ' · Note' : ''}</button>`).join('')}
-  </div>${pages > 1 ? `<div class="flex-spread">
-    <button class="btn tiny" type="button" data-action="link-page" data-page="${linkPage-1}" ${linkPage === 0 ? 'disabled' : ''}>Previous</button>
+  </div>${pages > 1 ? `<div class="link-pager">
+    <button class="btn" type="button" data-action="link-page" data-page="${linkPage-1}" ${linkPage === 0 ? 'disabled' : ''}>Previous</button>
     <span class="muted">${linkPage+1} / ${pages}</span>
-    <button class="btn tiny" type="button" data-action="link-page" data-page="${linkPage+1}" ${linkPage+1 === pages ? 'disabled' : ''}>Next</button>
+    <button class="btn" type="button" data-action="link-page" data-page="${linkPage+1}" ${linkPage+1 === pages ? 'disabled' : ''}>Next</button>
   </div>` : ''}`;
 }
 const noteLinks = note => noteTargets().filter(item => Array.isArray(note.links) && note.links.includes(item.id));
@@ -2341,13 +2341,21 @@ function campaignResults(query) {
   return result.join('') || '<div class="empty">No matches. Try another name or place.</div>';
 }
 
+function noteFilterMenu() {
+  const label = type => type === 'All types' ? type : categoryNames[type];
+  return `<summary aria-label="Filter notes, ${label(noteFilter)}"><span>${label(noteFilter)}</span>${ico('chevron')}</summary>
+    <div class="note-options" role="group" aria-label="Filter notes">
+      ${Object.keys(categoryNames).map(type=>`<button type="button" data-action="choose-note-filter" data-type="${type}" aria-pressed="${type === noteFilter}">
+        ${label(type)}${type === noteFilter ? ico('check') : ''}
+      </button>`).join('')}
+    </div>`;
+}
+
 function renderEncyclopedia() {
   return `<div class="encyclopedia">${workspaceNav('encyclopedia')}
     <div class="lore-search-row">
       <input class="input" type="search" id="lore-search" aria-label="Search" placeholder="${selectedSection.encyclopedia === 'notes' ? 'Search notes' : 'Search the world'}">
-      ${selectedSection.encyclopedia === 'notes' ? `<select id="note-filter" aria-label="Filter notes">
-        ${Object.entries(categoryNames).map(([type,label])=>diceOption(type,noteFilter,type === 'All types' ? type : label)).join('')}
-      </select>` : ''}
+      ${selectedSection.encyclopedia === 'notes' ? `<details id="note-filter">${noteFilterMenu()}</details>` : ''}
     </div>
     <div class="block-stack" id="lore-results">${campaignResults('')}</div>
   </div>`;
@@ -3207,6 +3215,15 @@ case 'relationship-notes':
   render();
   window.scrollTo({top:0,behavior:'instant'});
   break;
+case 'choose-note-filter': {
+  noteFilter = a.dataset.type;
+  const menu = document.getElementById('note-filter');
+  menu.open = false;
+  menu.innerHTML = noteFilterMenu();
+  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
+  menu.querySelector?.('summary')?.focus({preventScroll:true});
+  break;
+}
 case 'clear-person-filter':
   relationshipFilter = '';
   document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
@@ -3280,13 +3297,14 @@ case 'character-switch':if(!db.characters.some(character=>character.id===a.datas
 case 'character-delete':if(db.characters.length<=1){toast('Create another character before deleting the last one.');break;}if(confirm(`Delete ${characterName(currentCharacter())}${c.alwyn?' and all three age sheets':''} ${db.drive?'from this device and your next Drive sync':'from this browser'}? Export a backup first if you want to keep a copy.`)){db.characters=db.characters.filter(x=>x.id!==c.id);db.activeId=db.characters[0].id;save();render();}break;
 default:break;
 }}
+function dismissNoteFilter(event) {
+  const menu = document.querySelector('#note-filter[open]');
+  if (menu && !menu.contains(event.target)) menu.open = false;
+}
+document.addEventListener('pointerdown',dismissNoteFilter);
+document.addEventListener('focusin',dismissNoteFilter);
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
-if (a.id === 'note-filter') {
-  noteFilter = a.value;
-  document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
-  return;
-}
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
   if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
@@ -3474,6 +3492,12 @@ if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new Form
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.querySelector('#note-filter[open]')) {
+    const menu = document.getElementById('note-filter');
+    menu.open = false;
+    menu.querySelector('summary').focus({preventScroll:true});
+    return;
+  }
   if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('select[data-roll-select]:is(:open)')) closeModal();
 });
 // Initial data and offline registration

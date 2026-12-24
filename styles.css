@@ -933,12 +933,12 @@ html { -webkit-tap-highlight-color: transparent; }
 
 .note-categories { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .note-categories button { font-size:clamp(12px,3.2vw,14px); overflow-wrap:anywhere; }
-#link-categories .note-categories { display:flex; flex-wrap:wrap; gap:6px; }
+#link-categories .note-categories { display:flex; flex-wrap:wrap; gap:8px; }
 #link-categories button {
   flex:0 0 auto; max-width:100%; min-height:32px; padding:4px 10px;
   border-radius:999px; font-size:12px; line-height:1.25;
 }
-#link-options .link-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin:9px 0; gap:5px; }
+#link-options .link-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin:12px 0; gap:9px; }
 #link-options .link-grid button {
   min-height:36px; padding:5px 6px; font-size:13px; line-height:1.25; overflow-wrap:anywhere;
 }
@@ -950,7 +950,7 @@ html { -webkit-tap-highlight-color: transparent; }
 
 /* One editor, with the same header and actions for every link category. */
 .modal[data-view="note-editor"] {
-  height:min(86dvh,720px); display:flex; flex-direction:column; overflow:hidden;
+  height:min(92dvh,800px); max-height:100%; display:flex; flex-direction:column; overflow:hidden;
 }
 .modal[data-view="note-editor"] #modal-content,
 #world-note-form { display:flex; flex-direction:column; flex:1; min-height:0; }
@@ -962,18 +962,37 @@ html { -webkit-tap-highlight-color: transparent; }
 #world-note-form .modal-actions .btn { padding-inline:12px; }
 #link-categories { scroll-margin-top:8px; }
 #link-options:not(:empty) { min-height:170px; display:flex; flex-direction:column; }
-#link-options .flex-spread { margin-top:auto; }
+#link-options:has(.link-pager) { min-height:198px; }
+.link-pager { display:grid; grid-template-columns:1fr auto 1fr; gap:12px; align-items:center; margin-top:auto; }
+.link-pager .btn { min-height:48px; padding:8px 4px; font-size:14px; }
+.link-pager .btn:not(:disabled) { background:var(--accent-glow); color:var(--accent); border-color:var(--accent); }
 .person-filter { justify-self:start; max-width:100%; background:var(--accent-glow); color:var(--accent); }
 .person-filter span { overflow-wrap:anywhere; }
 .person-filter svg { flex:none; }
 
-.lore-search-row #note-filter {
-  flex:0 0 min(46%,154px); min-width:0; padding:8px 28px 8px 12px;
-  background-position:right 8px center; background-color:var(--accent-glow);
+.lore-search-row #note-filter { flex:0 0 min(46%,154px); min-width:0; position:relative; }
+#note-filter summary {
+  display:flex; align-items:center; justify-content:space-between; gap:4px; cursor:pointer;
+  padding:8px 10px; min-height:46px; height:100%; background:var(--accent-glow);
   color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));
-  border-radius:12px; font-size:14px; font-weight:650; text-overflow:ellipsis;
+  border-radius:12px; font-size:14px; font-weight:650;
 }
-#note-filter option { background:var(--surface); color:var(--text); }
+#note-filter summary::-webkit-details-marker { display:none; }
+#note-filter summary span { overflow:hidden; text-overflow:ellipsis; }
+#note-filter summary svg { flex:none; transform:rotate(90deg); }
+#note-filter[open] summary svg { transform:rotate(-90deg); }
+#note-filter[open] summary { border-color:var(--accent); }
+.note-options {
+  position:absolute; top:calc(100% + 6px); right:0; z-index:12;
+  width:max(100%,206px); max-height:50dvh; overflow:auto; padding:6px;
+  background:var(--surface); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow);
+}
+.note-options button {
+  display:flex; align-items:center; justify-content:space-between; width:100%; min-height:46px;
+  padding:9px 12px; color:var(--text); background:transparent; border:0; border-radius:9px; font-size:15px;
+}
+.note-options button:hover { background:var(--surface-2); }
+.note-options button[aria-pressed="true"] { color:var(--accent); background:var(--accent-glow); font-weight:650; }
 @media(max-width:350px) {
   .lore-search-row:has(#note-filter) { flex-direction:column; }
   .lore-search-row #note-filter { flex:auto; width:100%; min-height:44px; }
