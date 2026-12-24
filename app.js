@@ -1224,6 +1224,53 @@ function renderRules() {
     </section>`;
 }
 
+// Score exact and partial text first. Compare whole words for semantic matches
+// so short prefixes and unknown names never expand into unrelated terms.
+const vectors = new Map(Object.entries(window.ARCANUM_VECTORS || {}).map(([word,v])=>{
+  const length = Math.hypot(...v);
+  return [word,v.map(n=>n/length)];
+}));
+function searchScore(query) {
+  const term = query.trim().toLowerCase();
+  if (!term) return ()=>1;
+  const parts = term.match(/[\p{L}\p{N}]+/gu) || [];
+  const weights = parts.slice(0,13).map(word=>{
+    const scores = new Map([[word,1]]);
+    const vector = vectors.get(word);
+    if (vector && word.length >= 3) for (const [other,v] of vectors) {
+      if (other === word) continue;
+      const cosine = v.reduce((sum,n,i)=>sum+n*vector[i],0);
+      if (cosine >= .81) scores.set(other,cosine);
+    }
+    return scores;
+  });
+  return (name,body)=>{
+    const title = String(name || '').toLowerCase();
+    if (title === term) return 5;
+    if (title.includes(term)) return 4;
+    const text = title+' '+body.toLowerCase();
+    if (text.includes(term)) return 3;
+    if (!weights.length || weights.length > 12) return 0;
+    const tokens = text.match(/[\p{L}\p{N}]+/gu) || [];
+    let score = 0;
+    for (const alternatives of weights) {
+      let best = 0;
+      for (const token of tokens) {
+        const weight = alternatives.get(token);
+        if (weight && weight > best) best = weight;
+        if (best === 1) break;
+      }
+      if (!best) return 0;
+      score += best;
+    }
+    return score/weights.length;
+  };
+}
+function ranked(items,score) {
+  return items.map(item=>({item,value:score(item)})).filter(row=>row.value)
+    .sort((a,b)=>b.value-a.value).map(row=>row.item);
+}
+
 function rulesResults() {
   const category = playRulesCategory, family = playRulesFamily;
   if (category === 'Your moves') {
@@ -1231,10 +1278,13 @@ function rulesResults() {
   }
   if (category === 'Class moves') return characterClassMoves(current());
   const groups = playReferenceGroups[category];
-  const matches = tableReference.filter(entry => visibleReference(entry,current()) &&
+  const eligible = tableReference.filter(entry => visibleReference(entry,current()) &&
     (groups ? groups.includes(entry.group) : category === 'All' || entry.category === category) &&
-    (family === 'All' || entry.family === family) &&
-    (category !== 'Equipment' || [entry.name, entry.group, entry.body, ...entry.item?.tags || []].join(' ').toLowerCase().includes(equipmentQuery.trim().toLowerCase())));
+    (family === 'All' || entry.family === family));
+  const score = searchScore(equipmentQuery);
+  const matches = category === 'Equipment' && equipmentQuery.trim()
+    ? ranked(eligible,entry=>score(entry.name,[entry.group,entry.body,...entry.item?.tags || []].join(' ')))
+    : eligible;
   return `<p class="small muted">${matches.length} matching entries</p><div class="reference-grid">${matches.map(entry => referenceButton(entry)).join('')
     || '<div class="empty">No matching rules.</div>'}</div>`;
 }
@@ -2372,21 +2422,35 @@ function worldArticle(entry) {
       ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
     </section>`;
 }
-function worldDirectory(term) {
+function worldDirectory(term,score,related) {
   const currentEntry = worldById.get(worldEntry);
   if (currentEntry && !term) return worldArticle(currentEntry);
   const groups = new Map();
   const localMatches = new Map();
+  const scores = new Map();
   if (term) for (const site of worldIndex) {
     const region = placeRegion(site);
-    if (region && (site.name+' '+(subjectDescriptions[site.name] || '')).toLowerCase().includes(term)) {
+    if (!region) continue;
+    const value = score(site.name,subjectDescriptions[site.name] || '');
+    if (value > (scores.get(region.id) || 0)) {
+      scores.set(region.id,value);
       localMatches.set(region.id,site);
     }
   }
-  for (const item of worldIndex) {
-    if (placeRegion(item) || (!term && item.type !== worldType)) continue;
-    if (term && !localMatches.has(item.id) && ![item.name,subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
-      ...(item.guide?.topics.flat(2) || [])].join(' ').toLowerCase().includes(term)) continue;
+  const entries = worldIndex.filter(item=>!placeRegion(item) && (term || item.type === worldType));
+  const results = !term ? entries : ranked(entries,item=>{
+    const value = score(item.name,[subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
+      ...(item.guide?.topics.flat(2) || [])].join(' '));
+    const local = scores.get(item.id) || 0;
+    if (value > local) localMatches.delete(item.id);
+    scores.set(item.id,Math.max(value,local));
+    return scores.get(item.id);
+  });
+  for (const item of results) {
+    if (term && scores.get(item.id) < 1) {
+      related.push(worldCard(item,localMatches.get(item.id)));
+      continue;
+    }
     const group = term ? categoryNames[item.type] : item.group;
     if (!groups.has(group)) groups.set(group,[]);
     groups.get(group).push(item);
@@ -2400,36 +2464,38 @@ function worldDirectory(term) {
 function campaignResults(query) {
   const section = selectedSection.encyclopedia;
   const term = query.trim().toLowerCase();
-  const matches = text => text.toLowerCase().includes(term);
+  const score = searchScore(term);
   const show = key => section !== 'notes' && (term || section === key);
   const result = [];
   if (section === 'notes') {
     const person = filteredRelationship();
     if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear relationship filter for ${esc(person.name)}">
       ${ico('user')} <span>${esc(person.name)}</span> ${ico('x')}</button>`);
-    const notes = worldNotes().filter(note=>{
+    const notes = ranked(worldNotes(),note=>{
       if (person && !note.links?.includes(person.id)) return false;
       const links = noteLinks(note);
       const included = noteFilter === 'All types' || note.type === noteFilter ||
         (noteFilter === 'Relationships' && links.some(item=>item.type === 'Relationship'));
-      return included && matches([note.title,note.body,note.type,...links.map(item=>item.name)].join(' '));
+      return included && score(note.title,[note.body,note.type,...links.map(item=>item.name)].join(' '));
     });
     result.push(`<section class="group-list">
       <div class="flex-spread"><strong>My notes · ${notes.length}</strong><button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button></div>
       ${notes.map(note=>noteRow(note)).join('') || (term || noteFilter !== 'All types' ? '<div class="empty">No matching notes.</div>' : person ? '<div class="empty">No linked notes yet. Add a note to link it to this relationship.</div>' : '<div class="empty">Save a note for this character and link it to the world.</div>')}
     </section>`);
   }
-  if (show('maps')) for (const map of loreMaps) {
-    if (!matches(map.name+' '+map.caption)) continue;
-    result.push(`<section class="card lore-map" id="lore-${map.id}">
+  const related = [];
+  if (show('maps')) for (const map of ranked(loreMaps,map=>score(map.name,map.caption || ''))) {
+    const destination = score(map.name,map.caption || '') < 1 ? related : result;
+    destination.push(`<section class="card lore-map" id="lore-${map.id}">
       <button data-action="atlas-open" data-id="${map.key}" aria-haspopup="dialog">
         <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
       </button>${linkedNoteButton(map)}<p class="small muted">${esc(map.caption)}</p></section>`);
   }
   if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (show('world')) {
-    const directory = worldDirectory(term);
+    const directory = worldDirectory(term,score,related);
     if (directory) result.unshift(directory);
+    if (related.length) result.push(`<section class="group-list world-group"><h2>Related results</h2>${related.join('')}</section>`);
   }
   return result.join('') || '<div class="empty">No matches. Try another name or place.</div>';
 }

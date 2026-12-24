@@ -30,7 +30,7 @@ function openApp(saved = null, random = Math.random) {
     FormData: class { constructor(node) { return new Map(Object.entries(node.fields)); } },
     setTimeout: () => 1, clearTimeout() {}, confirm: () => true,
   };
-  for (const file of ['./rules-data.js', './reference-data.js', './campaign.js']) {
+  for (const file of ['./rules-data.js', './reference-data.js', './campaign.js', './word2vec.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
   }
   vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported}; })();'), context);
@@ -2109,4 +2109,41 @@ test('Encyclopedia shortcuts prelink the specific subject and preserve the artic
   app.click('open-notes');
   app.click('world-note-edit');
   assert.doesNotMatch(app.element('modal-content').innerHTML,/name="link-/);
+});
+
+test('offline Word2Vec expands gear and world vocabulary while respecting family filters',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'play'});
+  app.click('workspace-section',{section:'moves'});
+  app.click('rules-category',{category:'Equipment'});
+  const gear = value=>{
+    app.input('',{id:'equipment-search',value});
+    return app.element('rules-results').innerHTML;
+  };
+  assert.match(gear('knife'),/>Dagger</);
+  assert.match(gear('healing elixir'),/>Potion of healing</);
+  app.change('',{id:'rules-family',value:'Armor'});
+  assert.doesNotMatch(gear('knife'),/>Dagger</);
+  app.click('nav',{screen:'encyclopedia'});
+  app.input('',{id:'lore-search',value:'harbour'});
+  assert.match(app.element('lore-results').innerHTML,/Port Vendrel/);
+  app.input('',{id:'lore-search',value:'atlas'});
+  assert.match(app.element('lore-results').innerHTML,/World map/);
+});
+
+test('notes rank literal matches above related words and keep type filters',()=>{
+  const app = bardApp();
+  app.click('open-notes');
+  for (const [title,type] of [['Knife','Info'],['Dagger','Place'],['Sailor','Person']]) {
+    app.click('world-note-edit');
+    app.submit('world-note-form',{title,type,body:''});
+  }
+  app.input('',{id:'lore-search',value:'knife'});
+  const result = ()=>app.element('lore-results').innerHTML;
+  assert.match(result(),/Knife[\s\S]*Dagger/);
+  assert.doesNotMatch(result(),/Sailor/);
+  app.element('lore-search').value='knife';
+  app.click('choose-note-filter',{type:'Place'});
+  assert.match(result(),/Dagger/);
+  assert.doesNotMatch(result(),/Knife|Sailor/);
 });
