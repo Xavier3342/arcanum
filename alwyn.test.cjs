@@ -1636,13 +1636,17 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   app.click('relationship-open',{index:'0'});
   const profile = app.element('modal-content').innerHTML;
   assert.match(profile,/Old friend[\s\S]*Bond · Rivals/);
-  assert.doesNotMatch(profile,/history-form|What happened/);
+  assert.doesNotMatch(profile,/history-form|What happened|<details|Always a Competition/);
+  assert.match(profile,/data-action="relationship-bond" data-id="bond-rivals"/);
   assert.match(profile,/aria-label="Edit relationship"/);
   assert.equal(profile.match(/data-action="relationship-depth"/g).length,4);
   app.click('relationship-depth',{index:'0',depth:'3'});
   assert.equal(app.state().characters[0].relationships[0].depth,3);
   assert.match(app.element('profile-depth').innerHTML,/data-depth="3" aria-pressed="true"/);
   app.click('relationship-depth',{index:'0',depth:'2'});
+  app.click('relationship-bond',{id:'bond-rivals'});
+  assert.match(app.screen(),/Rivals[\s\S]*Kai/);
+  assert.equal(app.element('modal-title').textContent,'Rivals');
   assert.match(app.element('modal-content').innerHTML,/Always a Competition/);
   const saved = app.state();
   assert.equal(app.normalizeImported(saved.characters[0]).relationships[0].bondId,'bond-rivals');
@@ -1655,7 +1659,7 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   assert.doesNotMatch(restored.screen(),/Rivals|Old friend/);
   restored.click('relationship-open',{index:'0'});
   assert.match(restored.element('modal-content').innerHTML,/Old friend/);
-  assert.doesNotMatch(restored.element('modal-content').innerHTML,/Bond ·/);
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/Bond ·|relationship-bond/);
   assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2,id:saved.characters[0].relationships[0].id}]);
 });
 
@@ -1974,4 +1978,18 @@ test('top bar adds a note in place and only inherits filters while viewing Notes
     assert.equal(app.state().characters[0].worldNotes[0].title,screen);
     assert.equal(app.screen(),before);
   }
+});
+
+test('a profile opened from Encyclopedia links straight to Champions in Bonds',()=>{
+  const app = bardApp();
+  app.submit('relationship-form',{name:'Mira',depth:'3',bondId:'bond-champions'},{index:''});
+  const rel = app.state().characters[0].relationships[0];
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('lore-go',{id:'rel-'+rel.id});
+  assert.match(app.element('modal-content').innerHTML,/data-action="relationship-bond" data-id="bond-champions"/);
+  app.click('relationship-bond',{id:rel.bondId});
+  assert.equal(app.element('modal-title').textContent,'Champions');
+  assert.match(app.element('modal-content').innerHTML,/One Vision/);
+  app.click('close-modal');
+  assert.match(app.screen(),/Champions[\s\S]*Mira/);
 });

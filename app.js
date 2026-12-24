@@ -2934,11 +2934,9 @@ function relationshipDetails(button) {
       <button class="icon-btn" aria-label="Edit relationship" data-action="relationship-edit" data-index="${index}">${ico('edit')}</button>
     </div>
     <div><span class="field-label">Depth</span><div id="profile-depth">${depthPicker(rel,index)}</div></div>
-    ${bond ? `<details class="bond-rules"><summary>Bond · ${esc(bond.name)}</summary>
-      <div class="reference-body">${referenceText(bond.body)}
-      ${bond.notes ? referenceText(bond.notes) : ''}
-      <div id="limit-controls">${limitsFor(bond,c).map(limitRow).join('')}</div></div>
-    </details>` : ''}
+    ${bond ? `<button class="ledger-row" data-action="relationship-bond" data-id="${esc(bond.id)}" aria-haspopup="dialog">
+      <strong>Bond · ${esc(bond.name)}</strong><span></span>${ico('chevron')}
+    </button>` : ''}
     <button class="ledger-row" data-action="relationship-notes" data-id="${esc(target.id)}">
       <strong>View notes</strong>${pill(count,'accent')}${ico('chevron')}
     </button>
@@ -3206,6 +3204,18 @@ case 'spell-edit':rememberLibrary(a);spellModal(a.dataset.id);break;
 case 'spell-delete':if(confirm('Delete this spell from your spellbook?')){c.spells=c.spells.filter(s=>s.id!==a.dataset.id);save();closeModal();render();}break;
 case 'path':pathToggle(a.dataset.path);break;
 case 'move':{const p=PATHS.find(p=>p.id===a.dataset.path);if(!p||!hasPath(c,p.id))return;const id=a.dataset.move;if(c.moves.includes(id))c.moves=c.moves.filter(x=>x!==id);else c.moves.push(id);save();render();break;}
+case 'relationship-bond': {
+  const bond = relationshipBonds.find(entry=>entry.id === a.dataset.id);
+  if (!bond) break;
+  closeModal();
+  screen = 'notes';
+  selectedSection.notes = 'bonds';
+  render();
+  const row = document.querySelector(`.journal-layout [data-action="reference-open"][data-id="${bond.id}"]`);
+  row?.scrollIntoView({block:'center',behavior:'instant'});
+  openReference(bond.id,row);
+  break;
+}
 case 'relationship-notes':
   closeModal();
   relationshipFilter = a.dataset.id;
