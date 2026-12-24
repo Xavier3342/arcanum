@@ -1427,6 +1427,33 @@ function referenceOutcomeCard(range, content, action = '') {
     (label ? ' \u00b7 ' + label : '') + action + '</h3>' + content + '</section>';
 }
 
+// Preserve printed order, including follow-up rules and choices under each effect.
+function struggleRules(body) {
+  const effects = [];
+  const intro = [];
+  for (const line of body.split(/\r?\n/)) {
+    const match = line.match(/^(.+?)\s+(\(\+\)\(-\)|\(\+-\)|\([+-]\))\s*—\s*(.*)$/);
+    if (match) {
+      const [,name,sign,text] = match;
+      effects.push({name,sign,lines:[text]});
+    } else {
+      (effects.at(-1)?.lines || intro).push(line.replace(/^◆ /,'• '));
+    }
+  }
+  const styles = {
+    '(+)':['hit','+','Benefit'],
+    '(-)':['miss','−','Drawback'],
+    mixed:['partial','±','Benefit and drawback']
+  };
+  return referenceParagraphs(intro.join('\n')) + effects.map(({name,sign,lines})=>{
+    const [style,symbol,label] = styles[sign] || styles.mixed;
+    return `<section class="reference-outcome ${style}">
+      <h3><span aria-label="${label}">${symbol}</span> ${esc(name)}</h3>
+      ${referenceParagraphs(lines.join('\n'))}
+    </section>`;
+  }).join('');
+}
+
 function referenceText(body) {
   const {intro, outcomes} = referenceSections(body);
   const paragraphs = text => text.split(/\n\n+/).filter(Boolean).map(referenceParagraphs).join('');
@@ -1679,7 +1706,7 @@ function openReference(id, trigger) {
   modal(entry.name, `<div class="reference-dialog">
     <p class="small muted">${esc(entry.ability ? entry.group + ' · ' + entry.ability : entry.group)}</p>
     ${chips.length ? `<div class="pillbar">${chips.map(chip => pill(chip)).join('')}</div>` : ''}
-    <div class="reference-body">${referenceText(roll)}</div>
+    <div class="reference-body">${entry.group === 'Struggle' ? struggleRules(roll) : referenceText(roll)}</div>
     ${passive ? `<section class="reference-body reference-notes">
       <h3>Once per scene · No roll</h3>
       ${referenceText(passive)}
@@ -1814,7 +1841,7 @@ function journalStruggle(c) {
       ${limits.map(l=>`<div class="struggle-use"><span>${esc(l.label)} ${l.left ? 'available' : 'used'} this ${l.period}</span>
         <button class="btn" data-action="limit-use" data-key="${esc(l.key)}">${l.left ? 'Use' : 'Reset'}</button></div>`).join('')}`}
     <details ${guide ? '' : 'open'}><summary>Full rules & prompts</summary>
-      <div class="reference-body">${referenceParagraphs(rules)}</div>
+      <div class="reference-body">${struggleRules(rules)}</div>
       ${amnesia ? '<p>When you resolve Amnesia, Level Up, keep marked XP and lose its benefits and drawbacks.</p>' : ''}
     </details>
     ${struggle.prompts ? `<div><strong>Answers to the prompts</strong><p class="record-details">${esc(struggle.prompts)}</p></div>` : ''}

@@ -2210,3 +2210,24 @@ test('sheet name is edited only through the pencil dialog',()=>{
   assert.match(app.screen(),/Kai &amp; Mira/);
   assert.equal(openApp(app.state()).state().characters[0].name,'Kai & Mira');
 });
+
+test('every Struggle shows signed effect cards in Rules and the journal',()=>{
+  const app = bardApp();
+  const data = {window:{}};
+  vm.runInNewContext(fs.readFileSync(require.resolve('./reference-data.js'),'utf8'),data);
+  const entries = data.window.ARCANUM_REFERENCE.filter(e=>e.group==='Struggle');
+  assert.equal(entries.length,23);
+  for (const {id,body} of entries) {
+    const signs = body.split('\n').filter(line=>line.includes(')') && line.includes(' —')).map(line=>line.split(' —')[0].trim().split(' ').at(-1));
+    const expected = signs.map(sign=>sign==='(+)' ? 'hit' : sign==='(-)' ? 'miss' : 'partial');
+    const cards = html=>[...html.matchAll(/class="reference-outcome (\w+)"/g)].map(m=>m[1]);
+    app.click('reference-open',{id});
+    const html = app.element('modal-content').innerHTML;
+    assert.deepEqual(cards(html),expected,id);
+    assert.match(html,/Questions/);
+    if (id==='struggle-amnesia') assert.match(html,/±<\/span> Shards[\s\S]*5 Memories/);
+    if (id==='struggle-emotionally-scarred') assert.match(html,/Instincts[\s\S]*Fight:[\s\S]*Flee:[\s\S]*Freeze:/);
+    app.click('reference-track-struggle',{id});
+    assert.deepEqual(cards(app.screen().split('Full rules & prompts').at(-1)),expected,id);
+  }
+});
