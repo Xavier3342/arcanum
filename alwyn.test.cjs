@@ -64,8 +64,8 @@ function openApp(saved = null, random = Math.random) {
     input(selector, values) {
       events.get('input')({target: {matches: candidate => candidate === selector, ...values}});
     },
-    submit(id, fields, dataset = {}) {
-      events.get('submit')({preventDefault() {}, target: {id, fields, dataset}});
+    submit(id, fields, dataset = {}, submitter = null) {
+      events.get('submit')({preventDefault() {}, submitter, target: {id, fields, dataset}});
     },
   };
 }
@@ -179,31 +179,12 @@ test('top bar roller offers each rollable core move and shows its outcome', () =
   assert.match(content(), /Partial success.*fleeting opportunity/s);
 });
 
-test('quick roller has a Damage tab and retains results across navigation', () => {
-  const kid = openApp().fresh('Alwyn');
-  const spell = kid.spells.find(entry => entry.name === 'Arcane Dart');
-  const app = openApp({characters: [kid], activeId: kid.id}, () => 0.5);
-  app.click('nav', {screen: 'magic'});
+test('quick roller opens directly on the normal roll',()=>{
+  const app = bardApp();
   app.click('quick-roll');
-  const content = app.element('modal-content').innerHTML;
-  assert.match(content, /id="quick-roll-tab-roll".*id="quick-roll-tab-damage"/s);
-  assert.match(content, /id="quick-roll-panel-damage" hidden/);
-  app.click('roller-tab', {tab: 'damage'});
-  assert.equal(app.element('quick-roll-panel-roll').hidden, true);
-  assert.equal(app.element('quick-roll-panel-damage').hidden, false);
-  app.change('', {id: 'quick-damage-preset', value: 'spell:' + spell.id});
-  assert.match(app.element('quick-roll-panel-damage').innerHTML, /name="formula" value="1d4"/);
-  app.submit('quick-damage-form', {formula: '1d4', mode: 'maximum'});
-  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">4<.*Maximum/s);
-  app.click('roller-tab', {tab: 'roll'});
-  app.change('', {id: 'quick-dice-type', value: 'custom'});
-  app.click('roller-tab', {tab: 'damage'});
-  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">4</);
-  app.click('close-modal');
-  assert.match(app.screen(), /Spellbook/);
-  app.click('nav', {screen: 'play'});
-  app.click('quick-roll');
-  assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">4</);
+  const html = app.element('modal-content').innerHTML;
+  assert.match(html,/quick-dice-type/);
+  assert.doesNotMatch(html,/roller-nav|quick-damage|panel-damage/);
 });
 
 test('mobile workspace switches preserve spell filters, move lists, and move rolls', () => {
@@ -507,13 +488,7 @@ test('a spell can save a damage formula and roll separately from weapon moves', 
   app.change('', {id: 'dice-type', value: 'move-trade-blows'});
   assert.doesNotMatch(app.screen(), /data-action="trade-damage"/);
   app.click('quick-roll');
-  app.submit('quick-damage-form', {formula: 'd8+2', mode: 'minimum'});
-  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">3</);
-  app.submit('play-roll-form', {choice: 'STR', extra: 'normal'}, {id: 'move-trade-blows'});
-  app.click('quick-roll');
-  assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">3</);
-  app.submit('quick-damage-form', {formula: '0d6', mode: 'normal'});
-  assert.match(app.element('quick-damage-form-result').textContent, /Choose the damage dice/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/quick-damage-form/);
   assert.equal(app.state().characters[0].hp, kid.hp);
 });
 
@@ -590,35 +565,17 @@ test('permanent conditions belong to one age and survive clearing, camp, outburs
   assert.match(app.element('play-roll-result').innerHTML,/Discarded die/);
 });
 
-test('Quick Roll rolls saved and legacy spell damage and remembers chosen dice', () => {
+test('spell damage remains available in the spell roller',()=>{
   const kid=openApp().fresh('Alwyn');
   const spell=kid.spells.find(spell=>spell.name==='Arcane Dart');
   const app=openApp({characters:[kid],activeId:kid.id},()=>0.5);
-  app.click('nav',{screen:'play'});
-  app.click('quick-roll');
-  assert.doesNotMatch(app.element('modal-content').innerHTML, /<optgroup|Attack spells|Equipped weapons/);
-  assert.match(app.element('modal-content').innerHTML,/>Arcane Dart · 1d4<\/option>/);
-  app.change('',{id:'quick-damage-preset',value:'spell:'+spell.id});
-  assert.match(app.element('quick-roll-panel-damage').innerHTML,/name="formula" value="1d4"/);
-  assert.match(app.element('quick-roll-panel-damage').innerHTML,/<option value="4" selected>d4<\/option>/);
-  app.submit('quick-damage-form',{formula:'2d4+1',mode:'normal'});
-  assert.match(app.element('quick-damage-form-result').innerHTML, /class="dice-result">7</);
-  assert.equal(app.state().characters[0].spells.find(entry=>entry.id===spell.id).damage,spell.damage);
-  app.submit('play-roll-form', {source: 'INT', mag: '0', extra: 'normal'}, {id: 'move-cast-a-spell'});
-  app.click('quick-roll');
-  assert.match(app.element('modal-content').innerHTML, /id="quick-damage-form-result"[^>]*><strong class="dice-result">7</);
   app.click('spell-open',{id:spell.id});
   app.click('spell-roll-open',{id:spell.id});
   assert.match(app.element('modal-content').innerHTML,/name="formula" value="1d4"/);
-  app.click('close-modal');
-  app.click('forget', {school: 'Evocation'});
-  app.click('quick-roll');
-  assert.doesNotMatch(app.element('modal-content').innerHTML, /Arcane Dart|School unavailable|id="quick-damage-form-result"[^>]*><strong/);
-  assert.match(app.element('modal-content').innerHTML, /name="formula" value="1d6"/);
-  app.click('remember', {school: 'Evocation'});
-  app.click('quick-roll');
-  assert.match(app.element('modal-content').innerHTML, />Arcane Dart · 1d4<\/option>/);
-  assert.match(app.element('modal-content').innerHTML, /name="formula" value="1d6"/);
+  app.submit('spell-damage-form',{formula:'d8+2',mode:'minimum'});
+  assert.match(app.element('spell-damage-form-result').innerHTML,/class="dice-result">3</);
+  app.submit('spell-damage-form',{formula:'0d6',mode:'normal'});
+  assert.match(app.element('spell-damage-form-result').textContent,/Choose the damage dice/);
 });
 
 test('dice selectors contain only 1–5 dice and −1 to +5 without option groups', () => {
@@ -637,12 +594,12 @@ test('dice selectors contain only 1–5 dice and −1 to +5 without option group
   check(quickRoll, /<select name="count" data-roll-select>([\s\S]*?)<\/select>/, /<select name="modifier" data-roll-select>([\s\S]*?)<\/select>/);
   const freeSides = quickRoll.match(/<select name="sides" data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(freeSides), [3, 4, 6, 8, 10, 12, 20]);
-  app.click('quick-roll');
+  app.click('spell-edit');
   check(app.element('modal-content').innerHTML, /<select data-damage-count data-roll-select>([\s\S]*?)<\/select>/, /<select data-damage-modifier data-roll-select>([\s\S]*?)<\/select>/);
   const damageSides = app.element('modal-content').innerHTML.match(/<select data-damage-sides data-roll-select>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual(values(damageSides), [3, 4, 6, 8, 10, 12, 20]);
-  app.submit('quick-damage-form', {formula: '6d6', mode: 'normal'});
-  assert.match(app.element('quick-damage-form-result').textContent, /Choose up to 5 dice/);
+  app.submit('spell-damage-form', {formula: '6d6', mode: 'normal'});
+  assert.match(app.element('spell-damage-form-result').textContent, /Choose up to 5 dice/);
 });
 
 test('Play tools and the top bar share move choices, inputs, and outcomes', () => {
@@ -696,11 +653,9 @@ test('legacy Alwyn gear migrates once and only equipped items grant effects or p
   assert.equal(get('Charm Bow').uses, 2);
   assert.deepEqual(get('Charm Bow').keywords, ['#precise', '#far']);
   app.click('nav', {screen: 'play'});
-  app.click('quick-roll');
+  app.click('trade-damage',{total:'8'});
   assert.match(app.element('modal-content').innerHTML, /Small acupuncture needles · 1d4/);
   assert.match(app.element('modal-content').innerHTML, /Charm Bow · 1d8/);
-  app.change('', {id: 'quick-damage-preset', value: 'weapon:charm-bow'});
-  assert.match(app.element('quick-roll-panel-damage').innerHTML, /name="formula" value="1d8"/);
   app.click('close-modal');
   app.change('', {id: 'dice-type', value: 'move-pull-strings'});
   app.submit('play-roll-form', {extra: 'normal'}, {id: 'move-pull-strings'});
@@ -709,7 +664,7 @@ test('legacy Alwyn gear migrates once and only equipped items grant effects or p
   assert.equal(app.state().characters[0].hp, 9);
   app.submit('character-record-form', {name: 'Charm Bow', equipped: 'false', weapon: 'true',
     damage: '1d8', 'bonus-CHA': '2'}, {key: 'inventory', id: 'charm-bow'});
-  app.click('quick-roll');
+  app.click('trade-damage',{total:'8'});
   assert.doesNotMatch(app.element('modal-content').innerHTML, /Charm Bow · 1d8/);
   app.click('close-modal');
   app.submit('play-roll-form', {extra: 'normal'}, {id: 'move-pull-strings'});
@@ -1100,24 +1055,20 @@ test('noncasters start on Trade Blows and gain Spellbook from actual magic acces
   }
 });
 
-test('Trade Blows shows a single damage result with equipped weapon and outcome', () => {
-  const app = bardApp();
-  for (const [total,label,choice,value,mode] of [
-    [6,'Inflict minimum damage','0',2,'Minimum'],[6,'Suffer maximum damage','1',6,''],
-    [8,'Mark a Condition','0',6,''],[10,'Inflict maximum damage','0',9,'Maximum'],
-    [10,'Suffer minimum damage','1',6,''],[10,'Ally gets opportunity','2',6,''],
-  ]) {
+test('Trade Blows rolls immediately and only offers maximum on 10+',()=>{
+  const app=bardApp();
+  for (const total of [6,7,9,10,12]) {
     app.click('trade-damage',{total:String(total)});
-    const html = app.element('modal-content').innerHTML;
-    assert.ok(html.includes(label));
+    const html=app.element('modal-content').innerHTML;
+    assert.doesNotMatch(html,/Outcome choice|name="outcome"|id="exchange-roll" disabled/);
+    assert.equal(html.includes('Max Damage'),total>=10);
     assert.match(html,/value="cane" selected>Sword cane · 1d8\+1/);
-    assert.match(html,/id="trade-custom" hidden/);
-    assert.doesNotMatch(html,/name="outgoing"|name="incoming"|Foe damage|Your damage/);
-    app.submit('exchange',{weapon:'cane',outcome:choice},{total});
+    app.submit('exchange',{weapon:'cane'},{total});
+    assert.match(app.element('exchange-result').innerHTML,/class="dice-result">6</);
+    app.submit('exchange',{weapon:'cane'},{total},{value:'maximum'});
     const result=app.element('exchange-result').innerHTML;
-    assert.ok(result.includes('Damage inflicted'));
-    assert.ok(result.includes('class="dice-result">'+value+'</strong>'));
-    assert.ok(!mode||result.includes(mode));
+    if(total>=10) assert.match(result,/class="dice-result">9<.*Maximum/s);
+    else assert.match(result,/trade-placeholder/);
   }
 });
 
@@ -1131,9 +1082,9 @@ test('Trade Blows supports the same custom dice controls and excludes unequipped
   assert.match(html,/name="count" data-roll-select/);
   assert.match(html,/name="sides" data-roll-select/);
   assert.match(html,/name="modifier" data-roll-select/);
-  app.submit('exchange',{weapon:'custom',outcome:'0',count:'2',sides:'8',modifier:'3'},{total:'10'});
+  app.submit('exchange',{weapon:'custom',count:'2',sides:'8',modifier:'3'},{total:'10'},{value:'maximum'});
   assert.match(app.element('exchange-result').innerHTML,/class="dice-result">19<\/strong>/);
-  app.submit('exchange',{weapon:'custom',outcome:'',count:'2',sides:'8',modifier:'3'},{total:'10'});
+  app.submit('exchange',{weapon:'custom',count:'0',sides:'8',modifier:'3'},{total:'10'});
   assert.match(app.element('exchange-result').innerHTML,/trade-placeholder/);
   assert.equal(app.element('exchange-roll').disabled,true);
   app.submit('character-record-form',{name:'Sword cane',equipped:'false',weapon:'true',damage:'1d8+1'},

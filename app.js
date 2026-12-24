@@ -132,7 +132,7 @@ let castTrigger;
 let libraryTrigger;
 let libraryReturn;
 let hideUnavailable = false;
-let playDamage = {}, playDamagePreset = '', pathClassFilter = '', pathOnly = '', growthSection = 'paths', equipmentQuery = '', toolOwner = '';
+let pathClassFilter = '', pathOnly = '', growthSection = 'paths', equipmentQuery = '', toolOwner = '';
 const spellCategories = ['Defense', 'Mobility', 'Control', 'Attack', 'Utility', 'Other'];
 const diceSides = [3, 4, 6, 8, 10, 12, 20];
 const currentCharacter=()=>db.characters.find(c=>c.id===db.activeId)||db.characters[0];
@@ -816,12 +816,6 @@ function bestAttack(c) {
   return difference > 0 ? 'STR' : difference < 0 ? 'DEX' : '';
 }
 
-function tradeChoices(total) {
-  if (total >= 10) return [['Inflict maximum damage','maximum'], ['Suffer minimum damage','normal'], ['Ally gets opportunity','normal']];
-  if (total >= 7) return [['Mark a Condition','normal'], ['Foe gets opportunity','normal'], ['Lose or break something','normal']];
-  return [['Inflict minimum damage','minimum'], ['Suffer maximum damage','normal']];
-}
-
 function tradeWeapons(c) {
   return c.inventory.filter(i => i.equipped && i.weapon && parseDamageFormula(i.damage));
 }
@@ -843,7 +837,6 @@ function tradeResult(result, formula) {
 function openTrade(total) {
   if (!Number.isFinite(total)) return;
   const weapons = tradeWeapons(current());
-  const choices = tradeChoices(total);
   const selected = weapons[0]?.id || 'custom';
   const presets = weapons.map(i => diceOption(i.id, selected, i.name+' · '+i.damage)).join('') + diceOption('custom',selected,'Custom dice');
   modal('Trade Blows · '+total, `<form id="exchange" class="trade-form" data-total="${total}">
@@ -851,21 +844,22 @@ function openTrade(total) {
     ${rollSelect('Weapon', 'id="trade-weapon" name="weapon"', presets)}
     <div id="trade-custom" ${selected==='custom'?'':'hidden'}>${dicePoolControls({count:1,sides:6,modifier:0})}</div>
     <div class="trade-options">
-      ${rollSelect('Outcome choice', 'name="outcome" required', diceOption('','', 'Choose an outcome')+choices.map(([label],index)=>diceOption(index,'',label)).join(''))}
-      <button type="submit" class="btn primary btn-wide" id="exchange-roll" disabled>${ico('dice')} Roll Damage</button>
+      <button type="submit" class="btn primary btn-wide" id="exchange-roll">${ico('dice')} Roll Damage</button>
+      ${total >= 10 ? '<button type="submit" class="btn btn-wide" id="exchange-max" value="maximum">Max Damage</button>' : ''}
     </div>
   </form>`,'exchange');
 }
 
-function updateTrade(form, roll = false) {
+function updateTrade(form, mode) {
   const data = new FormData(form);
-  const choice = data.get('outcome');
-  const option = choice != null && choice !== '' ? tradeChoices(Number(form.dataset.total))[Number(choice)] : null;
   const formula = tradeFormula(data);
   const output = document.getElementById('exchange-result');
   document.getElementById('trade-custom').hidden = data.get('weapon') !== 'custom';
-  document.getElementById('exchange-roll').disabled = !option || !formula;
-  const result = roll && option && formula ? damageRoll(formula,option[1]) : null;
+  document.getElementById('exchange-roll').disabled = !formula;
+  const maximum = document.getElementById('exchange-max');
+  if (maximum) maximum.disabled = !formula;
+  const allowed = mode === 'normal' || (mode === 'maximum' && Number(form.dataset.total) >= 10);
+  const result = allowed && formula ? damageRoll(formula,mode) : null;
   output.innerHTML = tradeResult(result, formula?.formula);
 }
 // Stable reference IDs keep one counter across the rules, shortcuts and character saves.
@@ -1161,43 +1155,12 @@ function updateDamageDice(input) {
   builder.querySelector('input[type="hidden"]').value = value;
   builder.querySelector('[data-damage-preview]').textContent = value || 'No damage selected';
   if (input.form?.matches('[data-damage-form]')) {
-    updateDamagePreview(input.form, value, input.form.elements.mode.value);
+    updateDamagePreview(input.form, value);
   }
 }
 
 function spellDamageFormula(spell) {
   return parseDamageFormula(spell.damage)?.formula || parseDamageFormula((`${spell.effect || ''} ${spell.note || ''}`).match(/\b\d{1,2}d\d{1,3}(?:\s*[+-]\s*\d{1,2})?\b/i)?.[0])?.formula || '';
-}
-
-function damagePresets(c) {
-  return [
-    ...c.spells.filter(spell => spellCategory(spell) === 'Attack' && canCastSpell(c, spell)).map(spell => ({
-      id: 'spell:' + spell.id, name: spell.name, formula: spellDamageFormula(spell),
-    })).filter(preset => preset.formula),
-    ...c.inventory.filter(item => item.equipped && item.weapon && item.damage).map(item => ({
-      id: 'weapon:' + item.id, name: item.name, formula: item.damage,
-    })),
-  ];
-}
-
-const damageForms = ['quick-damage-form', 'spell-damage-form'];
-
-function quickDamageCard(c) {
-  const presets = damagePresets(c);
-  const preset = presets.find(entry => entry.id === playDamagePreset);
-  if (playDamagePreset && !preset) {
-    playDamagePreset = '';
-    playDamage = {};
-  }
-  const values = {formula: preset?.formula || '1d6', ...playDamage};
-  const options = diceOption('', playDamagePreset, 'Choose dice manually') + presets.map(entry =>
-    diceOption(entry.id, playDamagePreset, `${entry.name} · ${entry.formula}`)).join('');
-  const prefix = 'quick-damage';
-  return `<section class="play-roll-card">
-    ${diceResultPanel(`${prefix}-form-result`, damageResultContent(values.result, values.formula))}
-    ${rollSelect('Damage preset', `id="${prefix}-preset"`, options)}
-    ${damageRoller(`${prefix}-form`, values)}
-  </section>`;
 }
 
 const playReferenceTabs = ['All', 'Your moves', 'Class moves', 'Extra moves', 'Bonds', 'Struggles',
@@ -2217,7 +2180,7 @@ function resetCharacterTools() {
   selectedSection.play = 'roll';
   noteFilter = 'All types';
   relationshipFilter = '';
-  sharedRollFields = {}; sharedRollResult = null; playDamagePreset = ''; playDamage = {};
+  sharedRollFields = {}; sharedRollResult = null;
 }
 
 const ledgerEffects = {
@@ -3054,8 +3017,7 @@ function damageRoller(id, {formula = '', mode = 'normal'} = {}, spellId = '') {
   </form>`;
 }
 
-function updateDamagePreview(form, formula, mode) {
-  if (form.id === 'quick-damage-form') playDamage = {formula, mode, result: null};
+function updateDamagePreview(form, formula) {
   document.getElementById(form.id + '-result').innerHTML = diceResultContent(null, formula);
 }
 
@@ -3073,7 +3035,6 @@ function rollDamage(form) {
     return;
   }
   const result = damageRoll(formula, mode);
-  if (form.id === 'quick-damage-form') playDamage = {formula: formula.formula, mode, result};
   const spell = current().spells.find(spell => spell.id === form.dataset?.spellId);
   if (spell && spell.damage !== formula.formula) { spell.damage = formula.formula; save(); }
   output.innerHTML = damageResultContent(result, formula.formula);
@@ -3157,7 +3118,6 @@ function openSpellDetails(id, trigger) {
 
 const rollerModes = {
   'spell-roll': {label: 'Spell roll modes', tabs: [['cast', 'Cast spell'], ['damage', 'Damage']]},
-  'quick-roll': {label: 'Quick roll modes', tabs: [['roll', 'Roll'], ['damage', 'Damage']]},
 };
 
 function renderRollerTabs(view) {
@@ -3352,7 +3312,6 @@ function refreshAfterChange(path){if(['level','hpBonus','armorBonus','wealth','n
 function refreshInventoryEffects(c) {
   c.hp = Math.min(c.hp, maxHp(c));
   sharedRollResult = null;
-  playDamage = {};
 }
 function handleAction(a){const c=current(),kind=a.dataset.action;switch(kind){
 case 'trade-damage': if (a.dataset.total !== '') { if (!a.closest('#modal')) castTrigger = a; openTrade(Number(a.dataset.total)); } break;
@@ -3419,9 +3378,7 @@ case 'quick-status':
   break;
 case 'quick-roll':
   libraryReturn = undefined; libraryTrigger = undefined; castTrigger = a;
-  modal('Roll dice', `${renderRollerTabs('quick-roll')}
-    <section id="quick-roll-panel-roll">${playRollCard(true)}</section>
-    <section id="quick-roll-panel-damage" hidden>${quickDamageCard(c)}</section>`, 'quick-roll');
+  modal('Roll dice', `<section id="quick-roll-panel-roll">${playRollCard(true)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
 case 'more-nav': modal('Navigate', '<div class="group-list">'+MORE_NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
@@ -3763,15 +3720,9 @@ if(a.id==='new-character-class'){
   document.getElementById('new-character-gear').innerHTML=startingGearFields(a.value);
 }
 if(a.id==='inventory-type')document.getElementById('inventory-damage').hidden=a.value!=='true';
-if (a.id === 'quick-damage-preset') {
-  playDamagePreset = a.value;
-  playDamage = {};
-  document.getElementById('quick-roll-panel-damage').innerHTML = quickDamageCard(current());
-  document.getElementById(a.id).focus?.({preventScroll: true});
-}
-if (a.name === 'mode' && damageForms.includes(a.form?.id)) {
+if (a.name === 'mode' && a.form?.id === 'spell-damage-form') {
   const formula = a.form.elements.formula.value;
-  updateDamagePreview(a.form, formula, a.value);
+  updateDamagePreview(a.form, formula);
 }
 if(a.matches('[data-hide-unavailable]')){hideUnavailable=a.checked;refreshSpellLists();}
 if(a.form?.id==='spell-cast-form')updateSpellCast(a.form);
@@ -3831,7 +3782,7 @@ if (e.target.id === 'struggle-form') {
   document.querySelector('[data-action="edit-struggle"]')?.focus({preventScroll: true});
   return;
 }
-if (damageForms.includes(e.target.id)) {
+if (e.target.id === 'spell-damage-form') {
   e.preventDefault();
   rollDamage(e.target);
   return;
@@ -3906,7 +3857,7 @@ if (e.target.id === 'attribute-form') {
   }
   save(); closeModal(); render(); return;
 }
-if (e.target.id === 'exchange') { e.preventDefault(); updateTrade(e.target, true); return; }
+if (e.target.id === 'exchange') { e.preventDefault(); updateTrade(e.target, e.submitter?.value || 'normal'); return; }
 if(e.target.id === 'character-record-form') {
   e.preventDefault();
   const {key, id} = e.target.dataset;
