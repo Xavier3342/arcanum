@@ -711,13 +711,13 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
-  encyclopedia: [['overview','Overview'],['maps','Maps'],['places','Places'],['notes','Notes']],
+  encyclopedia: [['world','World'],['maps','Maps'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Moves']],
   notes: [['relationships', 'Relationships'], ['struggle', 'Struggle'], ['bonds', 'Bonds']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
-const selectedSection = {encyclopedia:'overview', magic: 'spells', play: 'roll', notes: 'relationships', equipment: 'inventory'};
+const selectedSection = {encyclopedia:'world', magic: 'spells', play: 'roll', notes: 'relationships', equipment: 'inventory'};
 
 function workspaceNav(page) {
   const style = {encyclopedia:'journal-nav', notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
@@ -737,6 +737,7 @@ function selectWorkspaceSection(id, trigger) {
   if (!workspaceSections[screen]?.some(([section]) => section === id) || selectedSection[screen] === id) return;
   const nav = document.querySelector('[data-workspace-nav]');
   const wasPinned = screen !== 'play' && nav && nav.getBoundingClientRect().top <= (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0);
+  if (screen === 'encyclopedia') { worldEntry = ''; worldQuery = ''; }
   selectedSection[screen] = id;
   render();
   const nextNav = document.querySelector('[data-workspace-nav]');
@@ -2191,40 +2192,76 @@ const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries,section}) => 
     section:guide ? 'places' : section || 'overview'
   }))
 }));
-const documents = chapters.filter(ch=>ch.entries[0]?.section === 'documents');
-const loreChapters = chapters.filter(ch=>!documents.includes(ch));
-const loreEntries = chapters.flatMap(chapter => chapter.entries);
-const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption,section:'maps'}));
-const loreTargets = [...loreEntries,...loreMaps];
-const loreTypes = ['Place','Person','Event','Organization'];
+const loreTypes = ['Place','Person','Event','Organization','Info','Document'];
+const typeHints = {
+  Place:'Regions, towns and landmarks', Person:'Characters and their roles',
+  Event:'Encounters and turning points', Organization:'Houses, guilds and factions',
+  Info:'Lore, customs and discoveries', Document:'Letters, warrants and handouts'
+};
 let noteFilter = 'All types', relationshipFilter = '';
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
 const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name,type:'Relationship'});
 const relationshipTargets = () => current().relationships.map(relationshipTarget);
-// Keep old chapter and map IDs readable, but only offer named subjects for new links.
-const namedSubjects = [
-  ['free-state-of-vendrel','Organization','House Castellane','House Orsolo','House Dacosta','House Lucente','House Garrone','House Delcanto','House Alvarenga'],
-  ['free-state-of-vendrel','Person','Aurelio Lucente','Ettore Garrone','Lady Corinna Delcanto','Admiral Dario Alvarenga'],
-  ['free-state-of-vendrel','Place','Port Vendrel','The Long Quay'],
-  ['the-carrow-republic','Organization','The Ironwrights',"The Cartographers' Union","The Mason's Guild"],
-  ['five-years-ago-2-bh','Person','Osric Vane'],
-  ['three-years-ago-the-harrowfall-0-ah','Event','The Harrowfall'],
-  ['last-year-2-ah','Event','The gold rush'],
-  ['three-years-ago-the-harrowfall-0-ah','Place','The Harrow']
-].flatMap(([parent,type,...names])=>names.map(name=>({
-  parent,type,name,id:'subject-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-')
-})));
-const places = new Set(loreChapters.slice(0,2).flatMap(ch=>ch.entries));
-const worldTargets = loreTargets.map(item=>({...item,type:places.has(item) ? 'Place' :
-  item.id === 'the-covenant-of-the-one' ? 'Organization' : ''}));
-const noteTargets = () => [...worldTargets,...relationshipTargets(),...namedSubjects,
+const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption}));
+const eventNames = ['Vane unites Aldermark','The alliance against Vane','The Harrowfall','The ceasefire and rescue expeditions','The gold rush','Unrest in the Northreach'];
+// Keep original chapter IDs so links in older character saves still resolve.
+const worldIndex = chapters.flatMap(ch=>ch.entries.map((item,i)=>{
+  const entry = {...item,group:ch.title,intro:ch.intro};
+  if (item.section === 'documents') return {...entry,type:'Document',group:'Campaign handouts'};
+  if (ch.title === 'The Last Five Years') return {...entry,type:'Event',name:eventNames[i] || item.name,group:'Timeline'};
+  if (ch.title === 'Faith') return {...entry,type:item.id === 'the-six-gods' ? 'Info' : 'Organization'};
+  return {...entry,type:'Place'};
+}));
+const sourceById = new Map(worldIndex.map(item=>[item.id,item]));
+const subjectId = name=>'subject-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+const alder = 'kingdom-of-aldermark', carrow = 'the-carrow-republic', vendrel = 'free-state-of-vendrel';
+const subjects = [
+  [alder,'Place',['Greywatch','Thornby',['Lowlands','Lowlands ·'],['Highlands','Highlands ·']]],
+  ['tsardom-of-kharvesk','Place',['The Frostwall']],
+  [carrow,'Place',['Carrowgate','The Northreach']],
+  [vendrel,'Place',['Port Vendrel','The Exchange','The Long Quay','Free Row']],
+  ['three-years-ago-the-harrowfall-0-ah','Place',['The Harrow']],
+  [alder,'Person',[['Osric Vane','Vane'],'Duke Baldric Ashgrove','Marshal Hadrian Crake']],
+  [carrow,'Person',['Prime Minister Edmund Hallam']],
+  [vendrel,'Person',['Aurelio Lucente','Ettore Garrone','Lady Corinna Delcanto','Admiral Dario Alvarenga']],
+  [vendrel,'Organization',['House Castellane','House Orsolo','House Dacosta','House Lucente','House Garrone','House Delcanto','House Alvarenga','The Table',['Trade Confederation','Confederation']]],
+  [carrow,'Organization',['The Ironwrights',"The Cartographers' Union","The Mason's Guild",['The Convocation','Convocation']]],
+  [alder,'Organization',[['The Ironsworn','Vane’s remnant'],['The Order','The Order.']]],
+  ['isle-of-eolass','Organization',['The Lectors',['Adepts','Adepts']]],
+];
+for (const [parent,type,names] of subjects) {
+  const source = sourceById.get(parent);
+  const lines = [source.body,...(source.guide?.topics.flatMap(([,paragraphs])=>paragraphs) || [])];
+  for (const spec of names) {
+    const [name,keyword] = Array.isArray(spec) ? spec : [spec,spec];
+    const passages = lines.filter(line=>line.toLowerCase().includes(keyword.toLowerCase().replace('’',"'")));
+    worldIndex.push({id:subjectId(name),name,parent,type,group:source.type === 'Event' ? 'Harrow region' : source.name,
+      body:passages.join('\n\n') || source.body});
+  }
+}
+for (const [parent,topics] of [[alder,['Law-Oaths','Bread-Right','The Clerics of the Six (draft)','Horsemanship','Tournaments and Grand Balls']],
+  [carrow,['The Republic Under Pressure (draft)']],[vendrel,['Shipping lanes and the Confederation']]]) {
+  const source = sourceById.get(parent);
+  for (const name of topics) {
+    const topic = source.guide.topics.find(([title])=>title===name);
+    if (topic) worldIndex.push({id:subjectId(name),type:'Info',name,parent,group:source.name,body:topic[1].join('\n\n')});
+  }
+}
+for (const [map,names] of [['carrow',['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']],['world',['Ysmere','The Collegium']]]) {
+  for (const name of names) worldIndex.push({id:subjectId(name),name,type:'Place',map,
+    group:map === 'carrow' ? 'Carrow regional map' : 'World map',body:'Marked on the map. No separate description is available.'});
+}
+const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
+const worldById = new Map(worldIndex.map(item=>[item.id,item]));
+const noteTargets = () => [...worldIndex,...loreMaps,...relationshipTargets(),
+  ...Object.entries(legacySubjects).map(([id,key])=>({id,name:worldById.get(key).name})),
   ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:note.type}))];
 let draftLinks = new Set(), editingNoteId;
 function selectedLinks() {
   return noteTargets().filter(item=>draftLinks.has(item.id)).map(item=>`<input type="hidden" name="link-${esc(item.id)}" value="on">
     <button type="button" class="btn tiny" data-action="toggle-link" data-id="${esc(item.id)}" aria-label="Remove ${esc(item.name)}">${esc(item.name)} ${ico('x')}</button>`).join('');
 }
-const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Relationships:'Relationships'};
+const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Info:'Info',Document:'Documents',Relationships:'Relationships'};
 let linkCategory = '', linkPage = 0;
 function linkCategoryPicker() {
   const selected = linkCategory;
@@ -2261,32 +2298,61 @@ function filteredRelationship() {
   return relationshipFilter && relationshipTargets().find(item=>item.id === relationshipFilter);
 }
 
-const regions = loreEntries.filter(item=>item.guide);
-const regionLabels = {
-  'kingdom-of-aldermark':'Aldermark', 'the-carrow-republic':'Carrow',
-  'free-state-of-vendrel':'Vendrel', 'isle-of-eolass':'Eolas'
+let worldType = 'Place', worldEntry = '', worldQuery = '';
+const subjectDescriptions = {
+  'Osric Vane':'Lord Paramount of Aldermark',
+  'Duke Baldric Ashgrove':'Leader of the holdout dukes',
+  'Marshal Hadrian Crake':'Commander of the Ironsworn',
+  'Prime Minister Edmund Hallam':'Compromise choice after the Harrowing',
+  'Aurelio Lucente':'Inventor and head of House Lucente',
+  'Ettore Garrone':'Manufacturer and head of House Garrone',
+  'Lady Corinna Delcanto':'Head of House Delcanto and patron of the arts',
+  'Admiral Dario Alvarenga':'Explorer and head of House Alvarenga',
+  'Thornby':'Place cited in an example surname',
+  'Greywatch':'Border town near the Harrow',
+  'Carrowgate':'Capital and foundry city',
+  'Port Vendrel':'Capital of Vendrel',
+  'The Long Quay':'Harbor district',
+  'Free Row':'Independent merchants',
+  'The Harrow':'Scar left by the Harrowfall'
 };
-let selectedRegion = regions[0]?.id;
-let overviewIndex = 0;
-const overviewLabels = ['Powers','Overseas','Faith','History'];
-const overviewTopics = loreChapters.map((chapter,i)=>({label:overviewLabels[i] || chapter.title, chapters:[chapter]}));
-if (documents.length) overviewTopics.push({label:'Docs',chapters:documents});
-function overviewPicker() {
-  return `<div class="region-picker overview-picker" role="group" aria-label="Overview topic">
-    ${overviewTopics.map(({label},idx)=>`<button data-action="overview-topic" data-index="${idx}" aria-pressed="${idx === overviewIndex}">${esc(label)}</button>`).join('')}
-  </div>`;
+function worldCard(item) {
+  const caption = subjectDescriptions[item.name] || (item.type === 'Event' ? item.heading : item.guide ? 'Regional guide' : item.group);
+  return `<button class="ledger-row" data-action="lore-go" data-id="${esc(item.id)}">
+    <span class="ledger-person"><strong>${esc(item.name)}</strong>
+    ${caption ? `<span class="small muted">${esc(caption)}</span>` : ''}</span><span></span>${ico('chevron')}</button>`;
 }
-
-function regionLink(item, title) {
-  return `<button class="region-link" data-action="lore-go" data-id="${esc(item.id)}">${esc(title)} ${ico('chevron')}</button>`;
+function worldArticle(item) {
+  const parent = worldById.get(item.parent);
+  return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
+    <section class="card lore-chapter region-guide">
+      <span class="small muted">${esc(item.group)}</span><h2>${esc(item.name)}</h2>
+      ${['Event','Document'].includes(item.type) ? `<h3>${esc(item.heading)}</h3>` : ''}
+      <p>${esc(item.body)}</p>
+      ${(item.guide?.topics || []).map(([name,lines])=>`<article class="region-topic">
+        <h3>${esc(name)}</h3>${lines.map(line=>`<p>${esc(line)}</p>`).join('')}</article>`).join('')}
+      ${parent ? worldCard(parent) : ''}
+      ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
+    </section>`;
 }
-
-function regionPicker() {
-  return `<div class="region-picker" role="group" aria-label="Choose a region">
-    ${regions.map(item=>`<button data-action="lore-go" data-id="${esc(item.id)}" aria-pressed="${selectedRegion === item.id}">${esc(regionLabels[item.id] || item.name)}</button>`).join('')}
-  </div>`;
+function worldDirectory(term) {
+  const currentEntry = worldById.get(worldEntry);
+  if (currentEntry && !term) return worldArticle(currentEntry);
+  const groups = new Map();
+  for (const item of worldIndex) {
+    if (!term && item.type !== worldType) continue;
+    if (term && ![item.name,subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
+      ...(item.guide?.topics.flat(2) || [])].join(' ').toLowerCase().includes(term)) continue;
+    const group = term ? categoryNames[item.type] : item.group;
+    if (!groups.has(group)) groups.set(group,[]);
+    groups.get(group).push(item);
+  }
+  return (term ? '' : `<div class="region-picker world-types" role="group" aria-label="Browse the world">
+      ${loreTypes.map(type=>`<button data-action="world-type" data-type="${type}" aria-pressed="${worldType === type}">${categoryNames[type]}</button>`).join('')}
+    </div>`) + [...groups].map(([group,items])=>`<section class="group-list world-group">
+      <h2>${esc(group)}</h2>${!term && items[0].intro ? `<p class="muted">${esc(items[0].intro)}</p>` : ''}
+      ${items.map(worldCard).join('')}</section>`).join('');
 }
-
 function campaignResults(query) {
   const section = selectedSection.encyclopedia;
   const term = query.trim().toLowerCase();
@@ -2317,31 +2383,9 @@ function campaignResults(query) {
       </button><p class="small muted">${esc(map.caption)}</p></section>`);
   }
   if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
-  if (section === 'overview' && !term) result.push(overviewPicker());
-  const reading = term ? chapters : overviewTopics[overviewIndex].chapters;
-  if (show('overview')) for (const {title,intro,entries} of reading) {
-    const all = matches(title) || (intro && matches(intro));
-    const rows = entries.filter(item=>all || matches(item.heading+' '+item.body));
-    if (!rows.length) continue;
-    result.push(`<section class="card lore-chapter">
-      <h2>${esc(title)}</h2>
-      ${intro ? `<p class="muted">${esc(intro)}</p>` : ''}
-      ${rows.map(item=>`<article id="overview-${item.id}"><h3>${item.guide ? regionLink(item,item.heading) : esc(item.heading)}</h3>
-        <p>${esc(item.body)}</p></article>`).join('')}
-    </section>`);
-  }
-  if (!term && section === 'places') result.push(regionPicker());
-  if (show('places')) for (const item of regions) {
-    if (!term && item.id !== selectedRegion) continue;
-    const guide = item.guide;
-    const topics = guide.topics.filter(([name,lines])=>matches(item.name) || matches(guide.name) || matches(name) || lines.some(matches));
-    if (!topics.length) continue;
-    result.push(`<section class="card lore-chapter region-guide" id="lore-${item.id}">
-      <h2>${term ? regionLink(item,guide.name) : esc(guide.name)}</h2>
-      <p class="muted">${esc(item.body)}</p>
-      ${topics.map(([name,lines])=>`<article class="region-topic">
-        <h3>${esc(name)}</h3>${lines.map(line=>`<p>${esc(line)}</p>`).join('')}</article>`).join('')}
-      </section>`);
+  if (show('world')) {
+    const directory = worldDirectory(term);
+    if (directory) result.unshift(directory);
   }
   return result.join('') || '<div class="empty">No matches. Try another name or place.</div>';
 }
@@ -2366,33 +2410,31 @@ function renderEncyclopedia() {
   </div>`;
 }
 
-function visitLore(id, fromPicker) {
+function visitLore(id) {
   if (id.startsWith('note-')) return worldNoteDialog({dataset:{id:id.slice(5),action:'world-note-open'}});
-  const subject = namedSubjects.find(item=>item.id === id);
-  if (subject) id = subject.parent;
   const index = current().relationships.findIndex(r=>'rel-'+r.id === id);
   if (index >= 0) return relationshipDetails({dataset:{index}});
-  const item = loreTargets.find(item=>item.id === id);
+  const map = loreMaps.find(item=>item.id === id);
+  if (map) return openAtlas({dataset:{id:map.key}});
+  const item = worldById.get(legacySubjects[id] || id);
   if (!item) return;
+  if (screen !== 'encyclopedia' || selectedSection.encyclopedia === 'notes') worldQuery = '';
   closeModal();
-  if (item.guide) selectedRegion = id;
-  const section = item.section === 'documents' ? 'overview' : item.section;
-  if (section === 'overview') overviewIndex = overviewTopics.findIndex(topic=>topic.chapters.some(ch=>ch.entries.includes(item)));
+  worldType = item.type;
+  worldEntry = item.id;
   screen = 'encyclopedia';
-  selectedSection.encyclopedia = section;
+  selectedSection.encyclopedia = 'world';
   render();
-  const target = document.getElementById((section === 'overview' ? 'overview-' : 'lore-') + id);
-  if (item.guide) {
-    if (subject) {
-      const paragraph = [...document.querySelectorAll('.region-topic p')].find(p=>p.textContent.includes(subject.name));
-      if (paragraph) return paragraph.scrollIntoView({block:'center'});
-    }
-    const picker = document.querySelector('.region-picker');
-    if (!fromPicker) window.scrollTo({top:0,behavior:'instant'});
-    picker?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
-    return;
-  }
-  target.scrollIntoView?.({block:'start',behavior:'instant'});
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
+function noteTypeMenu(type) {
+  return `<summary><span>${esc(type)}</span>${ico('chevron')}</summary>
+    <div class="note-options" role="group" aria-label="Note type">
+      ${loreTypes.map(value=>`<button type="button" data-action="choose-note-type" data-type="${value}" aria-pressed="${type === value}">
+        <span><strong>${value}</strong><small>${typeHints[value]}</small></span>${type === value ? ico('check') : ''}
+      </button>`).join('')}
+    </div>`;
 }
 
 function worldNoteDialog(button) {
@@ -2414,11 +2456,12 @@ function worldNoteDialog(button) {
   const inNotes = screen === 'encyclopedia' && selectedSection.encyclopedia === 'notes';
   const person = inNotes && filteredRelationship();
   const filter = inNotes ? noteFilter : 'All types';
-  draftLinks = new Set(note ? noteLinks(note).map(item=>item.id) : person ? [person.id] : []);
+  draftLinks = new Set(note ? noteLinks(note).map(item=>legacySubjects[item.id] || item.id) : person ? [person.id] : []);
   const type = note?.type || (loreTypes.includes(filter) ? filter : person || filter === 'Relationships' ? 'Event' : 'Place');
   modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
-      <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
+      <div><span class="field-label">Type</span><input type="hidden" id="note-type-value" name="type" value="${esc(type)}">
+        <details id="note-type">${noteTypeMenu(type)}</details></div>
       <label><span class="field-label">Name or title</span><input class="input" required name="title" maxlength="120" value="${esc(note?.title)}"></label>
       <label><span class="field-label">Notes</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
       <div class="link-picker">
@@ -3282,15 +3325,32 @@ case 'world-note-delete':
     storeWorldNotes(remaining);
   }
   break;
-case 'overview-topic': {
-  const index = Number(a.dataset.index);
-  if (!overviewTopics[index]) break;
-  overviewIndex = index;
-  render();
-  document.querySelector('.overview-picker [aria-pressed="true"]')?.focus({preventScroll:true});
+case 'choose-note-type': {
+  const type = a.dataset.type;
+  if (!loreTypes.includes(type)) break;
+  document.getElementById('note-type-value').value = type;
+  const menu = document.getElementById('note-type');
+  menu.open = false;
+  menu.innerHTML = noteTypeMenu(type);
+  menu.querySelector?.('summary')?.focus({preventScroll:true});
   break;
 }
-case 'lore-go': visitLore(a.dataset.id,a.closest('.region-picker')); break;
+case 'world-type':
+case 'world-back': {
+  if (kind === 'world-type') {
+    worldType = a.dataset.type;
+    worldQuery = '';
+  }
+  worldEntry = '';
+  render();
+  if (worldQuery) {
+    document.getElementById('lore-search').value = worldQuery;
+    document.getElementById('lore-results').innerHTML = campaignResults(worldQuery);
+  }
+  window.scrollTo({top:0,behavior:'instant'});
+  break;
+}
+case 'lore-go': visitLore(a.dataset.id); break;
 case 'atlas-open': openAtlas(a); break;
 case 'atlas-zoom': {
   const zoom = a.getAttribute('aria-pressed') !== 'true';
@@ -3330,8 +3390,9 @@ case 'character-delete':if(db.characters.length<=1){toast('Create another charac
 default:break;
 }}
 function dismissNoteFilter(event) {
-  const menu = document.querySelector('#note-filter[open]');
-  if (menu && !menu.contains(event.target)) menu.open = false;
+  for (const menu of document.querySelectorAll('#note-type[open], #note-filter[open]')) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
 }
 document.addEventListener('pointerdown',dismissNoteFilter);
 document.addEventListener('focusin',dismissNoteFilter);
@@ -3393,6 +3454,10 @@ if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'lore-search') {
+    if (selectedSection.encyclopedia !== 'notes') {
+      worldQuery = e.target.value;
+      worldEntry = '';
+    }
     document.getElementById('lore-results').innerHTML = campaignResults(e.target.value);
     return;
   }
@@ -3524,8 +3589,8 @@ if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new Form
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.querySelector('#note-filter[open]')) {
-    const menu = document.getElementById('note-filter');
+  const menu = e.key === 'Escape' && document.querySelector('#note-type[open], #note-filter[open]');
+  if (menu) {
     menu.open = false;
     menu.querySelector('summary').focus({preventScroll:true});
     return;

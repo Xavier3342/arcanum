@@ -1719,27 +1719,26 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   app.click('nav',{screen:'encyclopedia'});
   assert.equal(app.element('page-title').textContent,'Encyclopedia');
   assert.doesNotMatch(app.screen(),/<details|FIVE HUNDRED/);
-  assert.equal(app.screen().match(/data-action="overview-topic"/g).length,5);
-  assert.doesNotMatch(app.screen(),/Warrant/);
+  assert.equal(app.screen().match(/data-action="world-type"/g).length,6);
   assert.doesNotMatch(app.screen(),/data-section="documents"/);
-  assert.match(app.screen(),/data-index="4" aria-pressed="false">Docs/);
-  app.click('overview-topic',{index:'4'});
+  app.click('world-type',{type:'Document'});
   assert.match(app.screen(),/Emergency Obsidional Warrant/);
-  assert.doesNotMatch(app.screen(),/data-action="atlas-open"|class="region-topic"/);
+  const warrant = app.screen().match(/data-action="lore-go" data-id="([^"]+)"/)[1];
+  app.click('lore-go',{id:warrant});
   assert.match(app.screen(),/FIVE HUNDRED/);
+  app.click('world-back');
   const search = value => {
     app.input('#lore-search',{id:'lore-search',value});
     return app.element('lore-results').innerHTML;
   };
-  assert.match(search('oSRic'),/lore-chapter">[\s\S]*Osric Vane/);
+  assert.match(search('oSRic'),/Osric Vane/);
   assert.doesNotMatch(search('osric'),/Lands Across the Sea/);
   assert.match(search('not-a-real-place'),/No matches/);
-  assert.match(search(''),/FIVE HUNDRED/);
-  const warrant = app.screen().match(/id="overview-([^"]+)"/)[1];
-  app.click('overview-topic',{index:'0'});
-  assert.match(search('obsidional warrant'),/FIVE HUNDRED/);
+  assert.match(search(''),/Emergency Obsidional Warrant/);
+  app.click('world-type',{type:'Place'});
+  assert.match(search('obsidional warrant'),/Emergency Obsidional Warrant/);
   app.click('lore-go',{id:warrant});
-  assert.match(app.screen(),/aria-pressed="true">Docs[\s\S]*FIVE HUNDRED/);
+  assert.match(app.screen(),/FIVE HUNDRED/);
   app.click('workspace-section',{section:'maps'});
   assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
   assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
@@ -1781,27 +1780,55 @@ test('condition cards cycle once per press and explicit choices stay independent
   assert.equal(fixed.state().characters[0].conditions.Angry,'locked');
 });
 
-test('overview titles open a single continuous regional guide and search reaches every region', () => {
+test('World lists every region, local sites and map-only places and searches full guides', () => {
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
-  assert.equal(app.screen().match(/class="region-link"/g).length,4);
-  assert.match(app.screen(),/<h3>Tsardom of Kharvesk<\/h3>/);
-  assert.match(app.screen(),/data-id="free-state-of-vendrel">Free State of Vendrel <svg/);
-  assert.doesNotMatch(app.screen(),/Regional guide|Add note/);
+  for (const name of ['Kharvesk','Aldermark','Vendrel','Eolass','Cartolia','Thessar','Carrow','Greywatch','The Harrow','Free Row','Northgate','Carrowgate','Frostwall','Northreach']) assert.ok(app.screen().includes(name),name);
   app.click('lore-go',{id:'free-state-of-vendrel'});
-  assert.match(app.screen(),/data-section="places" aria-pressed="true"/);
+  assert.match(app.screen(),/data-section="world" aria-pressed="true"/);
   assert.match(app.screen(),/House Lucente/);
   assert.doesNotMatch(app.screen(),/<details|Horsemanship|Add note/);
   app.click('lore-go',{id:'kingdom-of-aldermark'});
   assert.match(app.screen(),/Government[\s\S]*Horsemanship[\s\S]*Recent History/);
   assert.doesNotMatch(app.screen(),/<details|House Lucente/);
-  for (const term of ['Lucente','heavy cavalry','Edmund Hallam','Lectors']) {
-    app.input('#lore-search',{id:'lore-search',value:term});
-    const results = app.element('lore-results').innerHTML;
-    assert.doesNotMatch(results,/<details class="region-topic"|Add note/);
-    assert.match(results,/<article class="region-topic">/);
-    assert.equal(results.match(/region-guide"/g).length,1);
-    assert.ok(results.toLowerCase().includes(term.toLowerCase()));
+  for (const [value,region] of [['Lucente','Vendrel'],['heavy cavalry','Aldermark'],['Edmund Hallam','Carrow'],['Lectors','Eolass']]) {
+    app.input('#lore-search',{id:'lore-search',value});
+    assert.ok(app.element('lore-results').innerHTML.includes(region));
+  }
+  app.click('lore-go',{id:'subject-northgate'});
+  assert.match(app.screen(),/data-action="atlas-open" data-id="carrow"/);
+});
+
+test('World subjects open directly, including legacy links to named timeline events',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  for(const [type,name] of [['Person','Hadrian Crake'],['Organization','House Lucente'],['Event','The Harrowfall'],['Info','Bread-Right']]){
+    app.click('world-type',{type});
+    assert.ok(app.screen().includes(name),name);
+  }
+  app.click('lore-go',{id:'subject-aurelio-lucente'});
+  assert.match(app.screen(),/showman-inventor/);
+  app.click('lore-go',{id:'subject-the-harrowfall'});
+  assert.match(app.screen(),/During a battle/);
+});
+
+test('themed type picker creates, filters and reopens Info and Document notes',()=>{
+  const app = bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('workspace-section',{section:'notes'});
+  for(const type of ['Info','Document']){
+    app.click('world-note-edit');
+    const form = app.element('modal-content').innerHTML;
+    assert.doesNotMatch(form,/<select name="type"/);
+    assert.equal(form.match(/data-action="choose-note-type"/g).length,6);
+    app.click('choose-note-type',{type});
+    app.click('link-category',{type});
+    assert.match(app.element('link-options').innerHTML,type==='Info'?/Bread-Right/:/Warrant/);
+    app.submit('world-note-form',{type:app.element('note-type-value').value,title:'Saved '+type});
+    app.click('choose-note-filter',{type});
+    assert.ok(app.element('lore-results').innerHTML.includes('Saved '+type));
+    app.click('world-note-edit',{id:app.state().characters[0].worldNotes[0].id});
+    assert.ok(app.element('modal-content').innerHTML.includes('data-type="'+type+'" aria-pressed="true"'));
   }
 });
 
@@ -1823,9 +1850,9 @@ test('character world notes link to multiple entries, survive import and support
   assert.deepEqual(Array.from(app.normalizeImported(saved.characters[0]).worldNotes[0].links),note.links);
   const restored = openApp(saved);
   restored.click('nav',{screen:'encyclopedia'});
-  for (const section of ['overview','maps','places','notes']) {
+  for (const section of ['world','maps','notes']) {
     restored.click('workspace-section',{section});
-    if (section === 'places') restored.click('lore-go',{id:'free-state-of-vendrel'});
+    if (section === 'world') restored.click('lore-go',{id:'free-state-of-vendrel'});
     assert.equal((restored.screen().match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
     restored.input('#lore-search',{id:'lore-search',value:'Celia'});
     assert.equal((restored.element('lore-results').innerHTML.match(/Add note/g) || []).length,section === 'notes' ? 1 : 0);
@@ -1908,10 +1935,11 @@ test('note search combines type and linked subjects and removes deleted cross-li
   app.click('world-note-edit');
   assert.doesNotMatch(app.element('modal-content').innerHTML,/link-search|House Lucente/);
   const filter = app.screen().match(/<details id="note-filter"[\s\S]*?<\/details>/)[0];
-  assert.equal(filter.match(/data-action="choose-note-filter"/g).length,6);
+  assert.equal(filter.match(/data-action="choose-note-filter"/g).length,8);
   assert.doesNotMatch(app.screen(),/data-action="note-filter"/);
   app.click('link-category',{type:'Organization'});
   assert.doesNotMatch(app.element('link-options').innerHTML,/Aurelio Lucente/);
+  app.click("link-page",{page:"1"});
   assert.match(app.element('link-options').innerHTML,/House Lucente/);
   app.click('toggle-link',{id:'subject-house-lucente'});
   app.click('link-category',{type:'Person'});
