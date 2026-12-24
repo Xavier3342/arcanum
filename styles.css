@@ -933,16 +933,19 @@ html { -webkit-tap-highlight-color: transparent; }
 
 .note-categories { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .note-categories button { font-size:clamp(12px,3.2vw,14px); overflow-wrap:anywhere; }
-#link-categories .note-categories { display:flex; flex-wrap:wrap; }
-#link-categories button { flex:1 1 26%; padding-inline:4px; }
-#link-categories button:last-child { flex-basis:37%; }
-#link-categories button:nth-child(-n+2) { flex-basis:44%; }
-#link-options .link-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin:12px 0; }
-.link-grid button { background:var(--surface-2); padding:6px; overflow-wrap:anywhere; color:var(--text); }
+#link-categories .note-categories { display:flex; flex-wrap:wrap; gap:6px; }
+#link-categories button {
+  flex:0 0 auto; max-width:100%; min-height:32px; padding:4px 10px;
+  border-radius:999px; font-size:12px; line-height:1.25;
+}
+#link-options .link-grid { grid-template-columns:repeat(2,minmax(0,1fr)); margin:9px 0; gap:5px; }
+#link-options .link-grid button {
+  min-height:36px; padding:5px 6px; font-size:13px; line-height:1.25; overflow-wrap:anywhere;
+}
+.link-grid button[aria-pressed="false"] { background:var(--surface-2); color:var(--text); }
 #profile-depth .region-picker { grid-template-columns:repeat(4,minmax(0,1fr)); }
 @media(max-width:365px) {
   .note-categories { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  #link-categories button { flex-basis:40%; }
 }
 
 /* One editor, with the same header and actions for every link category. */
@@ -958,7 +961,7 @@ html { -webkit-tap-highlight-color: transparent; }
 #world-note-form .modal-actions { margin-top:12px; flex-shrink:0; }
 #world-note-form .modal-actions .btn { padding-inline:12px; }
 #link-categories { scroll-margin-top:8px; }
-#link-options:not(:empty) { min-height:216px; display:flex; flex-direction:column; }
+#link-options:not(:empty) { min-height:170px; display:flex; flex-direction:column; }
 #link-options .flex-spread { margin-top:auto; }
 .person-filter { justify-self:start; max-width:100%; background:var(--accent-glow); color:var(--accent); }
 .person-filter span { overflow-wrap:anywhere; }
