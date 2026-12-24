@@ -978,3 +978,8 @@ html { -webkit-tap-highlight-color: transparent; }
   .lore-search-row:has(#note-filter) { flex-direction:column; }
   .lore-search-row #note-filter { flex:auto; width:100%; min-height:44px; }
 }
+@media (max-width:440px) {
+  .top-actions { gap:6px; }
+  .top-actions .icon-btn { width:44px; height:44px; }
+  .top-title #mobile-age-picker { max-width:100%; }
+}

@@ -1948,3 +1948,26 @@ test('relationship filter uses exact IDs, combines with types and prelinks new n
   assert.match(results(),/Mira Bay/);
   assert.doesNotMatch(results(),/First meeting/);
 });
+
+test('top bar adds a note in place and only inherits filters while viewing Notes',()=>{
+  const html = fs.readFileSync(require.resolve('./index.html'),'utf8');
+  assert.match(html,/aria-label="Add note"[^>]*data-action="quick-note".*?data-action="quick-roll"/);
+  const app = bardApp();
+  app.click('nav',{screen:'notes'});
+  app.submit('relationship-form',{name:'Mira',depth:'1'},{index:''});
+  const key = 'rel-'+app.state().characters[0].relationships[0].id;
+  app.click('relationship-notes',{id:key});
+  app.click('quick-note');
+  assert.ok(app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));
+  app.click('close-modal');
+  for (const screen of ['sheet','play','equipment','notes']) {
+    app.click('nav',{screen});
+    const before = app.screen();
+    app.click('quick-note');
+    assert.equal(app.element('modal').dataset.view,'note-editor');
+    assert.ok(!app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));
+    app.submit('world-note-form',{title:screen,type:'Event',body:'A quick update'});
+    assert.equal(app.state().characters[0].worldNotes[0].title,screen);
+    assert.equal(app.screen(),before);
+  }
+});

@@ -87,6 +87,7 @@ const MORE_NAV=[
 ];
 const NAV=[...PRIMARY_NAV, ...MORE_NAV];
 const SYMBOLS={
+'note':'<path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="m18 3 3 3-10 10-4 1 1-4Z"/>',
 'atlas':'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
 'user':'<path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/>',
 'sparkles':'<path d="m12 3 1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9z"/><path d="m19 19 1 2 1-2 2-1-2-1-1-2-1 2-2 1z"/>',
@@ -2396,9 +2397,11 @@ function worldNoteDialog(button) {
   editingNoteId = id;
   linkCategory = '';
   linkPage = 0;
-  const person = filteredRelationship();
+  const inNotes = screen === 'encyclopedia' && selectedSection.encyclopedia === 'notes';
+  const person = inNotes && filteredRelationship();
+  const filter = inNotes ? noteFilter : 'All types';
   draftLinks = new Set(note ? noteLinks(note).map(item=>item.id) : person ? [person.id] : []);
-  const type = note?.type || (loreTypes.includes(noteFilter) ? noteFilter : person || noteFilter === 'Relationships' ? 'Event' : 'Place');
+  const type = note?.type || (loreTypes.includes(filter) ? filter : person || filter === 'Relationships' ? 'Event' : 'Place');
   modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">Type</span><select name="type">${opts(loreTypes,type)}</select></label>
@@ -2422,7 +2425,7 @@ function storeWorldNotes(notes) {
   current().worldNotes = notes;
   save();
   closeModal();
-  if (screen !== 'encyclopedia') { render(); return; }
+  if (screen !== 'encyclopedia' || selectedSection.encyclopedia !== 'notes') return;
   const results = document.getElementById('lore-results');
   results.innerHTML = campaignResults(document.getElementById('lore-search').value || '');
 }
@@ -3228,6 +3231,7 @@ case 'toggle-link': {
   break;
 }
 case 'world-note-open':
+case 'quick-note':
 case 'world-note-edit': worldNoteDialog(a); break;
 case 'world-note-delete':
   if (confirm('Delete this note?')) {
@@ -3420,6 +3424,7 @@ if (e.target.id === 'world-note-form') {
   const note = {id:noteId,title,type:data.get('type'),body:String(data.get('body') || '').slice(0,12000),
     links:noteTargets().filter(item=>data.has('link-'+item.id)).map(item=>item.id)};
   storeWorldNotes(id ? worldNotes().map(old=>old.id === id ? note : old) : [note,...worldNotes()]);
+  toast('Note saved');
   return;
 }
 if (e.target.id === 'level-form') {
