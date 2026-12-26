@@ -445,6 +445,7 @@ function createAlwyn(root, selection) {
   }
 
   const merged = db.characters.filter(entry => mergedIds.has(entry.id));
+  root.worldConnections=[...(root.worldConnections || []),...merged.flatMap(source=>source.worldConnections || [])];
   for (const key of ['inventory', 'worldNotes', 'worldEntries', 'debts']) {
     const records = new Map((root[key] || []).map(record => [record.id, record]));
     for (const record of merged.flatMap(source => source[key] || [])) {
@@ -964,6 +965,8 @@ function renderPlay() {
 }
 // Alwyn's shared library and independent age state, migrated once from earlier saves.
 function migrateCharacter(character) {
+  if (character.worldConnections) character.worldConnections = (Array.isArray(character.worldConnections) ? character.worldConnections : [])
+    .filter(pair=>Array.isArray(pair) && pair.length===2 && pair[0]!==pair[1] && pair.every(id=>typeof id==='string'));
   if (character.worldEntries) {
     const entries = new Map();
     for (const entry of Array.isArray(character.worldEntries) ? character.worldEntries : []) {
@@ -977,7 +980,11 @@ function migrateCharacter(character) {
   }
   if (character.worldNotes) character.worldNotes = (Array.isArray(character.worldNotes) ? character.worldNotes : [])
     .filter(n=>n && typeof n.id === 'string' && typeof n.title === 'string' && typeof n.body === 'string')
-    .map(({type,...note})=>note);
+    .map(({type,...note})=>{
+      if (note.refs) note.refs=Array.isArray(note.refs) ? note.refs.filter(r=>typeof r?.id==='string' && typeof r.label==='string') : [];
+      if (!Array.isArray(note.links)) note.links=[];
+      return note;
+    });
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
     .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
   migrateInventory(character);
@@ -2432,7 +2439,7 @@ function allEntries() {
   });
   const index=new Map(entries.map(e=>[e.id,e]));
   for (const e of entries) {
-    const place=e.links?.map(id=>index.get(id)).find(p=>p?.type==='Place');
+    const place=[...(e.links || []),...(e.personal ? manualPeers(e.id) : [])].map(id=>index.get(id)).find(p=>p?.type==='Place');
     const parent=index.get(e.parent);
     if (place) e.group=index.get(place.parent)?.type==='Place' ? index.get(place.parent).name : place.name;
     else if (parent?.type==='Place' && !e.map) e.group=parent.name;
@@ -2477,14 +2484,19 @@ function hideMentions() {
   if (menu) menu.hidden=true;
 }
 function suggestMentions(field) {
-  const end=field.selectionStart ?? field.value.length;
-  const match=field.value.slice(0,end).match(/(?:^|[\s(,;:])@([^@\[\]\n]*)$/);
+  const graph=field.id==='graph-query';
+  const value=field.value || '';
+  const end=field.selectionStart ?? value.length;
+  const match=graph ? ['',value.replace(/^@/,'')] : value.slice(0,end).match(/(?:^|[\s(,;:])@([^@\[\]\n]*)$/);
   if (!match) return hideMentions();
   const query=match[1].toLowerCase().trim();
   const [prefix,...rest]=query.split(/\s+/);
   const types=[...loreTypes,'Relationship','Note'];
-  const aliases=t=>t==='Person' ? ['person'] : [t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
-  const targets=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==editingTarget);
+  const aliases=t=>t==='Relationship' ? ['rel','relationship','relationships'] : t==='Person' ? ['person'] : [t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
+  const nodes=noteTargets();
+  const center=graph && nodes.find(n=>n.id===graphCenter);
+  if (field.id==='note-body') types.push('Map');
+  const targets=nodes.filter(t=>types.includes(t.type) && (center ? t.id!==center.id && !connected(center,t) : t.id!==editingTarget));
   let category=types.find(t=>aliases(t).includes(prefix));
   let term=category ? rest.join(' ') : query;
   const matches=t=>(!category || t.type===category) && t.name.toLowerCase().includes(term);
@@ -2501,7 +2513,7 @@ function suggestMentions(field) {
   options.sort((a,b)=>Number(b.name.toLowerCase().startsWith(term))-Number(a.name.toLowerCase().startsWith(term)) || a.name.localeCompare(b.name));
   mentionState={field,start:end-match[1].length-1,end,options,index:0};
   const menu=document.getElementById('mentions');
-  menu.innerHTML=options.map((t,i)=>`<button role="option" aria-selected="${!i}" type="button" data-action="mention" data-index="${i}">
+  menu.innerHTML=options.map((t,i)=>`<button role="option" aria-selected="${!i}" type="button" data-action="mention" data-id="${esc(t.id)}" data-index="${i}">
     <span>${esc(t.name)}</span><small>${esc(t.type)}</small></button>`).join('') || '<span class="muted">No matches</span>';
   menu.hidden=false;
   menu.scrollTop=0;
@@ -2511,6 +2523,7 @@ function insertMention(index) {
   if (!mentionState) return;
   const {options,start,end,field}=mentionState, target=options[index];
   if (!target) return;
+  if (field.id==='graph-query') return changeEdge(target.id);
   let label=mentionLabel(target.name);
   const base=label;
   for (let i=2;mentionRefs.has(label) && mentionRefs.get(label)!==target.id;i++) label=base+' '+i;
@@ -2518,6 +2531,16 @@ function insertMention(index) {
   field.setRangeText('@['+label+'] ',start,end,'end');
   hideMentions();
   field.focus();
+}
+function readMentions(body,key,allowMaps=false) {
+  const targets=noteTargets().filter(t=>t.type && (allowMaps || t.type!=='Map') && t.id!==key);
+  const refs=[];
+  for (const match of body.matchAll(/@\[([^\]\n]+)\]/g)) {
+    const label=match[1];
+    const target=targets.find(t=>t.id===mentionRefs.get(label)) || targets.find(t=>mentionLabel(t.name)===label);
+    if (target && !refs.some(r=>r.id===target.id)) refs.push({label,id:target.id});
+  }
+  return refs;
 }
 function inlineMentions(line,entry) {
   if (!line.includes('@[')) return esc(line);
@@ -2531,38 +2554,123 @@ function inlineMentions(line,entry) {
 }
 
 
+
+function manualPeers(id) {
+  return (current().worldConnections || []).filter(pair=>pair.includes(id)).map(([a,b])=>a===id?b:a);
+}
+function removeEdges(id) {
+  const c=current();
+  if (c.worldConnections) c.worldConnections=c.worldConnections.filter(pair=>!pair.includes(id));
+}
+function noteEdges(note) {
+  return [...(note.links || []),...manualPeers('note-'+note.id)];
+}
+function connected(a,b) {
+  return a.parent===b.id || b.parent===a.id || a.links?.includes(b.id) || b.links?.includes(a.id) || manualPeers(a.id).includes(b.id);
+}
+let graphCenter='', heldNode=null, press=null;
+function changeEdge(id,remove=false) {
+  const nodes=noteTargets().filter(t=>t.type && t.type!=='Map');
+  const center=nodes.find(n=>n.id===graphCenter), target=nodes.find(n=>n.id===id);
+  if (!center || !target || id===graphCenter) return;
+  const c=current();
+  if (remove) {
+    c.worldConnections=(c.worldConnections || []).filter(pair=>!(pair.includes(id) && pair.includes(graphCenter)));
+  } else {
+    if (connected(center,target)) return;
+    (c.worldConnections ||= []).unshift([graphCenter,id]);
+  }
+  save();
+  render();
+  openGraph(graphCenter);
+}
+function graphSearch() {
+  document.getElementById('node-preview').hidden=true;
+  const pane=document.getElementById('graph-tools');
+  pane.innerHTML=`<div class="graph-search"><input type="search" id="graph-query" class="input" placeholder="Search names or @person" aria-label="Connect to" aria-controls="mentions" autocomplete="off">
+    <button class="icon-btn" data-action="graph-cancel" aria-label="Cancel search">${ico('x')}</button></div>
+    <div id="mentions" role="listbox" aria-label="Available nodes"></div>`;
+  const input=document.getElementById('graph-query');
+  input.focus?.();
+  suggestMentions(input);
+}
+function previewNode(id) {
+  const node=noteTargets().find(t=>t.id===id);
+  if (!node) return;
+  const detail=node.body || worldNotes().find(n=>'note-'+n.id===id)?.body ||
+    current().relationships.find(r=>'rel-'+r.id===id)?.description || node.guide?.topics?.[0]?.[1]?.[0] || node.group || 'No description yet.';
+  const text=detail.replace(/@\[([^\]\n]+)\]/g,'$1').trim();
+  const preview=document.getElementById('node-preview');
+  preview.innerHTML=`<div class="flex-spread"><span class="small muted">${esc(node.type)}</span>
+    <button class="icon-btn" aria-label="Close preview" data-action="preview-close">${ico('x')}</button></div>
+    <h3>${esc(node.name)}</h3><p>${esc(text.slice(0,300))}${text.length>300?'…':''}</p>
+    <div class="modal-actions">${manualPeers(graphCenter).includes(id)?`<button class="btn" data-action="graph-remove" data-id="${esc(id)}">Disconnect</button>`:''}
+    <button class="btn primary" data-action="lore-go" data-id="${esc(id)}">Open ${ico('chevron')}</button></div>`;
+  preview.hidden=false;
+  preview.querySelector?.('button')?.focus({preventScroll:true});
+}
+function cancelPress() {
+  if (press) clearTimeout(press.timer);
+  press=null;
+}
+function startPress(e) {
+  cancelPress();
+  heldNode=null;
+  const node=e.target.closest?.('.graph-node');
+  if (!node || e.button!==0 || e.isPrimary===false) return;
+  const timer=setTimeout(()=>{
+    if (!node.isConnected) return;
+    heldNode=node;
+    press=null;
+    previewNode(node.dataset.id);
+  },450);
+  press={timer,x:e.clientX,y:e.clientY};
+}
+document.addEventListener('pointermove',e=>{
+  if (press && Math.hypot(e.clientX-press.x,e.clientY-press.y)>10) cancelPress();
+});
+for (const event of ['pointerup','pointercancel']) document.addEventListener(event,cancelPress);
+document.addEventListener('contextmenu',e=>{
+  const node=e.target.closest?.('.graph-node');
+  if (node) { e.preventDefault(); cancelPress(); heldNode=node; previewNode(node.dataset.id); }
+});
+
+
 function neighbours(entry) {
   const entries=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==entry.id);
-  return entries.filter(t=>entry.parent===t.id || t.parent===entry.id || entry.links?.includes(t.id) || t.links?.includes(entry.id))
-    .sort((a,b)=>Number(!!b.edited)-Number(!!a.edited) || a.name.localeCompare(b.name));
+  const manual=manualPeers(entry.id);
+  const rank=t=>manual.includes(t.id) ? manual.indexOf(t.id) : manual.length + Number(!t.edited);
+  return entries.filter(t=>connected(entry,t)).sort((a,b)=>rank(a)-rank(b) || a.name.localeCompare(b.name));
 }
 function entryConnections(entry) {
   const peers=neighbours(entry);
-  if (!peers.length) return '';
   return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} Connections · ${peers.length}</button>`;
 }
 function openGraph(id,page=0) {
   const center=noteTargets().find(t=>t.id===id);
   if (!center) return;
+  graphCenter=id;
+  mentionState=null;
   const peers=neighbours(center), pages=Math.ceil(peers.length/6);
   const visible=peers.slice(page*6,page*6+6);
   const coords=[[50,12],[83,31],[83,69],[50,88],[17,69],[17,31]];
   const nodes=visible.map((item,i)=>({item,xy:coords[Math.floor(i*6/visible.length)]}));
   const edge=([x,y],[u,v])=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}"/>`;
   const edges=nodes.map(({item,xy},i)=>edge([50,50],xy)+nodes.slice(i+1).filter(n=>
-    n.item.links?.includes(item.id)||item.links?.includes(n.item.id)||item.parent===n.item.id||n.item.parent===item.id
+    connected(n.item,item)
   ).map(n=>edge(n.xy,xy)).join('')).join('');
   modal('Connections',`<div class="graph-view">
-    <div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
+    <div class="graph-stage"><div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
       ${[...nodes,{item:center,xy:[50,50]}].map(({item,xy})=>`<button class="graph-node" style="left:${xy[0]}%;top:${xy[1]}%" data-action="${item===center?'lore-go':'graph'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
-    </div>
+    </div><section id="node-preview" aria-live="polite" hidden></section></div>
     ${pages>1?`<div class="link-pager"><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page-1}" ${page?'':'disabled'}>Previous</button><span>${page+1} / ${pages}</span><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page+1}" ${page+1>=pages?'disabled':''}>Next</button></div>`:''}
-    <small class="muted">Tap a connected node to explore. Tap the center to open it.</small>
+    <div id="graph-tools"><button class="btn btn-wide" data-action="graph-add">${ico('plus')} Add connection</button></div>
+    <small class="muted">Hold to preview. Tap to explore. Tap the center to open.</small>
   </div>`,'connections');
 }
 
 function entryComments(item) {
-  const count = worldNotes().filter(note=>note.links?.includes(item.id)).length;
+  const count = worldNotes().filter(note=>noteEdges(note).includes(item.id)).length;
   return count ? `<button type="button" class="btn tiny" data-action="entry-comments" data-id="${esc(item.id)}">${count} ${count===1?'comment':'comments'} ${ico('chevron')}</button>` : '';
 }
 
@@ -2570,14 +2678,6 @@ const noteTargets = () => [...allEntries(),...loreMaps,...relationshipTargets(),
   ...Object.entries(legacySubjects).map(([id,key])=>({id,name:worldById.get(key).name})),
   ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:'Note',links:note.links}))];
 let draftLinks = new Set(), editingTarget;
-function linkPicker() {
-  return `<div class="link-picker">
-        <span class="field-label">Link to</span>
-        <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
-        <div id="link-categories">${linkCategoryPicker()}</div>
-        <div id="link-options">${linkMatches()}</div>
-      </div>`;
-}
 function readLinks(data,self) {
   return noteTargets().filter(item=>item.id !== self && data.has('link-'+item.id)).map(item=>item.id);
 }
@@ -2586,29 +2686,6 @@ function selectedLinks() {
     <button type="button" class="btn tiny" data-action="toggle-link" data-id="${esc(item.id)}" aria-label="Remove ${esc(item.name)}">${esc(item.name)} ${ico('x')}</button>`).join('');
 }
 const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Info:'Info',Document:'Documents',Relationships:'Relationships',Map:'Maps',Note:'Notes'};
-let linkCategory = '', linkPage = 0;
-function linkCategoryPicker() {
-  const selected = linkCategory;
-  const types = ['Relationships',...loreTypes,'Map','Note'];
-  return `<div class="region-picker note-categories" role="group" aria-label="Link to">
-    ${types.map(type=>`<button type="button" data-action="link-category" data-type="${type}" aria-pressed="${type === selected}">${categoryNames[type]}</button>`).join('')}
-  </div>`;
-}
-function linkMatches() {
-  if (!linkCategory) return '';
-  const type = linkCategory === 'Relationships' ? 'Relationship' : linkCategory;
-  const choices = noteTargets().filter(item=>item.type === type && item.id !== editingTarget)
-    .sort((a,b)=>a.name.localeCompare(b.name));
-  if (!choices.length) return `<p class="muted">No saved ${esc(type.toLowerCase())}s yet.</p>`;
-  const size = 6, pages = Math.ceil(choices.length/size);
-  return `<div class="region-picker link-grid">
-    ${choices.slice(linkPage*size,(linkPage+1)*size).map(item=>`<button type="button" data-action="toggle-link" data-id="${esc(item.id)}" aria-pressed="${draftLinks.has(item.id)}">${draftLinks.has(item.id) ? '✓ ' : ''}${esc(item.name)}</button>`).join('')}
-  </div>${pages > 1 ? `<div class="link-pager">
-    <button class="btn" type="button" data-action="link-page" data-page="${linkPage-1}" ${linkPage === 0 ? 'disabled' : ''}>Previous</button>
-    <span class="muted">${linkPage+1} / ${pages}</span>
-    <button class="btn" type="button" data-action="link-page" data-page="${linkPage+1}" ${linkPage+1 === pages ? 'disabled' : ''}>Next</button>
-  </div>` : ''}`;
-}
 function noteLinks(note) {
   const ids = new Set(Array.isArray(note.links) ? note.links.map(id=>legacySubjects[id] || id) : []);
   return noteTargets().filter(item=>ids.has(item.id));
@@ -2829,8 +2906,8 @@ function campaignResults(query) {
     if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear filter for ${esc(person.name)}">
       ${ico('user')} <span>${esc(person.name)}</span> ${ico('x')}</button>`);
     const notes = ranked(worldNotes(),note=>{
-      if (person && !note.links?.includes(person.id)) return false;
-      const links = noteLinks(note);
+      if (person && !noteEdges(note).includes(person.id)) return false;
+      const links = noteLinks({...note,links:noteEdges(note)});
       const included = noteFilter === 'All types' || links.some(item=>item.type === (noteFilter === 'Relationships' ? 'Relationship' : noteFilter));
       return included && score(note.title,[note.body,...links.map(item=>item.name)].join(' '));
     });
@@ -2907,26 +2984,31 @@ function worldNoteDialog(button) {
   if (action === 'world-note-open') {
     modal(note.title,`<div class="block-stack">
       <div class="note-edit-action"><button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
-      <div class="record-details">${esc(note.body)}</div>
+      <div class="record-details">${inlineMentions(note.body,note)}</div>
       ${entryConnections({...note,id:'note-'+note.id})}
-      <div class="group-list">${noteLinks(note).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
+      <div class="group-list">${noteLinks(note).filter(t=>!note.refs?.some(r=>r.id===t.id)).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
     </div>`);
     return;
   }
   editingTarget = 'note-'+id;
-  linkCategory = '';
-  linkPage = 0;
+  mentionState=null;
+  mentionRefs=new Map((note?.refs || []).map(ref=>[ref.label,ref.id]));
   const inNotes = screen === 'encyclopedia' && selectedSection.encyclopedia === 'notes';
   const person = inNotes && filteredSubject();
   draftLinks = new Set(note ? noteLinks(note).map(item=>legacySubjects[item.id] || item.id) : person ? [person.id] : []);
   const target = button.dataset.link && noteTargets().find(item=>item.id === button.dataset.link);
   if (target && !note) draftLinks.add(target.id);
+  for (const ref of note?.refs || []) draftLinks.delete(ref.id);
   const commenting = !note && (target || person);
   modal(note ? 'Edit note' : commenting ? 'Add comment' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">${commenting ? 'Title (optional)' : 'Name or title'}</span><input class="input" ${commenting ? '' : 'required'} name="title" maxlength="120" value="${esc(note?.title)}"></label>
-      <label><span class="field-label">${commenting ? 'Comment' : 'Notes'}</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
-      ${linkPicker()}
+      <div><label for="note-body" class="field-label">${commenting ? 'Comment' : 'Notes'}</label>
+        <div id="lore-selection">${selectedLinks()}</div>
+        <textarea id="note-body" rows="7" name="body" maxlength="12000" aria-autocomplete="list" aria-controls="mentions" placeholder="Type @ to link a name or topic">${esc(note?.body)}</textarea>
+        <div id="mentions" role="listbox" aria-label="Link suggestions" hidden></div>
+        <small class="muted">Type @ to search, @person for people or @rel for relationships.</small>
+      </div>
     </div>
     <div class="modal-actions">
       ${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
@@ -3089,6 +3171,7 @@ function modal(title, content, view = '') {
   dialog.dataset.view = view;
   document.getElementById('modal-roll-open').hidden = true;
   document.getElementById('modal-title').textContent = title;
+  cancelPress();
   document.getElementById('modal-content').innerHTML = content;
   document.getElementById('modal-scrim').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
@@ -3106,6 +3189,7 @@ function showModalRollButton(action, id, label) {
 }
 
 function closeModal() {
+  cancelPress();
   mentionState=null;
   if (document.fullscreenElement === document.getElementById('modal-scrim')) {
     document.exitFullscreen().catch(()=>{});
@@ -3460,7 +3544,7 @@ function relationshipDetails(button) {
   const bond = relationshipBonds.find(entry=>entry.id === rel.bondId);
   if (button.focus) castTrigger = button;
   const target = relationshipTarget(rel);
-  const count = worldNotes().filter(note=>note.links?.includes(target.id)).length;
+  const count = worldNotes().filter(note=>noteEdges(note).includes(target.id)).length;
   modal(rel.name,`<div class="block-stack">
     <div class="flex-spread">
       <div class="record-details">${esc(rel.description || 'Add a short description')}</div>
@@ -3782,6 +3866,10 @@ case 'relationship-bond': {
   break;
 }
 case 'mention': insertMention(Number(a.dataset.index)); break;
+case 'graph-add': graphSearch(); break;
+case 'graph-cancel': openGraph(graphCenter); break;
+case 'preview-close': document.getElementById('node-preview').hidden=true; break;
+case 'graph-remove': changeEdge(a.dataset.id,true); break;
 case 'graph': openGraph(a.dataset.id,Number(a.dataset.page || 0)); break;
 case 'jump-heading': {
   const section=document.getElementById('topic-'+a.dataset.index);
@@ -3801,6 +3889,7 @@ case 'entry-edit': entryDialog(a.dataset.id); break;
 case 'entry-delete': {
   const id = a.dataset.id;
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
+  removeEdges(id);
   c.worldEntries = c.worldEntries.filter(entry=>entry.id!==id);
   for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
   if (subjectFilter === id) subjectFilter = '';
@@ -3832,23 +3921,11 @@ case 'clear-person-filter':
   subjectFilter = '';
   document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
   break;
-case 'link-category':
-  linkCategory = linkCategory === a.dataset.type ? '' : a.dataset.type;
-  linkPage = 0;
-  document.getElementById('link-categories').innerHTML = linkCategoryPicker();
-  document.getElementById('link-options').innerHTML = linkMatches();
-  if (linkCategory) document.getElementById('link-categories').scrollIntoView?.({block:'start'});
-  break;
-case 'link-page':
-  linkPage = Number(a.dataset.page);
-  document.getElementById('link-options').innerHTML = linkMatches();
-  break;
 case 'toggle-link': {
   const id = a.dataset.id;
   if (draftLinks.has(id)) draftLinks.delete(id);
   else draftLinks.add(id);
   document.getElementById('lore-selection').innerHTML = selectedLinks();
-  document.getElementById('link-options').innerHTML = linkMatches();
   break;
 }
 case 'world-note-open':
@@ -3856,6 +3933,7 @@ case 'quick-note':
 case 'world-note-edit': worldNoteDialog(a); break;
 case 'world-note-delete':
   if (confirm('Delete this note?')) {
+    removeEdges('note-'+a.dataset.id);
     const remaining = worldNotes().filter(note=>note.id !== a.dataset.id);
     for (const note of [...remaining,...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'note-'+a.dataset.id);
     storeWorldNotes(remaining);
@@ -3914,6 +3992,7 @@ case 'relationship-delete': {
   const index = Number(a.dataset.index), rel = c.relationships[index];
   if (rel && confirm('Delete this relationship? Linked Encyclopedia notes will be kept.')) {
     if (subjectFilter === 'rel-'+rel.id) subjectFilter = '';
+    removeEdges('rel-'+rel.id);
     c.relationships.splice(index,1);
     for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
     save();closeModal();render();
@@ -3932,9 +4011,9 @@ function dismissPicker(event) {
     if (!menu.contains(event.target)) menu.open = false;
   }
 }
-document.addEventListener('pointerdown',dismissPicker);
+document.addEventListener('pointerdown',e=>{dismissPicker(e);startPress(e);});
 document.addEventListener('focusin',dismissPicker);
-document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();handleAction(a)}});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();if(heldNode===a){heldNode=null;return}handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
@@ -3985,7 +4064,7 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
-  if (e.target.id==='entry-body') return suggestMentions(e.target);
+  if (['entry-body','note-body','graph-query'].includes(e.target.id)) return suggestMentions(e.target);
   if (e.target.id === 'lore-search') {
     if (selectedSection.encyclopedia !== 'notes') {
       worldQuery = e.target.value;
@@ -4089,13 +4168,7 @@ if (e.target.id === 'world-entry-form') {
   if (id && index < 0 && !worldById.has(id)) return;
   let key = id || 'entry-'+uid();
   while (!id && entries.some(entry=>entry.id===key)) key += '-1';
-  const targets=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==key);
-  const refs=[];
-  for (const match of body.matchAll(/@\[([^\]\n]+)\]/g)) {
-    const label=match[1];
-    const target=targets.find(t=>t.id===mentionRefs.get(label)) || targets.find(t=>mentionLabel(t.name)===label);
-    if (target && !refs.some(r=>r.id===target.id)) refs.push({label,id:target.id});
-  }
+  const refs=readMentions(body,key);
   const links=refs.map(r=>r.id);
   for (const link of entries[index]?.links || []) if (link.startsWith('map-')) links.push(link);
   const entry = {id:key,name,body,type,links,refs};
@@ -4109,12 +4182,13 @@ if (e.target.id === 'world-note-form') {
   e.preventDefault();
   const data = new FormData(e.target), id = e.target.dataset.id;
   const text = String(data.get('body') || '').trim();
-  const title = String(data.get('title') || '').trim().slice(0,120) || text.split('\n')[0].slice(0,80);
+  const title = String(data.get('title') || '').trim().slice(0,120) || text.split('\n')[0].replace(/@\[([^\]\n]+)\]/g,'$1').slice(0,80);
   if (!title) { toast('Enter a name or title.'); return; }
   let noteId = id || uid();
   while (!id && worldNotes().some(existing=>existing.id === noteId)) noteId += '-1';
   const note = {id:noteId,title,body:String(data.get('body') || '').slice(0,12000),
-    links:readLinks(data,'note-'+noteId)};
+    refs:readMentions(text,'note-'+noteId,true)};
+  note.links=[...new Set([...readLinks(data,'note-'+noteId),...note.refs.map(ref=>ref.id)])];
   storeWorldNotes(id ? worldNotes().map(old=>old.id === id ? note : old) : [note,...worldNotes()]);
   toast('Note saved');
   return;
@@ -4168,6 +4242,12 @@ if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new Form
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
+  if (e.key==='Escape' && document.getElementById('node-preview')?.hidden===false) {
+    document.getElementById('node-preview').hidden=true; return;
+  }
+  if (e.key===' ' && e.target?.matches?.('.graph-node')) {
+    e.preventDefault(); previewNode(e.target.dataset.id); return;
+  }
   if (mentionState && e.target===mentionState.field && !e.isComposing) {
     const m=mentionState;
     if (e.key==='Escape') { e.preventDefault(); return hideMentions(); }

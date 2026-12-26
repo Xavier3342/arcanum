@@ -1,5 +1,5 @@
-const CACHE = 'arcanum-dw2-mentions-48';
-const RELEASE = '20261226-39';
+const CACHE = 'arcanum-dw2-graph-links-49';
+const RELEASE = '20261226-40';
 const ASSETS = ['./', './index.html', './privacy.html', './icon.svg', './manifest.webmanifest',
   './atlas/world.webp', './atlas/carrow.webp', './atlas/town.webp',
   ...['styles.css', 'alwyn.css', 'app.js', 'rules-data.js', 'reference-data.js', 'campaign.js', 'word2vec.js', 'picker.js', 'drive-config.js', 'drive-sync.js'].map(path => './' + path + '?v=' + RELEASE)];

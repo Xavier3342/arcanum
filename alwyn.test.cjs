@@ -8,6 +8,7 @@ const app = fs.readFileSync(require.resolve('./app.js'), 'utf8');
 function openApp(saved = null, random = Math.random) {
   const elements = new Map();
   const events = new Map();
+  let hold;
   const storage = new Map(saved ? [['arcanum_dw2_v3_v1', JSON.stringify(saved)]] : []);
   const document = {
     body: {style: {}},
@@ -28,7 +29,7 @@ function openApp(saved = null, random = Math.random) {
     document, window, navigator: {}, structuredClone, Math: Object.assign(Object.create(Math), {random}),
     localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
     FormData: class { constructor(node) { return new Map(Object.entries(node.fields)); } },
-    setTimeout: () => 1, clearTimeout() {}, confirm: () => true,
+    setTimeout(fn,ms) {if(ms===450) hold=fn;return ms}, clearTimeout(ms) {if(ms===450) hold=null}, confirm: () => true,
   };
   for (const file of ['./rules-data.js', './reference-data.js', './campaign.js', './word2vec.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
@@ -43,6 +44,8 @@ function openApp(saved = null, random = Math.random) {
       window.screen = {orientation:{lock}};
       return () => document.fullscreenElement === viewer;
     },
+    longPress: ()=>hold?.(),
+    fire: (name,event) => events.get(name)(event),
     state: () => JSON.parse(storage.get('arcanum_dw2_v3_v1')),
     screen: () => document.getElementById('screen').innerHTML,
     element: id => document.getElementById(id),
@@ -1796,9 +1799,9 @@ test('notes have no category and filter by linked Info and Document entries',()=
     app.click('world-note-edit');
     const form = app.element('modal-content').innerHTML;
     assert.doesNotMatch(form,/name="type"|choose-note-type|note-type/);
-    app.click('link-category',{type});
-    assert.match(app.element('link-options').innerHTML,type==='Info'?/Bread-Right/:/Warrant/);
-    const key=app.element('link-options').innerHTML.match(/data-id="([^"]+)"/)[1];
+    app.input('',{id:'note-body',value:'@'+type});
+    assert.match(app.element('mentions').innerHTML,type==='Info'?/Bread-Right/:/Warrant/);
+    const key=app.element('mentions').innerHTML.match(/data-id="([^"]+)"/)[1];
     app.submit('world-note-form',{['link-'+key]:'on',title:'Saved '+type});
     assert.equal(app.state().characters[0].worldNotes[0].type,undefined);
     app.click('choose-note-filter',{type});
@@ -1880,8 +1883,8 @@ test('history and linked notes follow a renamed relationship through import and 
   app.click('nav',{screen:'encyclopedia'});
   app.click('workspace-section',{section:'notes'});
   app.click('world-note-edit');
-  app.click('link-category',{type:'Relationships'});
-  assert.match(app.element('link-options').innerHTML,/data-id="rel-.*Elias/s);
+  app.input('',{id:'note-body',value:'@rel'});
+  assert.match(app.element('mentions').innerHTML,/data-id="rel-.*Elias/s);
   app.submit('world-note-form',{title:'At sea',body:'A storm',type:'Event',['link-rel-'+id]:'on','link-map-town':'on'});
   app.click('nav',{screen:'notes'});
   app.submit('relationship-form',{...person,name:'Elias Vane'},{index:'0'});
@@ -1913,21 +1916,15 @@ test('note search combines type and linked subjects and removes deleted cross-li
   const filter = app.screen().match(/<details id="note-filter"[\s\S]*?<\/details>/)[0];
   assert.equal(filter.match(/data-action="choose-note-filter"/g).length,10);
   assert.doesNotMatch(app.screen(),/data-action="note-filter"/);
-  app.click('link-category',{type:'Organization'});
-  assert.doesNotMatch(app.element('link-options').innerHTML,/Aurelio Lucente/);
-  app.click("link-page",{page:"1"});
-  assert.match(app.element('link-options').innerHTML,/House Lucente/);
-  app.click('toggle-link',{id:'subject-house-lucente'});
-  app.click('link-category',{type:'Person'});
-  assert.match(app.element('link-options').innerHTML,/Aurelio Lucente/);
-  assert.match(app.element('lore-selection').innerHTML,/House Lucente/);
-  assert.doesNotMatch(app.element('link-options').innerHTML,/Harrowfall/);
-  app.click('link-category',{type:'Organization'});
-  assert.match(app.element('link-options').innerHTML,/class="link-pager"[\s\S]*class="btn" type="button" data-action="link-page" data-page="1"/);
-  app.click('link-page',{page:'1'});
-  assert.ok(!app.element('link-options').innerHTML.includes('note-'+id));
-  app.click('link-category',{type:'Note'});
-  assert.ok(app.element('link-options').innerHTML.includes('note-'+id));
+  const suggest=value=>app.input('',{id:'note-body',value});
+  suggest('@org');
+  assert.doesNotMatch(app.element('mentions').innerHTML,/Aurelio Lucente/);
+  assert.match(app.element('mentions').innerHTML,/House Lucente/);
+  suggest('@person');
+  assert.match(app.element('mentions').innerHTML,/Aurelio Lucente/);
+  assert.doesNotMatch(app.element('mentions').innerHTML,/Harrowfall/);
+  suggest('@note');
+  assert.ok(app.element('mentions').innerHTML.includes('note-'+id));
   app.submit('world-note-form',{title:'Secret meeting',type:'Event',body:'At night',['link-note-'+id]:'on','link-subject-house-lucente':'on'});
   app.element('note-filter').open = true;
   app.click('choose-note-filter',{type:'Organization'});
@@ -2380,4 +2377,56 @@ test('graph opens the selected entry only through the center node',()=>{
   const graph=app.element('modal-content').innerHTML;
   assert.equal(graph.match(/data-action="lore-go"/g).length,1);
   assert.match(graph,/class="graph-node"[^>]*data-action="lore-go" data-id="kingdom-of-aldermark"/);
+});
+
+test('note mentions replace the picker, survive reload and unlink when removed',()=>{
+  const app=bardApp();
+  app.click('open-notes');
+  app.click('world-note-edit');
+  const html=app.element('modal-content').innerHTML;
+  assert.doesNotMatch(html,/Link to|link-category|link-picker/);
+  assert.match(html,/note-body/);
+  let body='';
+  app.input('',{id:'note-body',value:'Ask @person osric',focus(){},setRangeText(t,a,b){body=this.value.slice(0,a)+t+this.value.slice(b)}});
+  app.click('mention',{index:'0'});
+  assert.equal(body.trim(),'Ask @[Osric Vane]');
+  app.submit('world-note-form',{title:'Question',body});
+  const restored=openApp(app.state());
+  const note=restored.state().characters[0].worldNotes[0];
+  assert.deepEqual(note.links,['subject-osric-vane']);
+  restored.click('world-note-open',{id:note.id});
+  assert.match(restored.element('modal-content').innerHTML,/inline-mention.*Osric Vane/);
+  restored.click('world-note-edit',{id:note.id});
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/name="link-subject-osric-vane"/);
+  restored.submit('world-note-form',{title:'Question',body:'Ask later'},{id:note.id});
+  assert.deepEqual(restored.state().characters[0].worldNotes[0].links,[]);
+});
+
+test('graph adds persistent two-way connections, previews on hold and disconnects',()=>{
+  const app=bardApp(), id='subject-osric-vane', other='subject-aurelio-lucente';
+  app.click('graph',{id});
+  app.click('graph-add');
+  app.input('',{id:'graph-query',value:'@person aurelio'});
+  assert.match(app.element('mentions').innerHTML,/Aurelio Lucente/);
+  app.click('mention',{index:'0'});
+  assert.deepEqual(app.state().characters[0].worldConnections,[[id,other]]);
+  const restored=openApp(app.state());
+  restored.click('graph',{id:other});
+  assert.match(restored.element('modal-content').innerHTML,/Osric Vane/);
+  const node={dataset:{id,action:'graph'},isConnected:true};
+  const target={closest:()=>node};
+  restored.fire('pointerdown',{target,button:0,clientX:1,clientY:4});
+  restored.fire('pointermove',{clientX:40,clientY:4});
+  restored.longPress();
+  assert.equal(restored.element('node-preview').innerHTML,undefined);
+  restored.fire('pointerdown',{target,button:0});
+  restored.longPress();
+  assert.match(restored.element('node-preview').innerHTML,/Osric Vane.*Disconnect/s);
+  restored.fire('click',{target,preventDefault(){}});
+  assert.match(restored.element('modal-content').innerHTML,/data-action="lore-go" data-id="subject-aurelio-lucente"/);
+  restored.click('graph-add');
+  restored.input('',{id:'graph-query',value:'Osric'});
+  assert.doesNotMatch(restored.element('mentions').innerHTML,/Osric Vane/);
+  restored.click('graph-remove',{id});
+  assert.deepEqual(restored.state().characters[0].worldConnections,[]);
 });
