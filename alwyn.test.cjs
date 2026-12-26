@@ -2299,10 +2299,10 @@ test('mentions search, insert and group people under their first linked region w
   assert.match(editor,/entry-body/);
   assert.doesNotMatch(editor,/link-picker|link-category|Maps/);
   const options=()=>app.element('mentions').innerHTML;
-  app.input('',{id:'entry-body',value:'@people'});
+  app.input('',{id:'entry-body',value:'@person'});
   assert.match(options(),/Osric Vane/);
   assert.doesNotMatch(options(),/Kingdom of Aldermark/);
-  app.input('',{id:'entry-body',value:'@people osric'});
+  app.input('',{id:'entry-body',value:'@person osric'});
   assert.doesNotMatch(options(),/Aurelio Lucente/);
   let body='';
   app.input('',{id:'entry-body',value:'From @aldermark',focus(){},setRangeText(t,a,b){body=this.value.slice(0,a)+t+this.value.slice(b)}});
@@ -2321,7 +2321,7 @@ test('mentions search, insert and group people under their first linked region w
   restored.click('graph',{id:'kingdom-of-aldermark'});
   assert.match(restored.element('modal-content').innerHTML,/node-map.*<line.*Test01/s);
   restored.click('entry-edit',{id:entry.id});
-  restored.input('',{id:'entry-body',value:'@people'});
+  restored.input('',{id:'entry-body',value:'@person'});
   assert.doesNotMatch(restored.element('mentions').innerHTML,/Test01/);
   restored.submit('world-entry-form',{name:'Test01',type:'Person',body:'No links'},{id:entry.id});
   assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[]);
@@ -2351,4 +2351,33 @@ test('existing links migrate into the editor and campaign overrides preserve IDs
   restored.click('entry-reset',{id});
   assert.match(restored.screen(),/Kingdom of Aldermark.*Government/s);
   assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[id,'map-town']);
+});
+
+test('mention prefixes fall back to categories only without matching names',()=>{
+  const app=bardApp();
+  app.click('entry-edit');
+  const search=value=>{
+    app.input('',{id:'entry-body',value});
+    return app.element('mentions').innerHTML;
+  };
+  for (const q of ['@org','@organizatio','@Organizations','@org lucente']) {
+    assert.match(search(q),/House Lucente/);
+    assert.doesNotMatch(search(q),/Aurelio Lucente/);
+  }
+  assert.match(search('@pers'),/Osric Vane/);
+  assert.match(search('@plac'),/Kingdom of Aldermark/);
+  app.submit('world-entry-form',{name:'Organ recital',body:'Music',type:'Event'});
+  app.click('entry-edit');
+  assert.match(search('@org'),/Organ recital/);
+  assert.doesNotMatch(search('@org'),/House Lucente/);
+  assert.match(search('@organiz'),/House Lucente/);
+  assert.match(search('@zzz'),/No matches/);
+});
+
+test('graph opens the selected entry only through the center node',()=>{
+  const app=bardApp();
+  app.click('graph',{id:'kingdom-of-aldermark'});
+  const graph=app.element('modal-content').innerHTML;
+  assert.equal(graph.match(/data-action="lore-go"/g).length,1);
+  assert.match(graph,/class="graph-node"[^>]*data-action="lore-go" data-id="kingdom-of-aldermark"/);
 });

@@ -2460,7 +2460,7 @@ function entryDialog(id) {
       <div><label for="entry-body" class="field-label">Description</label>
         <textarea id="entry-body" name="body" rows="9" required maxlength="64000" aria-controls="mentions" aria-autocomplete="list" placeholder="Type @ to link an entry">${esc(raw)}</textarea>
         <div id="mentions" role="listbox" aria-label="Link suggestions" hidden></div>
-        <small class="muted">Type @ to search, @people to browse people, or ## to start a heading on a new line.</small>
+        <small class="muted">Type @ to search, @person to browse people, or ## to start a heading on a new line.</small>
       </div>
     </div>
     <div class="modal-actions">
@@ -2482,10 +2482,23 @@ function suggestMentions(field) {
   if (!match) return hideMentions();
   const query=match[1].toLowerCase().trim();
   const [prefix,...rest]=query.split(/\s+/);
-  const category=[...loreTypes,'Relationship','Note'].find(t=>[t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()].includes(prefix));
-  const term=category ? rest.join(' ') : query;
-  const options=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==editingTarget && (!category || t.type===category)
-    && t.name.toLowerCase().includes(term)).sort((a,b)=>Number(b.name.toLowerCase().startsWith(term))-Number(a.name.toLowerCase().startsWith(term)) || a.name.localeCompare(b.name));
+  const types=[...loreTypes,'Relationship','Note'];
+  const aliases=t=>t==='Person' ? ['person'] : [t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
+  const targets=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==editingTarget);
+  let category=types.find(t=>aliases(t).includes(prefix));
+  let term=category ? rest.join(' ') : query;
+  const matches=t=>(!category || t.type===category) && t.name.toLowerCase().includes(term);
+  let options=targets.filter(matches);
+  // A partial category only takes over when the name search comes up empty.
+  if (!options.length && prefix && !category) {
+    const candidates=types.filter(t=>aliases(t).some(alias=>alias.startsWith(prefix)));
+    if (candidates.length===1) {
+      category=candidates[0];
+      term=rest.join(' ');
+      options=targets.filter(matches);
+    }
+  }
+  options.sort((a,b)=>Number(b.name.toLowerCase().startsWith(term))-Number(a.name.toLowerCase().startsWith(term)) || a.name.localeCompare(b.name));
   mentionState={field,start:end-match[1].length-1,end,options,index:0};
   const menu=document.getElementById('mentions');
   menu.innerHTML=options.map((t,i)=>`<button role="option" aria-selected="${!i}" type="button" data-action="mention" data-index="${i}">
@@ -2540,7 +2553,6 @@ function openGraph(id,page=0) {
     n.item.links?.includes(item.id)||item.links?.includes(n.item.id)||item.parent===n.item.id||n.item.parent===item.id
   ).map(n=>edge(n.xy,xy)).join('')).join('');
   modal('Connections',`<div class="graph-view">
-    <button class="btn btn-wide" data-action="lore-go" data-id="${esc(id)}">${esc(center.name)} ${ico('chevron')}</button>
     <div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
       ${[...nodes,{item:center,xy:[50,50]}].map(({item,xy})=>`<button class="graph-node" style="left:${xy[0]}%;top:${xy[1]}%" data-action="${item===center?'lore-go':'graph'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
     </div>
