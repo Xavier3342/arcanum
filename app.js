@@ -686,21 +686,10 @@ function attributeTile(c, stat, condition) {
   </button>`;
 }
 
-function rollWarning(spec, cast = false) {
-  const {condition, atLimit, mode, stat} = spec;
-  if (spec.problem || !mode) return '';
-  const reasons = [
-    condition && `${condition.name} imposes disadvantage on ${stat} rolls.`,
-    atLimit && `Magnitude matches ${stat || 'your casting modifier'}.`,
-  ].filter(Boolean);
-  if (mode === 'normal' && reasons.length)
-    return `<span class="small muted">Advantage cancels disadvantage from ${esc(condition?.name || 'spell magnitude')}.</span>`;
+function rollIndicator({mode, condition, atLimit}) {
   if (mode !== 'disadvantage') return '';
-  return `<div class="roll-penalty">
-    <strong>${ico('warning')} Disadvantage${cast ? ' cast' : ''}</strong>
-    ${reasons.length ? `<span>${esc(reasons.join(' '))}</span>` : ''}
-    <span>Roll 3d6 and keep the lowest two.</span>
-  </div>`;
+  const cause = [condition?.name, atLimit && 'Magnitude'].filter(Boolean).join(' + ');
+  return `<strong class="roll-disadvantage" title="Roll 3d6 and keep the lowest two">${ico('warning')} Disadvantage${cause ? ' · '+esc(cause) : ''}</strong>`;
 }
 
 function openAttributeRoll(button) {
@@ -709,9 +698,8 @@ function openAttributeRoll(button) {
   castTrigger = button;
   const spec = moveRollSpec(current(), stat, 'normal', null);
   modal(stat + ' roll', `<form id="attribute-roll-form" data-stat="${stat}" class="reference-roll-form">
-    ${diceResultPanel('attribute-result', diceResultContent(null, referenceRollCaption(spec)))}
+    ${diceResultPanel('attribute-result', diceResultContent(null, referenceRollCaption(spec), spec))}
     ${rollModifierSelect('name="extra"')}
-    <div class="roll-warning" id="attribute-warning" role="status">${rollWarning(spec)}</div>
     <button class="btn primary btn-wide" type="submit">${ico('dice')} Roll ${stat}</button>
   </form>`, 'attribute-roll');
   document.getElementById('modal-close').focus?.({preventScroll:true});
@@ -721,9 +709,8 @@ function updateAttributeRoll(form, roll = false) {
   const stat = form.dataset.stat;
   if (!attributes.includes(stat)) return;
   const spec = moveRollSpec(current(), stat, new FormData(form).get('extra'), null);
-  document.getElementById(`attribute-warning`).innerHTML = rollWarning(spec);
   document.getElementById('attribute-result').innerHTML =
-    diceResultContent(roll ? resolveMoveRoll(spec) : null, referenceRollCaption(spec));
+    diceResultContent(roll ? resolveMoveRoll(spec) : null, referenceRollCaption(spec), spec);
 }
 
 function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),stats=CONDITIONS.reduce((a,x)=>(a[x.stat]=x.name,a),{});return `<div class="page-actions hide-mobile"><button class="btn" data-action="print">${ico('printer')} Print</button></div>` +
@@ -980,12 +967,14 @@ function migrateCharacter(character) {
     for (const entry of Array.isArray(character.worldEntries) ? character.worldEntries : []) {
       if (!entry || typeof entry.id !== 'string' || !/^entry-[a-zA-Z0-9_-]+$/.test(entry.id) ||
           !loreTypes.includes(entry.type) || typeof entry.name !== 'string' || typeof entry.body !== 'string') continue;
-      entries.set(entry.id,{id:entry.id,type:entry.type,name:entry.name.slice(0,120),body:entry.body.slice(0,24000)});
+      entries.set(entry.id,{id:entry.id,type:entry.type,name:entry.name.slice(0,120),body:entry.body.slice(0,24000),
+        links:Array.isArray(entry.links) ? [...new Set(entry.links.filter(link=>typeof link === 'string' && link !== entry.id))] : []});
     }
     character.worldEntries = [...entries.values()];
   }
   if (character.worldNotes) character.worldNotes = (Array.isArray(character.worldNotes) ? character.worldNotes : [])
-    .filter(n=>n && typeof n.id === 'string' && typeof n.title === 'string' && typeof n.body === 'string' && typeof n.type === 'string');
+    .filter(n=>n && typeof n.id === 'string' && typeof n.title === 'string' && typeof n.body === 'string')
+    .map(({type,...note})=>note);
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
     .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
   migrateInventory(character);
@@ -1004,7 +993,7 @@ function migrateCharacter(character) {
         while (notes.some(note=>note.id === noteId)) noteId += '-1';
         const date = new Date(entry.time);
         const stamp = Number.isFinite(date.getTime()) ? date.toLocaleString() : '';
-        notes.push({id:noteId,type:'Event',title:entry.text.trim().slice(0,72) || 'Relationship update',
+        notes.push({id:noteId,title:entry.text.trim().slice(0,72) || 'Relationship update',
           body:[stamp,entry.text].filter(Boolean).join('\n\n'),links:['rel-'+id]});
       }
       return {...profile,id};
@@ -1014,7 +1003,7 @@ function migrateCharacter(character) {
     const notes = character.worldNotes ||= [];
     for (const entry of character.journalEntries) {
       if (!entry || typeof entry !== 'object') continue;
-      notes.push({id:'journal-'+uid()+'-'+notes.length, type:'Event', title:entry.name || 'Journal entry',
+      notes.push({id:'journal-'+uid()+'-'+notes.length, title:entry.name || 'Journal entry',
         body:[entry.date,entry.details].filter(Boolean).join('\n\n'),links:[]});
     }
     character.journalEntries = [];
@@ -1611,7 +1600,7 @@ function referenceRollCaption(spec) {
   if (spec.problem) return spec.problem;
   if (spec.singleDie) return spec.formula;
   const bonus = spec.stat ? ` + ${spec.stat} (${fmtSign(spec.modifier)})` : spec.modifier ? ' ' + fmtSign(spec.modifier) : '';
-  return ['2d6' + bonus, spec.mode === 'normal' ? '' : spec.mode].filter(Boolean).join(' · ');
+  return ['2d6' + bonus, spec.mode === 'advantage' ? 'advantage' : ''].filter(Boolean).join(' · ');
 }
 
 function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', fields = {}, result = null} = {}) {
@@ -1629,7 +1618,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
     ['choice', selected == null ? null : String(selected)]]));
   const outcome = result && !spec.problem ? moveOutcome(entry, result.total) : '';
   return `<form id="${prefix}-form" class="reference-roll-form" data-id="${esc(entry.id)}">
-    ${diceResultPanel(`${prefix}-result`, diceResultContent(spec.problem ? null : result, referenceRollCaption(spec)))}
+    ${diceResultPanel(`${prefix}-result`, diceResultContent(spec.problem ? null : result, referenceRollCaption(spec), spec))}
     ${picker}
     ${code !== 'fate-die' ? `<div class="field-grid">
       ${choice ? rollSelect(choice[0], 'name="choice"', choice[1].map(([value, name]) => diceOption(value, selected, name)).join('')) : ''}
@@ -1638,7 +1627,6 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
       ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, answers))}</div>` : ''}
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
-    <div class="roll-warning" id="${prefix}-warning" role="status">${rollWarning(spec)}</div>
     <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button></div>
     <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
@@ -1667,11 +1655,10 @@ function updateReferenceRoll(form, roll = false) {
   const spec = referenceRollSpec(code, data);
   const answers = form.querySelector?.('[data-animist-answers]');
   if (answers) answers.hidden = data.get('source') !== 'animist';
-  document.getElementById(`${prefix}-warning`).innerHTML = rollWarning(spec);
   document.getElementById(`${prefix}-button`).disabled = Boolean(spec.problem);
   const result = roll && !spec.problem ? rollReferenceSpec(spec) : null;
   const output = document.getElementById(`${prefix}-result`);
-  output.innerHTML = diceResultContent(result, referenceRollCaption(spec));
+  output.innerHTML = diceResultContent(result, referenceRollCaption(spec), spec);
   const outcome = document.getElementById(`${prefix}-outcome`);
   outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
   outcome.hidden = !outcome.innerHTML;
@@ -2349,16 +2336,11 @@ const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries,section}) => 
   }))
 }));
 const loreTypes = ['Place','Person','Event','Organization','Info','Document'];
-const typeHints = {
-  Place:'Regions, towns and landmarks', Person:'Characters and their roles',
-  Event:'Encounters and turning points', Organization:'Houses, guilds and factions',
-  Info:'Lore, customs and discoveries', Document:'Letters, warrants and handouts'
-};
 let noteFilter = 'All types', subjectFilter = '';
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
 const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name,type:'Relationship'});
 const relationshipTargets = () => current().relationships.map(relationshipTarget);
-const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption}));
+const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption,type:'Map'}));
 const eventNames = ['Vane unites Aldermark','The alliance against Vane','The Harrowfall','The ceasefire and rescue expeditions','The gold rush','Unrest in the Northreach'];
 // Keep original chapter IDs so links in older character saves still resolve.
 const worldIndex = chapters.flatMap(ch=>ch.entries.map((item,i)=>{
@@ -2419,20 +2401,38 @@ const lookupWorld = id=>worldById.get(id) || playerEntries().find(item=>item.id=
 function entryDialog(id) {
   const entry = playerEntries().find(item=>item.id === id);
   if (id && !entry) return;
+  editingTarget = id;
+  draftLinks = new Set(entry?.links || []);
+  if (entry) for (const note of worldNotes()) {
+    if (note.links?.includes(id)) draftLinks.add('note-'+note.id);
+  }
+  linkCategory = '';
+  linkPage = 0;
   modal(entry ? 'Edit entry' : 'Add entry',`<form id="world-entry-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
-      <label><span class="field-label">Description</span><textarea name="body" required rows="7" maxlength="24000">${esc(entry?.body)}</textarea></label>
+      <label><span class="field-label">Description</span><textarea name="body" required rows="4" maxlength="24000">${esc(entry?.body)}</textarea></label>
+      ${linkPicker()}
     </div>
     <div class="modal-actions">
       ${entry ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
       <button type="submit" class="btn primary">Save entry</button>
     </div>
-  </form>`);
+  </form>`,'note-editor');
 }
 
+function entryConnections(entry) {
+  const linked = entry.links?.length ? noteLinks(entry) : [];
+  const ids = new Set(linked.map(target=>target.id));
+  for (const other of playerEntries()) {
+    if (other.links?.includes(entry.id) && !ids.has(other.id)) linked.push(other);
+  }
+  if (!linked.length) return '';
+  return `<nav class="entry-connections" aria-label="Linked entries">${linked.map(target=>
+    `<button type="button" class="btn tiny" data-action="lore-go" data-id="${esc(target.id)}">${esc(target.name)} ${ico('chevron')}</button>`).join('')}</nav>`;
+}
 function entryComments(item) {
   const count = worldNotes().filter(note=>note.links?.includes(item.id)).length;
   return count ? `<button type="button" class="btn tiny" data-action="entry-comments" data-id="${esc(item.id)}">${count} ${count===1?'comment':'comments'} ${ico('chevron')}</button>` : '';
@@ -2440,17 +2440,28 @@ function entryComments(item) {
 
 const noteTargets = () => [...allEntries(),...loreMaps,...relationshipTargets(),
   ...Object.entries(legacySubjects).map(([id,key])=>({id,name:worldById.get(key).name})),
-  ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:note.type}))];
-let draftLinks = new Set(), editingNoteId;
+  ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:'Note'}))];
+let draftLinks = new Set(), editingTarget;
+function linkPicker() {
+  return `<div class="link-picker">
+        <span class="field-label">Link to</span>
+        <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
+        <div id="link-categories">${linkCategoryPicker()}</div>
+        <div id="link-options">${linkMatches()}</div>
+      </div>`;
+}
+function readLinks(data,self) {
+  return noteTargets().filter(item=>item.id !== self && data.has('link-'+item.id)).map(item=>item.id);
+}
 function selectedLinks() {
   return noteTargets().filter(item=>draftLinks.has(item.id)).map(item=>`<input type="hidden" name="link-${esc(item.id)}" value="on">
     <button type="button" class="btn tiny" data-action="toggle-link" data-id="${esc(item.id)}" aria-label="Remove ${esc(item.name)}">${esc(item.name)} ${ico('x')}</button>`).join('');
 }
-const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Info:'Info',Document:'Documents',Relationships:'Relationships'};
+const categoryNames = {'All types':'All',Place:'Places',Person:'People',Event:'Events',Organization:'Organizations',Info:'Info',Document:'Documents',Relationships:'Relationships',Map:'Maps',Note:'Notes'};
 let linkCategory = '', linkPage = 0;
 function linkCategoryPicker() {
   const selected = linkCategory;
-  const types = ['Relationships',...loreTypes];
+  const types = ['Relationships',...loreTypes,'Map','Note'];
   return `<div class="region-picker note-categories" role="group" aria-label="Link to">
     ${types.map(type=>`<button type="button" data-action="link-category" data-type="${type}" aria-pressed="${type === selected}">${categoryNames[type]}</button>`).join('')}
   </div>`;
@@ -2458,25 +2469,28 @@ function linkCategoryPicker() {
 function linkMatches() {
   if (!linkCategory) return '';
   const type = linkCategory === 'Relationships' ? 'Relationship' : linkCategory;
-  const choices = noteTargets().filter(item=>item.type === type && item.id !== 'note-'+editingNoteId)
+  const choices = noteTargets().filter(item=>item.type === type && item.id !== editingTarget)
     .sort((a,b)=>a.name.localeCompare(b.name));
-  if (!choices.length) return '<p class="muted">No saved relationships yet.</p>';
+  if (!choices.length) return `<p class="muted">No saved ${esc(type.toLowerCase())}s yet.</p>`;
   const size = 6, pages = Math.ceil(choices.length/size);
   return `<div class="region-picker link-grid">
-    ${choices.slice(linkPage*size,(linkPage+1)*size).map(item=>`<button type="button" data-action="toggle-link" data-id="${esc(item.id)}" aria-pressed="${draftLinks.has(item.id)}">${draftLinks.has(item.id) ? '✓ ' : ''}${esc(item.name)}${item.id.startsWith('note-') ? ' · Note' : ''}</button>`).join('')}
+    ${choices.slice(linkPage*size,(linkPage+1)*size).map(item=>`<button type="button" data-action="toggle-link" data-id="${esc(item.id)}" aria-pressed="${draftLinks.has(item.id)}">${draftLinks.has(item.id) ? '✓ ' : ''}${esc(item.name)}</button>`).join('')}
   </div>${pages > 1 ? `<div class="link-pager">
     <button class="btn" type="button" data-action="link-page" data-page="${linkPage-1}" ${linkPage === 0 ? 'disabled' : ''}>Previous</button>
     <span class="muted">${linkPage+1} / ${pages}</span>
     <button class="btn" type="button" data-action="link-page" data-page="${linkPage+1}" ${linkPage+1 === pages ? 'disabled' : ''}>Next</button>
   </div>` : ''}`;
 }
-const noteLinks = note => noteTargets().filter(item => Array.isArray(note.links) && note.links.includes(item.id));
+function noteLinks(note) {
+  const ids = new Set(Array.isArray(note.links) ? note.links.map(id=>legacySubjects[id] || id) : []);
+  return noteTargets().filter(item=>ids.has(item.id));
+}
 
 function noteRow(note) {
   return `<button class="ledger-row" data-action="world-note-open" data-id="${esc(note.id)}" aria-haspopup="dialog">
     <span class="ledger-person"><strong>${esc(note.title)}</strong>
     <span class="small muted">${noteLinks(note).map(item=>esc(item.name)).join(' · ')}</span></span>
-    ${pill(esc(note.type),'accent')}${ico('chevron')}</button>`;
+    ${ico('chevron')}</button>`;
 }
 
 function filteredSubject() {
@@ -2613,6 +2627,7 @@ function worldArticle(entry) {
         ${item.personal ? `<button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>` : ''}
         ${linkedNoteButton(item)}</div>
       <div id="entry-comments">${entryComments(entry)}</div>
+      ${entryConnections(entry)}
       ${item.heading && ['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
       <p>${item.body.split('\n\n').map((line,i)=>passage(line,'body-'+i)).join('\n\n')}</p>
       ${locations.length && item.guide ? `<nav class="place-jumps" aria-label="Jump to a place">
@@ -2683,9 +2698,8 @@ function campaignResults(query) {
     const notes = ranked(worldNotes(),note=>{
       if (person && !note.links?.includes(person.id)) return false;
       const links = noteLinks(note);
-      const included = noteFilter === 'All types' || note.type === noteFilter ||
-        (noteFilter === 'Relationships' && links.some(item=>item.type === 'Relationship'));
-      return included && score(note.title,[note.body,note.type,...links.map(item=>item.name)].join(' '));
+      const included = noteFilter === 'All types' || links.some(item=>item.type === (noteFilter === 'Relationships' ? 'Relationship' : noteFilter));
+      return included && score(note.title,[note.body,...links.map(item=>item.name)].join(' '));
     });
     result.push(`<section class="group-list">
       <div class="flex-spread"><strong>My notes · ${notes.length}</strong><button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button></div>
@@ -2710,9 +2724,9 @@ function campaignResults(query) {
 }
 
 function noteFilterMenu() {
-  const label = type => type === 'All types' ? type : categoryNames[type];
+  const label = type => type === 'All types' ? 'All notes' : categoryNames[type];
   return `<summary aria-label="Filter notes, ${label(noteFilter)}"><span>${label(noteFilter)}</span>${ico('chevron')}</summary>
-    <div class="note-options" role="group" aria-label="Filter notes">
+    <div class="note-options" role="group" aria-label="Filter notes by linked category">
       ${Object.keys(categoryNames).map(type=>`<button type="button" data-action="choose-note-filter" data-type="${type}" aria-pressed="${type === noteFilter}">
         ${label(type)}${type === noteFilter ? ico('check') : ''}
       </button>`).join('')}
@@ -2752,15 +2766,6 @@ function visitLore(id,passageKey = '') {
   else window.scrollTo({top:0,behavior:'instant'});
 }
 
-function noteTypeMenu(type) {
-  return `<summary><span>${esc(type)}</span>${ico('chevron')}</summary>
-    <div class="note-options" role="group" aria-label="Note type">
-      ${loreTypes.map(value=>`<button type="button" data-action="choose-note-type" data-type="${value}" aria-pressed="${type === value}">
-        <span><strong>${value}</strong><small>${typeHints[value]}</small></span>${type === value ? ico('check') : ''}
-      </button>`).join('')}
-    </div>`;
-}
-
 function worldNoteDialog(button) {
   const {action,id} = button.dataset;
   const note = worldNotes().find(n=>n.id === id);
@@ -2768,35 +2773,26 @@ function worldNoteDialog(button) {
   if (button.closest && !button.closest('#modal')) castTrigger = button;
   if (action === 'world-note-open') {
     modal(note.title,`<div class="block-stack">
-      <div class="flex-spread">${pill(esc(note.type),'accent')}<button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
+      <div class="note-edit-action"><button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
       <div class="record-details">${esc(note.body)}</div>
       <div class="group-list">${noteLinks(note).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
     </div>`);
     return;
   }
-  editingNoteId = id;
+  editingTarget = 'note-'+id;
   linkCategory = '';
   linkPage = 0;
   const inNotes = screen === 'encyclopedia' && selectedSection.encyclopedia === 'notes';
   const person = inNotes && filteredSubject();
-  const filter = inNotes ? noteFilter : 'All types';
   draftLinks = new Set(note ? noteLinks(note).map(item=>legacySubjects[item.id] || item.id) : person ? [person.id] : []);
   const target = button.dataset.link && noteTargets().find(item=>item.id === button.dataset.link);
   if (target && !note) draftLinks.add(target.id);
-  const type = note?.type || target?.type || (loreTypes.includes(filter) ? filter : person && loreTypes.includes(person.type) ? person.type : person || filter === 'Relationships' ? 'Event' : 'Place');
   const commenting = !note && (target || person);
   modal(note ? 'Edit note' : commenting ? 'Add comment' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
-      <div><span class="field-label">Type</span><input type="hidden" id="note-type-value" name="type" value="${esc(type)}">
-        <details id="note-type">${noteTypeMenu(type)}</details></div>
       <label><span class="field-label">${commenting ? 'Title (optional)' : 'Name or title'}</span><input class="input" ${commenting ? '' : 'required'} name="title" maxlength="120" value="${esc(note?.title)}"></label>
       <label><span class="field-label">${commenting ? 'Comment' : 'Notes'}</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
-      <div class="link-picker">
-        <span class="field-label">Link to</span>
-        <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
-        <div id="link-categories">${linkCategoryPicker()}</div>
-        <div id="link-options">${linkMatches()}</div>
-      </div>
+      ${linkPicker()}
     </div>
     <div class="modal-actions">
       ${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
@@ -3173,9 +3169,9 @@ function diceResultPanel(id, content) {
   return `<div id="${id}" class="dice-area dice-result-panel" role="status">${content}</div>`;
 }
 
-function diceResultContent(result, formula) {
+function diceResultContent(result, formula, spec = {}) {
   return `${result ? `<strong class="dice-result">${result.total}</strong>${rolledDice(result)}` : ''}
-    <div class="dice-minor"${result?.outcome ? ` data-outcome="${result.outcome}"` : ''}>${esc(formula)}</div>`;
+    <div class="dice-minor"${result?.outcome ? ` data-outcome="${result.outcome}"` : ''}>${esc(formula)}${rollIndicator(spec)}</div>`;
 }
 
 function castCheck(c, spell, magnitude, extra) {
@@ -3188,15 +3184,11 @@ function castCheck(c, spell, magnitude, extra) {
 }
 
 function castSummary({mode, modifier, condition, atLimit, problem, stat}) {
-  if (!problem && mode === 'disadvantage') return rollWarning({mode,condition,atLimit,stat},true);
-  if (!problem && mode === 'normal' && (condition || atLimit))
-    return pill('Normal cast','mint') + ' ' + rollWarning({mode,condition,atLimit,stat});
-  const reasons = [condition && `${condition.name} gives disadvantage on ${stat} rolls.`,
-    atLimit && `MAG equals ${stat} and gives disadvantage.`].filter(Boolean);
-  return `${problem ? `<p class="alert">${esc(problem)}</p>` : `<div class="flex-row">
-    ${pill(`${mode[0].toUpperCase() + mode.slice(1)} cast`, mode === 'disadvantage' ? 'amber' : 'mint')}
-    <span class="small muted">Cast a Spell · ${stat} ${fmtSign(modifier)}</span></div>`}
-    ${reasons.length ? `<p class="small muted">${reasons.join(' ')}</p>` : ''}`;
+  if (problem) return `<p class="alert">${esc(problem)}</p>`;
+  if (mode === 'disadvantage') return '';
+  const canceled = condition || atLimit;
+  return `<div class="flex-row">${pill(mode === 'normal' ? 'Normal cast' : 'Advantage cast','mint')}
+    <span class="small muted">${canceled ? 'Advantage cancels disadvantage' : 'Cast a Spell · '+stat+' '+fmtSign(modifier)}</span></div>`;
 }
 
 function openSpellDetails(id, trigger) {
@@ -3245,7 +3237,7 @@ function openSpellRoller(id) {
   const tabs = hasDamage ? renderRollerTabs('spell-roll') : '';
   modal(`Roll ${spell.name}`, `${tabs}<section id="spell-roll-panel-cast">
   <form id="spell-cast-form" data-id="${esc(spell.id)}" class="reference-roll-form">
-    ${diceResultPanel('cast-result', check.problem ? '' : diceResultContent(null, referenceRollCaption(check)))}
+    ${diceResultPanel('cast-result', check.problem ? '' : diceResultContent(null, referenceRollCaption(check), check))}
     <div class="field-grid">
       ${magnitudeSelect('id="cast-magnitude" name="mag"', mag)}
       ${rollModifierSelect('name="extra"')}
@@ -3278,7 +3270,7 @@ function updateSpellCast(form, roll = false) {
   document.getElementById('cast-roll').disabled = Boolean(check.problem);
   document.getElementById('cast-summary').innerHTML = castSummary(check);
   const result = roll && !check.problem ? resolveMoveRoll(check) : null;
-  document.getElementById('cast-result').innerHTML = check.problem ? '' : diceResultContent(result, referenceRollCaption(check));
+  document.getElementById('cast-result').innerHTML = check.problem ? '' : diceResultContent(result, referenceRollCaption(check), check);
   const outcome = document.getElementById('cast-outcome');
   outcome.innerHTML = result ? moveOutcome(referenceById.get('move-cast-a-spell'), result.total) : '';
   outcome.hidden = !outcome.innerHTML;
@@ -3343,6 +3335,7 @@ function relationshipDetails(button) {
     ${bond ? `<button class="ledger-row" data-action="relationship-bond" data-id="${esc(bond.id)}" aria-haspopup="dialog">
       <strong>Bond · ${esc(bond.name)}</strong><span></span>${ico('chevron')}
     </button>` : ''}
+    ${entryConnections(target)}
     <button class="ledger-row" data-action="relationship-notes" data-id="${esc(target.id)}">
       <strong>View notes</strong>${pill(count,'accent')}${ico('chevron')}
     </button>
@@ -3658,7 +3651,7 @@ case 'entry-delete': {
   const id = a.dataset.id;
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
   c.worldEntries = c.worldEntries.filter(entry=>entry.id!==id);
-  for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
+  for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
   if (subjectFilter === id) subjectFilter = '';
   worldEntry = worldQuery = '';
   save(); closeModal(); render(); window.scrollTo({top:0,behavior:'instant'});
@@ -3727,16 +3720,6 @@ case 'choose-bond': {
   menu.querySelector?.('summary')?.focus({preventScroll:true});
   break;
 }
-case 'choose-note-type': {
-  const type = a.dataset.type;
-  if (!loreTypes.includes(type)) break;
-  document.getElementById('note-type-value').value = type;
-  const menu = document.getElementById('note-type');
-  menu.open = false;
-  menu.innerHTML = noteTypeMenu(type);
-  menu.querySelector?.('summary')?.focus({preventScroll:true});
-  break;
-}
 case 'world-type':
 case 'world-back': {
   if (kind === 'world-type') {
@@ -3781,7 +3764,7 @@ case 'relationship-delete': {
   if (rel && confirm('Delete this relationship? Linked Encyclopedia notes will be kept.')) {
     if (subjectFilter === 'rel-'+rel.id) subjectFilter = '';
     c.relationships.splice(index,1);
-    for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
+    for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
     save();closeModal();render();
   }
   break;
@@ -3793,7 +3776,7 @@ case 'character-delete':if(db.characters.length<=1){toast('Create another charac
 default:break;
 }}
 function dismissPicker(event) {
-  for (const menu of document.querySelectorAll('#note-type[open], #note-filter[open], #bond-picker[open]')) {
+  for (const menu of document.querySelectorAll('#note-filter[open], #bond-picker[open]')) {
     if (!menu.contains(event.target)) menu.open = false;
   }
 }
@@ -3953,7 +3936,14 @@ if (e.target.id === 'world-entry-form') {
   if (id && index < 0) return;
   let key = id || 'entry-'+uid();
   while (!id && entries.some(entry=>entry.id===key)) key += '-1';
-  const entry = {id:key,name,body,type};
+  // Store comment links on the note so both editors and the Notes filters agree.
+  const selected = new Set(readLinks(data,key));
+  for (const note of worldNotes()) {
+    const linked = selected.delete('note-'+note.id);
+    if (linked && !note.links?.includes(key)) note.links = [...(note.links || []),key];
+    if (!linked && note.links?.includes(key)) note.links = note.links.filter(link=>link!==key);
+  }
+  const entry = {id:key,name,body,type,links:[...selected]};
   if (id) entries[index] = entry;
   else entries.unshift(entry);
   worldQuery = '';
@@ -3965,11 +3955,11 @@ if (e.target.id === 'world-note-form') {
   const data = new FormData(e.target), id = e.target.dataset.id;
   const text = String(data.get('body') || '').trim();
   const title = String(data.get('title') || '').trim().slice(0,120) || text.split('\n')[0].slice(0,80);
-  if (!title || !loreTypes.includes(data.get('type'))) { toast('Enter a name or title.'); return; }
+  if (!title) { toast('Enter a name or title.'); return; }
   let noteId = id || uid();
   while (!id && worldNotes().some(existing=>existing.id === noteId)) noteId += '-1';
-  const note = {id:noteId,title,type:data.get('type'),body:String(data.get('body') || '').slice(0,12000),
-    links:noteTargets().filter(item=>data.has('link-'+item.id)).map(item=>item.id)};
+  const note = {id:noteId,title,body:String(data.get('body') || '').slice(0,12000),
+    links:readLinks(data,'note-'+noteId)};
   storeWorldNotes(id ? worldNotes().map(old=>old.id === id ? note : old) : [note,...worldNotes()]);
   toast('Note saved');
   return;
@@ -4023,7 +4013,7 @@ if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new Form
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
-  const menu = e.key === 'Escape' && document.querySelector('#note-type[open], #note-filter[open], #bond-picker[open]');
+  const menu = e.key === 'Escape' && document.querySelector('#note-filter[open], #bond-picker[open]');
   if (menu) {
     menu.open = false;
     menu.querySelector('summary').focus({preventScroll:true});

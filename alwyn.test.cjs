@@ -385,7 +385,7 @@ test('spells open details first and the roller applies MAG, penalties, and move 
   assert.match(app.element('modal-content').innerHTML, /Normal cast/);
 
   app.submit('spell-cast-form', {mag: '2', extra: 'normal'}, {id: spell.id});
-  assert.match(app.element('cast-summary').innerHTML, /Disadvantage cast/);
+  assert.match(app.element('cast-result').innerHTML, /Disadvantage/);
   assert.match(app.element('cast-result').innerHTML, /Discarded die/);
   assert.match(app.element('cast-outcome').innerHTML, /Full success.*effect comes to fruition/s);
   app.submit('spell-cast-form', {mag: '3', extra: 'normal'}, {id: spell.id});
@@ -397,7 +397,7 @@ test('spells open details first and the roller applies MAG, penalties, and move 
 
   app.click('condition', {condition: 'Angry', state: 'marked'});
   app.submit('spell-cast-form', {mag: '0', extra: 'normal'}, {id: spell.id});
-  assert.match(app.element('cast-summary').innerHTML, /Disadvantage cast.*Angry/s);
+  assert.match(app.element('cast-result').innerHTML, /Disadvantage.*Angry/s);
   app.submit('spell-cast-form', {mag: '0', extra: 'advantage'}, {id: spell.id});
   assert.match(app.element('cast-summary').innerHTML, /Normal cast/);
 });
@@ -1538,7 +1538,7 @@ test('Attribute rolls apply gear and conditions, and advantage cancels disadvant
   c.inventory[0].bonuses = {WIS:1};
   const app = openApp(state,()=>0.5);
   app.click('attribute-roll',{stat:'WIS'});
-  assert.match(app.element('modal-content').innerHTML,/Distracted imposes disadvantage/);
+  assert.match(app.element('modal-content').innerHTML,/Disadvantage · Distracted/);
   app.submit('attribute-roll-form',{extra:'normal'},{stat:'WIS'});
   assert.match(app.element('attribute-result').innerHTML,/Discarded die.*WIS \(\+1\)/s);
   app.submit('attribute-roll-form',{extra:'advantage'},{stat:'WIS'});
@@ -1788,23 +1788,23 @@ test('World subjects open directly, including legacy links to named timeline eve
   assert.match(app.screen(),/During a battle/);
 });
 
-test('themed type picker creates, filters and reopens Info and Document notes',()=>{
+test('notes have no category and filter by linked Info and Document entries',()=>{
   const app = bardApp();
   app.click('nav',{screen:'encyclopedia'});
   app.click('workspace-section',{section:'notes'});
   for(const type of ['Info','Document']){
     app.click('world-note-edit');
     const form = app.element('modal-content').innerHTML;
-    assert.doesNotMatch(form,/<select name="type"/);
-    assert.equal(form.match(/data-action="choose-note-type"/g).length,6);
-    app.click('choose-note-type',{type});
+    assert.doesNotMatch(form,/name="type"|choose-note-type|note-type/);
     app.click('link-category',{type});
     assert.match(app.element('link-options').innerHTML,type==='Info'?/Bread-Right/:/Warrant/);
-    app.submit('world-note-form',{type:app.element('note-type-value').value,title:'Saved '+type});
+    const key=app.element('link-options').innerHTML.match(/data-id="([^"]+)"/)[1];
+    app.submit('world-note-form',{['link-'+key]:'on',title:'Saved '+type});
+    assert.equal(app.state().characters[0].worldNotes[0].type,undefined);
     app.click('choose-note-filter',{type});
     assert.ok(app.element('lore-results').innerHTML.includes('Saved '+type));
     app.click('world-note-edit',{id:app.state().characters[0].worldNotes[0].id});
-    assert.ok(app.element('modal-content').innerHTML.includes('data-type="'+type+'" aria-pressed="true"'));
+    assert.ok(app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));
   }
 });
 
@@ -1911,7 +1911,7 @@ test('note search combines type and linked subjects and removes deleted cross-li
   app.click('world-note-edit');
   assert.doesNotMatch(app.element('modal-content').innerHTML,/link-search|House Lucente/);
   const filter = app.screen().match(/<details id="note-filter"[\s\S]*?<\/details>/)[0];
-  assert.equal(filter.match(/data-action="choose-note-filter"/g).length,8);
+  assert.equal(filter.match(/data-action="choose-note-filter"/g).length,10);
   assert.doesNotMatch(app.screen(),/data-action="note-filter"/);
   app.click('link-category',{type:'Organization'});
   assert.doesNotMatch(app.element('link-options').innerHTML,/Aurelio Lucente/);
@@ -1925,12 +1925,14 @@ test('note search combines type and linked subjects and removes deleted cross-li
   app.click('link-category',{type:'Organization'});
   assert.match(app.element('link-options').innerHTML,/class="link-pager"[\s\S]*class="btn" type="button" data-action="link-page" data-page="1"/);
   app.click('link-page',{page:'1'});
+  assert.ok(!app.element('link-options').innerHTML.includes('note-'+id));
+  app.click('link-category',{type:'Note'});
   assert.ok(app.element('link-options').innerHTML.includes('note-'+id));
   app.submit('world-note-form',{title:'Secret meeting',type:'Event',body:'At night',['link-note-'+id]:'on','link-subject-house-lucente':'on'});
   app.element('note-filter').open = true;
-  app.click('choose-note-filter',{type:'Event'});
+  app.click('choose-note-filter',{type:'Organization'});
   assert.equal(app.element('note-filter').open,false);
-  assert.match(app.element('note-filter').innerHTML,/data-type="Event" aria-pressed="true"/);
+  assert.match(app.element('note-filter').innerHTML,/data-type="Organization" aria-pressed="true"/);
   app.input('',{id:'lore-search',value:'New guild'});
   assert.match(app.element('lore-results').innerHTML,/Secret meeting/);
   assert.doesNotMatch(app.element('lore-results').innerHTML,/<strong>New guild/);
@@ -1968,7 +1970,7 @@ test('relationship filter uses exact IDs, combines with types and prelinks new n
   assert.ok(app.element('modal-content').innerHTML.includes('name="link-'+key+'"'));
   assert.doesNotMatch(app.element('modal-content').innerHTML,/link-done/);
   app.submit('world-note-form',{title:'First meeting',type:'Event',['link-'+key]:'on'});
-  app.submit('world-note-form',{title:'Mira Bay',type:'Place'});
+  app.submit('world-note-form',{title:'Mira Bay','link-free-state-of-vendrel':'on'});
   const results = ()=>app.element('lore-results').innerHTML;
   assert.match(results(),/First meeting/);
   assert.doesNotMatch(results(),/Mira Bay/);
@@ -2049,7 +2051,7 @@ test('Encyclopedia shortcuts prelink the specific subject and preserve the artic
   app.click('quick-note',{link});
   const editor = app.element('modal-content').innerHTML;
   assert.match(editor,/name="link-subject-osric-vane"/);
-  assert.match(editor,/name="type" value="Person"/);
+  assert.doesNotMatch(editor,/name="type"/);
   app.submit('world-note-form',{type:'Person',title:'A clue','link-subject-osric-vane':'on'});
   assert.deepEqual(app.state().characters[0].worldNotes[0].links,[link]);
   assert.equal(app.screen(),before);
@@ -2095,7 +2097,7 @@ test('notes rank literal matches above related words and keep type filters',()=>
   app.click('open-notes');
   for (const [title,type] of [['Knife','Info'],['Dagger','Place'],['Sailor','Person']]) {
     app.click('world-note-edit');
-    app.submit('world-note-form',{title,type,body:''});
+    app.submit('world-note-form',{title,body:'',['link-'+(type==='Place'?'free-state-of-vendrel':'subject-osric-vane')]:'on'});
   }
   app.input('',{id:'lore-search',value:'knife'});
   const result = ()=>app.element('lore-results').innerHTML;
@@ -2226,14 +2228,14 @@ test('Defy Danger defaults to highest effective stat and explains the actual pen
   app.click('nav',{screen:'play'});
   app.change('',{id:'dice-type',value:'move-defy-danger'});
   assert.match(app.screen(),/value="WIS" selected>WIS/);
-  assert.match(app.screen(),/Distracted imposes disadvantage.*lowest two/s);
+  assert.match(app.screen(),/dice-minor.*roll-disadvantage.*Disadvantage · Distracted/s);
   app.click('quick-roll');
-  assert.match(app.element('modal-content').innerHTML,/Distracted imposes disadvantage/);
+  assert.match(app.element('modal-content').innerHTML,/Disadvantage · Distracted/);
   app.submit('reference-roll-form',{choice:'WIS',extra:'advantage'},{id:'move-defy-danger'});
-  assert.match(app.element('reference-roll-warning').innerHTML,/Advantage cancels disadvantage/);
+  assert.doesNotMatch(app.element('reference-roll-result').innerHTML,/roll-disadvantage|Discarded die/);
   assert.match(app.element('reference-roll-result').innerHTML,/data-outcome="hit"/);
   app.submit('reference-roll-form',{choice:'INT',extra:'normal'},{id:'move-defy-danger'});
-  assert.equal(app.element('reference-roll-warning').innerHTML,'');
+  assert.doesNotMatch(app.element('reference-roll-result').innerHTML,/roll-disadvantage/);
   assert.match(app.element('reference-roll-result').innerHTML,/data-outcome="partial"/);
   const miss=openApp(state,()=>0);
   miss.submit('attribute-roll-form',{extra:'normal'},{stat:'INT'});
@@ -2274,4 +2276,48 @@ test('catalog pricing survives reload without repeating weapon stats',()=>{
   assert.match(html,/Comfortable \(3\)/);
   assert.equal(html.match(/1d6/g)?.length,1);
   assert.equal(html.match(/#precise/g)?.length,1);
+});
+
+test('entry picker persists multiple links, lets notes own comments and excludes self',()=>{
+  const state=bardApp().state();
+  state.characters[0].worldNotes=[{id:'clue',title:'Remember',body:'Old text',type:'Place',links:['subject-osric-vane']}];
+  const app=openApp(state);
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('entry-edit');
+  assert.match(app.element('modal-content').innerHTML,/name="type".*link-categories/s);
+  app.click('link-category',{type:'Person'});
+  app.click('toggle-link',{id:'subject-osric-vane'});
+  assert.match(app.element('lore-selection').innerHTML,/Osric Vane/);
+  const fields={name:'The oath',body:'A promise',type:'Info'};
+  app.submit('world-entry-form',{...fields,'link-subject-osric-vane':'on','link-map-town':'on','link-note-clue':'on'});
+  const id=app.state().characters[0].worldEntries[0].id;
+  const restored=openApp(app.state());
+  const note=restored.state().characters[0].worldNotes[0];
+  assert.equal(note.body,'Old text');
+  assert.equal(note.type,undefined);
+  assert.deepEqual(note.links,['subject-osric-vane',id]);
+  restored.click('lore-go',{id});
+  assert.match(restored.screen(),/1 comment.*entry-connections.*Osric Vane.*Town plan/s);
+  restored.click('lore-go',{id:'subject-osric-vane'});
+  assert.match(restored.screen(),/entry-connections.*The oath/s);
+  restored.click('entry-edit',{id});
+  assert.match(restored.element('modal-content').innerHTML,/link-note-clue/);
+  restored.click('link-category',{type:'Info'});
+  assert.ok(!restored.element('link-options').innerHTML.includes(id));
+  restored.submit('world-entry-form',{...fields,['link-'+id]:'on'},{id});
+  assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[]);
+  assert.deepEqual(restored.state().characters[0].worldNotes[0].links,['subject-osric-vane']);
+});
+
+test('manual disadvantage shows only inside the roll panel and clears on normal rolls',()=>{
+  const app=bardApp();
+  app.click('quick-roll');
+  const html=app.element('modal-content').innerHTML;
+  assert.doesNotMatch(html,/roll-penalty|roll-warning/);
+  for (const extra of ['disadvantage','normal']){
+    app.submit('reference-roll-form',{choice:'DEX',extra},{id:'move-trade-blows'});
+    const panel=app.element('reference-roll-result').innerHTML;
+    assert.equal(panel.includes('roll-disadvantage'),extra==='disadvantage');
+    assert.doesNotMatch(panel,/Distracted|Frightened/);
+  }
 });
