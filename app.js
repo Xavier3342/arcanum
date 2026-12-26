@@ -79,9 +79,9 @@ const PRIMARY_NAV=[
   {id:'ledger',label:'Ledger',icon:'book'}
 ];
 const MORE_NAV=[
-  {id:'paths',label:'Paths & growth',icon:'layers'},
-  {id:'notes',label:'Relationship & Struggle',icon:'book'},
   {id:'encyclopedia',label:'Encyclopedia',icon:'atlas'},
+  {id:'notes',label:'Relationship & Struggle',icon:'book'},
+  {id:'paths',label:'Paths & growth',icon:'layers'},
   {id:'characters',label:'Character library',icon:'user'},
   {id:'saves',label:'App & saves',icon:'save'}
 ];
@@ -110,6 +110,8 @@ const SYMBOLS={
 'flame':'<path d="M12 22c5 0 8-3.6 8-8 0-3-1-5-4-8-.5 3-2 4-3 5 0-4-1-6-4-9 0 4-4 7-4 12 0 4.4 3 8 7 8Z"/>',
 'arrow':'<path d="M5 12h14m-6-6 6 6-6 6"/>',
 'warning':'<path d="m12 2 10 18H2L12 2Z"/><path d="M12 9v4m0 4h.01"/>',
+'network':'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M11 8l-5 7m7-7 5 7M8 18h8"/>',
+'comment-add':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-3.5-3.5v7"/>',
 'edit':'<path d="m16 5 3 3M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/>',
 'check-circle':'<circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 6-6"/>',
 'sun':'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4 4l2 2m12 12 2 2M2 12h2m16 0h2M4 20l2-2M18 6l2-2"/>',
@@ -965,9 +967,10 @@ function migrateCharacter(character) {
   if (character.worldEntries) {
     const entries = new Map();
     for (const entry of Array.isArray(character.worldEntries) ? character.worldEntries : []) {
-      if (!entry || typeof entry.id !== 'string' || !/^entry-[a-zA-Z0-9_-]+$/.test(entry.id) ||
+      if (!entry || typeof entry.id !== 'string' || (!/^entry-[a-zA-Z0-9_-]+$/.test(entry.id) && !worldById.has(entry.id)) ||
           !loreTypes.includes(entry.type) || typeof entry.name !== 'string' || typeof entry.body !== 'string') continue;
-      entries.set(entry.id,{id:entry.id,type:entry.type,name:entry.name.slice(0,120),body:entry.body.slice(0,24000),
+      entries.set(entry.id,{id:entry.id,type:entry.type,name:entry.name.slice(0,120),body:entry.body.slice(0,64000),
+        refs:Array.isArray(entry.refs) ? entry.refs.filter(r=>typeof r?.id==='string' && typeof r.label==='string') : [],
         links:Array.isArray(entry.links) ? [...new Set(entry.links.filter(link=>typeof link === 'string' && link !== entry.id))] : []});
     }
     character.worldEntries = [...entries.values()];
@@ -2391,48 +2394,161 @@ for (const [map,names] of [['carrow',['Northgate','Eastlik Grinsfort','Malingra'
 }
 const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
 const worldById = new Map(worldIndex.map(item=>[item.id,item]));
-// Character entries are separate from the read-only DM index and private comments.
-function playerEntries() {
-  return (current().worldEntries || []).map(entry=>({...entry,group:'My entries',personal:true}));
-}
-const allEntries = ()=>[...worldIndex,...playerEntries()];
-const lookupWorld = id=>worldById.get(id) || playerEntries().find(item=>item.id===id);
 
-function entryDialog(id) {
-  const entry = playerEntries().find(item=>item.id === id);
-  if (id && !entry) return;
-  editingTarget = id;
-  draftLinks = new Set(entry?.links || []);
-  if (entry) for (const note of worldNotes()) {
-    if (note.links?.includes(id)) draftLinks.add('note-'+note.id);
+// Store edits separately from the campaign and use the original IDs for backlinks.
+function playerEntries() { return (current().worldEntries || []).filter(e=>!worldById.has(e.id)); }
+function allEntries() {
+  const saved = new Map((current().worldEntries || []).map(e=>[e.id,e]));
+  const names = new Map([...worldIndex,...saved.values(),...relationshipTargets()].map(e=>[e.id,e.name]));
+  for (const n of worldNotes()) names.set('note-'+n.id,n.title);
+  const entries = [...worldIndex,...playerEntries()].map(base=>{
+    const edit = saved.get(base.id);
+    if (!edit) return {...base};
+    const refs=[];
+    for (const id of edit.links || []) {
+      if (!names.has(id)) continue;
+      const baseLabel=mentionLabel(names.get(id));
+      let label=baseLabel;
+      for (let n=2;refs.some(r=>r.label===label);n++) label=baseLabel+' '+n;
+      refs.push({id,label});
+    }
+    let raw = edit.body.replace(/@\[([^\]\n]+)\]/g,(token,label)=>{
+      const original=edit.refs?.find(r=>r.label===label);
+      const ref=refs.find(r=>r.id===original?.id);
+      return ref ? mentionToken(ref.label) : original ? label : token;
+    });
+    // Earlier versions stored links without a position in the text.
+    for (const ref of refs) {
+      const token=mentionToken(ref.label);
+      if (!raw.includes(token)) raw+='\n\n'+token;
+    }
+    const [body,...blocks] = raw.split(/^##[ \t]+(?=\S)/m);
+    const topics=blocks.map(block=>{
+      const [title,...lines]=block.trim().split('\n');
+      return [title,lines.join('\n').trim().split(/\n\n+/).filter(Boolean)];
+    });
+    return {...base,...edit,refs,raw,body:body.trim(),personal:!worldById.has(base.id),edited:true,
+      guide:topics.length ? {...base.guide,topics} : undefined};
+  });
+  const index=new Map(entries.map(e=>[e.id,e]));
+  for (const e of entries) {
+    const place=e.links?.map(id=>index.get(id)).find(p=>p?.type==='Place');
+    const parent=index.get(e.parent);
+    if (place) e.group=index.get(place.parent)?.type==='Place' ? index.get(place.parent).name : place.name;
+    else if (parent?.type==='Place' && !e.map) e.group=parent.name;
+    else if (!e.group) e.group='Other '+categoryNames[e.type].toLowerCase();
   }
-  linkCategory = '';
-  linkPage = 0;
-  modal(entry ? 'Edit entry' : 'Add entry',`<form id="world-entry-form" data-id="${esc(id)}">
+  return entries;
+}
+const lookupWorld = id=>allEntries().find(item=>item.id===id);
+const mentionToken = name=>'@['+name.replace(/[\]\n]/g,' ').trim()+']';
+const mentionLabel = name=>mentionToken(name).slice(2,-1);
+let mentionState=null, mentionRefs=new Map();
+function entryDialog(id) {
+  const entry=id && lookupWorld(id);
+  if (id && !entry) return;
+  const original=worldById.get(id);
+  editingTarget=id;
+  mentionState=null;
+  mentionRefs=new Map();
+  const raw=entry?.raw ?? [entry?.body,...(entry?.guide?.topics || []).map(([name,lines])=>'## '+name+'\n'+lines.join('\n\n'))].filter(Boolean).join('\n\n');
+  for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
+  modal(entry?'Edit entry':'Add entry',`<form id="world-entry-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
-      <label><span class="field-label">Description</span><textarea name="body" required rows="4" maxlength="24000">${esc(entry?.body)}</textarea></label>
-      ${linkPicker()}
+      <div><label for="entry-body" class="field-label">Description</label>
+        <textarea id="entry-body" name="body" rows="9" required maxlength="64000" aria-controls="mentions" aria-autocomplete="list" placeholder="Type @ to link an entry">${esc(raw)}</textarea>
+        <div id="mentions" role="listbox" aria-label="Link suggestions" hidden></div>
+        <small class="muted">Type @ to search, @people to browse people, or ## to start a heading on a new line.</small>
+      </div>
     </div>
     <div class="modal-actions">
-      ${entry ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
+      ${original ? entry.edited ? `<button type="button" class="btn" data-action="entry-reset" data-id="${esc(id)}">Restore original</button>` : '' :
+        entry ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
       <button type="submit" class="btn primary">Save entry</button>
     </div>
   </form>`,'note-editor');
 }
-
-function entryConnections(entry) {
-  const linked = entry.links?.length ? noteLinks(entry) : [];
-  const ids = new Set(linked.map(target=>target.id));
-  for (const other of playerEntries()) {
-    if (other.links?.includes(entry.id) && !ids.has(other.id)) linked.push(other);
-  }
-  if (!linked.length) return '';
-  return `<nav class="entry-connections" aria-label="Linked entries">${linked.map(target=>
-    `<button type="button" class="btn tiny" data-action="lore-go" data-id="${esc(target.id)}">${esc(target.name)} ${ico('chevron')}</button>`).join('')}</nav>`;
+function hideMentions() {
+  mentionState=null;
+  const menu=document.getElementById('mentions');
+  if (menu) menu.hidden=true;
 }
+function suggestMentions(field) {
+  const end=field.selectionStart ?? field.value.length;
+  const match=field.value.slice(0,end).match(/(?:^|[\s(,;:])@([^@\[\]\n]*)$/);
+  if (!match) return hideMentions();
+  const query=match[1].toLowerCase().trim();
+  const [prefix,...rest]=query.split(/\s+/);
+  const category=[...loreTypes,'Relationship','Note'].find(t=>[t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()].includes(prefix));
+  const term=category ? rest.join(' ') : query;
+  const options=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==editingTarget && (!category || t.type===category)
+    && t.name.toLowerCase().includes(term)).sort((a,b)=>Number(b.name.toLowerCase().startsWith(term))-Number(a.name.toLowerCase().startsWith(term)) || a.name.localeCompare(b.name));
+  mentionState={field,start:end-match[1].length-1,end,options,index:0};
+  const menu=document.getElementById('mentions');
+  menu.innerHTML=options.map((t,i)=>`<button role="option" aria-selected="${!i}" type="button" data-action="mention" data-index="${i}">
+    <span>${esc(t.name)}</span><small>${esc(t.type)}</small></button>`).join('') || '<span class="muted">No matches</span>';
+  menu.hidden=false;
+  menu.scrollTop=0;
+  menu.scrollIntoView?.({block:'nearest'});
+}
+function insertMention(index) {
+  if (!mentionState) return;
+  const {options,start,end,field}=mentionState, target=options[index];
+  if (!target) return;
+  let label=mentionLabel(target.name);
+  const base=label;
+  for (let i=2;mentionRefs.has(label) && mentionRefs.get(label)!==target.id;i++) label=base+' '+i;
+  mentionRefs.set(label,target.id);
+  field.setRangeText('@['+label+'] ',start,end,'end');
+  hideMentions();
+  field.focus();
+}
+function inlineMentions(line,entry) {
+  if (!line.includes('@[')) return esc(line);
+  const targets=noteLinks(entry);
+  return line.split(/(@\[[^\]\n]+\])/g).map((part,i)=>{
+    if (!(i%2)) return esc(part);
+    const ref=entry.refs?.find(r=>r.label===part.slice(2,-1));
+    const target=targets.find(t=>t.id===ref?.id);
+    return target ? `<button class="inline-mention" data-action="lore-go" data-id="${esc(target.id)}">${esc(target.name)}</button>` : esc(part.slice(2,-1));
+  }).join('');
+}
+
+
+function neighbours(entry) {
+  const entries=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==entry.id);
+  return entries.filter(t=>entry.parent===t.id || t.parent===entry.id || entry.links?.includes(t.id) || t.links?.includes(entry.id))
+    .sort((a,b)=>Number(!!b.edited)-Number(!!a.edited) || a.name.localeCompare(b.name));
+}
+function entryConnections(entry) {
+  const peers=neighbours(entry);
+  if (!peers.length) return '';
+  return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} Connections · ${peers.length}</button>`;
+}
+function openGraph(id,page=0) {
+  const center=noteTargets().find(t=>t.id===id);
+  if (!center) return;
+  const peers=neighbours(center), pages=Math.ceil(peers.length/6);
+  const visible=peers.slice(page*6,page*6+6);
+  const coords=[[50,12],[83,31],[83,69],[50,88],[17,69],[17,31]];
+  const nodes=visible.map((item,i)=>({item,xy:coords[Math.floor(i*6/visible.length)]}));
+  const edge=([x,y],[u,v])=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}"/>`;
+  const edges=nodes.map(({item,xy},i)=>edge([50,50],xy)+nodes.slice(i+1).filter(n=>
+    n.item.links?.includes(item.id)||item.links?.includes(n.item.id)||item.parent===n.item.id||n.item.parent===item.id
+  ).map(n=>edge(n.xy,xy)).join('')).join('');
+  modal('Connections',`<div class="graph-view">
+    <button class="btn btn-wide" data-action="lore-go" data-id="${esc(id)}">${esc(center.name)} ${ico('chevron')}</button>
+    <div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
+      ${[...nodes,{item:center,xy:[50,50]}].map(({item,xy})=>`<button class="graph-node" style="left:${xy[0]}%;top:${xy[1]}%" data-action="${item===center?'lore-go':'graph'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
+    </div>
+    ${pages>1?`<div class="link-pager"><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page-1}" ${page?'':'disabled'}>Previous</button><span>${page+1} / ${pages}</span><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page+1}" ${page+1>=pages?'disabled':''}>Next</button></div>`:''}
+    <small class="muted">Tap a connected node to explore. Tap the center to open it.</small>
+  </div>`,'connections');
+}
+
 function entryComments(item) {
   const count = worldNotes().filter(note=>note.links?.includes(item.id)).length;
   return count ? `<button type="button" class="btn tiny" data-action="entry-comments" data-id="${esc(item.id)}">${count} ${count===1?'comment':'comments'} ${ico('chevron')}</button>` : '';
@@ -2440,7 +2556,7 @@ function entryComments(item) {
 
 const noteTargets = () => [...allEntries(),...loreMaps,...relationshipTargets(),
   ...Object.entries(legacySubjects).map(([id,key])=>({id,name:worldById.get(key).name})),
-  ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:'Note'}))];
+  ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:'Note',links:note.links}))];
 let draftLinks = new Set(), editingTarget;
 function linkPicker() {
   return `<div class="link-picker">
@@ -2516,12 +2632,12 @@ const subjectDescriptions = {
   'The Harrow':'Scar left by the Harrowfall'
 };
 function placeRegion(item) {
-  const parent = worldById.get(item.parent);
-  return item.type === 'Place' && parent?.type === 'Place' ? parent : null;
+  const parent = item.type==='Place' && item.parent && lookupWorld(item.parent);
+  return !item.edited && item.type === 'Place' && parent?.type === 'Place' ? parent : null;
 }
 
 function worldCard(item, matchedPlace) {
-  const caption = item.personal ? item.body.slice(0,85)+(item.body.length>85?'…':'') : matchedPlace?.name || subjectDescriptions[item.name] ||
+  const caption = item.edited ? item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,85)+(item.body.length>85?'…':'') : matchedPlace?.name || subjectDescriptions[item.name] ||
     (item.type === 'Event' ? item.heading : item.guide ? 'Regional guide' : item.type === 'Place' ? '' : item.group);
   return `<button class="ledger-row" data-action="lore-go" data-id="${esc(matchedPlace?.id || item.id)}">
     <span class="ledger-person"><strong>${esc(item.name)}</strong>
@@ -2529,7 +2645,7 @@ function worldCard(item, matchedPlace) {
 }
 function linkedNoteButton(item) {
   const label = 'Create note for ' + esc(item.name);
-  return `<button type="button" class="icon-btn linked-note" aria-label="${label}" title="${label}" aria-haspopup="dialog" data-action="quick-note" data-link="${esc(item.id)}">${ico('note')}</button>`;
+  return `<button type="button" class="icon-btn linked-note" aria-label="${label}" title="${label}" aria-haspopup="dialog" data-action="quick-note" data-link="${esc(item.id)}">${ico('comment-add')}</button>`;
 }
 // Passage keys follow the article structure, independent of search ranking.
 let activePassage = '';
@@ -2606,38 +2722,43 @@ function worldArticle(entry) {
     return `<mark class="place-match">${esc(name)}</mark>${shortcut}`;
   }
   const item = placeRegion(entry) || entry;
-  const sites = item.type === 'Place' ? worldIndex.filter(site=>placeRegion(site) === item) : [];
-  const locations = sites.filter(site=>!site.map);
+  const sites = item.type === 'Place' ? allEntries().filter(site=>site.type==='Place' && site.parent===item.id && !site.edited) : [];
+  const topics = item.guide?.topics || [];
   const mapped = sites.filter(site=>site.map);
   // A local link points to the actual passage, so the guide only prints it once.
   function passage(line,key) {
-    if (score && activePassage === key) return passageText(line,term,score,false);
-    const text = esc(line);
-    if (entry === item || entry.map) return text;
+    if (score && activePassage === key) {
+      if (line.includes('@[')) return line.split(/(@\[[^\]\n]+\])/g).map((part,i)=>i%2 ?
+        inlineMentions(part,item).replace('inline-mention','inline-mention place-match') : passageText(part,term,score,false)).join('');
+      return passageText(line,term,score,false);
+    }
+    const text = inlineMentions(line,item);
+    if (entry === item || entry.map || line.includes('@[')) return text;
     const start = line.toLowerCase().indexOf(entry.name.toLowerCase());
     if (start < 0) return text;
     const end = start + entry.name.length;
     return esc(line.slice(0,start)) + highlight(line.slice(start,end)) + esc(line.slice(end));
   }
-  const parent = worldById.get(item.parent);
+  const parent = item.parent && lookupWorld(item.parent);
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
       <div class="world-title"><h2>${esc(item.name)}</h2>
-        ${item.personal ? `<button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>` : ''}
+        <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
         ${linkedNoteButton(item)}</div>
+      ${item!==entry ? `<button class="btn tiny" data-action="entry-edit" data-id="${esc(entry.id)}">${ico('edit')} Edit ${esc(entry.name)}</button>` : ''}
       <div id="entry-comments">${entryComments(entry)}</div>
-      ${entryConnections(entry)}
       ${item.heading && ['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
       <p>${item.body.split('\n\n').map((line,i)=>passage(line,'body-'+i)).join('\n\n')}</p>
-      ${locations.length && item.guide ? `<nav class="place-jumps" aria-label="Jump to a place">
-        ${locations.map(site=>`<button class="btn tiny" data-action="lore-go" data-id="${esc(site.id)}">${esc(site.name)}</button>`).join('')}
+      ${topics.length ? `<nav class="place-jumps" aria-label="Jump to heading">
+        ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
+      ${entryConnections(entry)}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
-        <p>${mapped.map(site=>site === entry ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
+        <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
       </article>` : ''}
-      ${(item.guide?.topics || []).map(([name,lines],i)=>`<article class="region-topic">
+      ${(item.guide?.topics || []).map(([name,lines],i)=>`<article class="region-topic" id="topic-${i}" tabindex="-1">
         <h3>${passage(name,'topic-'+i)}</h3>${lines.map((line,j)=>`<p>${passage(line,i+'-'+j)}</p>`).join('')}</article>`).join('')}
       ${parent ? worldCard(parent) : ''}
       ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
@@ -2649,7 +2770,7 @@ function worldDirectory(term,score,related) {
   const groups = new Map();
   const localMatches = new Map();
   const scores = new Map();
-  if (term) for (const site of worldIndex) {
+  if (term) for (const site of allEntries()) {
     const region = placeRegion(site);
     if (!region) continue;
     const value = score(site.name,subjectDescriptions[site.name] || '');
@@ -2775,6 +2896,7 @@ function worldNoteDialog(button) {
     modal(note.title,`<div class="block-stack">
       <div class="note-edit-action"><button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
       <div class="record-details">${esc(note.body)}</div>
+      ${entryConnections({...note,id:'note-'+note.id})}
       <div class="group-list">${noteLinks(note).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
     </div>`);
     return;
@@ -2972,6 +3094,7 @@ function showModalRollButton(action, id, label) {
 }
 
 function closeModal() {
+  mentionState=null;
   if (document.fullscreenElement === document.getElementById('modal-scrim')) {
     document.exitFullscreen().catch(()=>{});
   }
@@ -3646,6 +3769,22 @@ case 'relationship-bond': {
   openReference(bond.id,row);
   break;
 }
+case 'mention': insertMention(Number(a.dataset.index)); break;
+case 'graph': openGraph(a.dataset.id,Number(a.dataset.page || 0)); break;
+case 'jump-heading': {
+  const section=document.getElementById('topic-'+a.dataset.index);
+  section?.focus?.({preventScroll:true});
+  section?.scrollIntoView?.({block:'start'});
+  break;
+}
+case 'entry-reset': {
+  const id=a.dataset.id;
+  if (worldById.has(id) && confirm('Restore the original campaign text and links? Your notes will remain.')) {
+    c.worldEntries=c.worldEntries.filter(entry=>entry.id!==id);
+    save(); visitLore(id);
+  }
+  break;
+}
 case 'entry-edit': entryDialog(a.dataset.id); break;
 case 'entry-delete': {
   const id = a.dataset.id;
@@ -3706,7 +3845,7 @@ case 'world-note-edit': worldNoteDialog(a); break;
 case 'world-note-delete':
   if (confirm('Delete this note?')) {
     const remaining = worldNotes().filter(note=>note.id !== a.dataset.id);
-    for (const note of remaining) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'note-'+a.dataset.id);
+    for (const note of [...remaining,...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'note-'+a.dataset.id);
     storeWorldNotes(remaining);
   }
   break;
@@ -3776,6 +3915,7 @@ case 'character-delete':if(db.characters.length<=1){toast('Create another charac
 default:break;
 }}
 function dismissPicker(event) {
+  if (mentionState && event.target!==mentionState.field && !event.target.closest?.('#mentions')) hideMentions();
   for (const menu of document.querySelectorAll('#note-filter[open], #bond-picker[open]')) {
     if (!menu.contains(event.target)) menu.open = false;
   }
@@ -3833,6 +3973,7 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
+  if (e.target.id==='entry-body') return suggestMentions(e.target);
   if (e.target.id === 'lore-search') {
     if (selectedSection.encyclopedia !== 'notes') {
       worldQuery = e.target.value;
@@ -3928,23 +4069,25 @@ if (e.target.id === 'world-entry-form') {
   e.preventDefault();
   const data = new FormData(e.target), id = e.target.dataset.id;
   const name = String(data.get('name') || '').trim().slice(0,120);
-  const body = String(data.get('body') || '').trim().slice(0,24000);
+  const body = String(data.get('body') || '').trim().slice(0,64000);
   const type = data.get('type');
   if (!name || !body || !loreTypes.includes(type)) { toast('Enter a name and description.'); return; }
   const entries = current().worldEntries ||= [];
   const index = entries.findIndex(item=>item.id===id);
-  if (id && index < 0) return;
+  if (id && index < 0 && !worldById.has(id)) return;
   let key = id || 'entry-'+uid();
   while (!id && entries.some(entry=>entry.id===key)) key += '-1';
-  // Store comment links on the note so both editors and the Notes filters agree.
-  const selected = new Set(readLinks(data,key));
-  for (const note of worldNotes()) {
-    const linked = selected.delete('note-'+note.id);
-    if (linked && !note.links?.includes(key)) note.links = [...(note.links || []),key];
-    if (!linked && note.links?.includes(key)) note.links = note.links.filter(link=>link!==key);
+  const targets=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==key);
+  const refs=[];
+  for (const match of body.matchAll(/@\[([^\]\n]+)\]/g)) {
+    const label=match[1];
+    const target=targets.find(t=>t.id===mentionRefs.get(label)) || targets.find(t=>mentionLabel(t.name)===label);
+    if (target && !refs.some(r=>r.id===target.id)) refs.push({label,id:target.id});
   }
-  const entry = {id:key,name,body,type,links:[...selected]};
-  if (id) entries[index] = entry;
+  const links=refs.map(r=>r.id);
+  for (const link of entries[index]?.links || []) if (link.startsWith('map-')) links.push(link);
+  const entry = {id:key,name,body,type,links,refs};
+  if (index>=0) entries[index] = entry;
   else entries.unshift(entry);
   worldQuery = '';
   save(); visitLore(key);
@@ -4013,6 +4156,21 @@ if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new Form
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {
+  if (mentionState && e.target===mentionState.field && !e.isComposing) {
+    const m=mentionState;
+    if (e.key==='Escape') { e.preventDefault(); return hideMentions(); }
+    if (['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return hideMentions();
+    if (m.options.length && e.key==='Enter' && !e.shiftKey) { e.preventDefault(); return insertMention(m.index); }
+    if (m.options.length && ['ArrowUp','ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      const items=document.getElementById('mentions').children;
+      items[m.index].setAttribute('aria-selected','false');
+      m.index=(m.index+(e.key==='ArrowUp'?-1:1)+m.options.length)%m.options.length;
+      items[m.index].setAttribute('aria-selected','true');
+      items[m.index].scrollIntoView({block:'nearest'});
+      return;
+    }
+  }
   const menu = e.key === 'Escape' && document.querySelector('#note-filter[open], #bond-picker[open]');
   if (menu) {
     menu.open = false;

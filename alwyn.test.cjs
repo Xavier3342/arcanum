@@ -726,8 +726,8 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   app.click('more-nav');
   const routes = html => [...html.matchAll(/data-screen="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(routes(app.element('nav-mobile').innerHTML), ['sheet','play','magic','equipment']);
-  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['paths','notes','encyclopedia','characters','saves']);
-  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','paths','notes','encyclopedia','characters','saves']);
+  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['encyclopedia','notes','paths','characters','saves']);
+  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','encyclopedia','notes','paths','characters','saves']);
 });
 
 test('Play Tools lists every class and characters can acquire and retain multiclass Paths', () => {
@@ -2278,37 +2278,6 @@ test('catalog pricing survives reload without repeating weapon stats',()=>{
   assert.equal(html.match(/#precise/g)?.length,1);
 });
 
-test('entry picker persists multiple links, lets notes own comments and excludes self',()=>{
-  const state=bardApp().state();
-  state.characters[0].worldNotes=[{id:'clue',title:'Remember',body:'Old text',type:'Place',links:['subject-osric-vane']}];
-  const app=openApp(state);
-  app.click('nav',{screen:'encyclopedia'});
-  app.click('entry-edit');
-  assert.match(app.element('modal-content').innerHTML,/name="type".*link-categories/s);
-  app.click('link-category',{type:'Person'});
-  app.click('toggle-link',{id:'subject-osric-vane'});
-  assert.match(app.element('lore-selection').innerHTML,/Osric Vane/);
-  const fields={name:'The oath',body:'A promise',type:'Info'};
-  app.submit('world-entry-form',{...fields,'link-subject-osric-vane':'on','link-map-town':'on','link-note-clue':'on'});
-  const id=app.state().characters[0].worldEntries[0].id;
-  const restored=openApp(app.state());
-  const note=restored.state().characters[0].worldNotes[0];
-  assert.equal(note.body,'Old text');
-  assert.equal(note.type,undefined);
-  assert.deepEqual(note.links,['subject-osric-vane',id]);
-  restored.click('lore-go',{id});
-  assert.match(restored.screen(),/1 comment.*entry-connections.*Osric Vane.*Town plan/s);
-  restored.click('lore-go',{id:'subject-osric-vane'});
-  assert.match(restored.screen(),/entry-connections.*The oath/s);
-  restored.click('entry-edit',{id});
-  assert.match(restored.element('modal-content').innerHTML,/link-note-clue/);
-  restored.click('link-category',{type:'Info'});
-  assert.ok(!restored.element('link-options').innerHTML.includes(id));
-  restored.submit('world-entry-form',{...fields,['link-'+id]:'on'},{id});
-  assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[]);
-  assert.deepEqual(restored.state().characters[0].worldNotes[0].links,['subject-osric-vane']);
-});
-
 test('manual disadvantage shows only inside the roll panel and clears on normal rolls',()=>{
   const app=bardApp();
   app.click('quick-roll');
@@ -2320,4 +2289,66 @@ test('manual disadvantage shows only inside the roll panel and clears on normal 
     assert.equal(panel.includes('roll-disadvantage'),extra==='disadvantage');
     assert.doesNotMatch(panel,/Distracted|Frightened/);
   }
+});
+
+test('mentions search, insert and group people under their first linked region with backlinks',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('entry-edit');
+  const editor=app.element('modal-content').innerHTML;
+  assert.match(editor,/entry-body/);
+  assert.doesNotMatch(editor,/link-picker|link-category|Maps/);
+  const options=()=>app.element('mentions').innerHTML;
+  app.input('',{id:'entry-body',value:'@people'});
+  assert.match(options(),/Osric Vane/);
+  assert.doesNotMatch(options(),/Kingdom of Aldermark/);
+  app.input('',{id:'entry-body',value:'@people osric'});
+  assert.doesNotMatch(options(),/Aurelio Lucente/);
+  let body='';
+  app.input('',{id:'entry-body',value:'From @aldermark',focus(){},setRangeText(t,a,b){body=this.value.slice(0,a)+t+this.value.slice(b)}});
+  assert.match(options(),/Kingdom of Aldermark/);
+  app.click('mention',{index:'0'});
+  assert.equal(body.trim(),'From @[Kingdom of Aldermark]');
+  app.submit('world-entry-form',{name:'Test01',type:'Person',body});
+  const saved=app.state(),entry=saved.characters[0].worldEntries[0];
+  assert.deepEqual(entry.links,['kingdom-of-aldermark']);
+  const restored=openApp(saved);
+  restored.click('lore-go',{id:entry.id});
+  assert.match(restored.screen(),/inline-mention.*kingdom-of-aldermark/);
+  restored.click('world-back');
+  assert.match(restored.screen(),/Kingdom of Aldermark.*Osric Vane.*Test01.*The Carrow Republic/s);
+  assert.doesNotMatch(restored.screen(),/My entries/);
+  restored.click('graph',{id:'kingdom-of-aldermark'});
+  assert.match(restored.element('modal-content').innerHTML,/node-map.*<line.*Test01/s);
+  restored.click('entry-edit',{id:entry.id});
+  restored.input('',{id:'entry-body',value:'@people'});
+  assert.doesNotMatch(restored.element('mentions').innerHTML,/Test01/);
+  restored.submit('world-entry-form',{name:'Test01',type:'Person',body:'No links'},{id:entry.id});
+  assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[]);
+});
+
+test('existing links migrate into the editor and campaign overrides preserve IDs and restore',()=>{
+  const state=bardApp().state(),id='kingdom-of-aldermark';
+  state.characters[0].worldEntries=[{id:'entry-1',name:'Old local',type:'Person',body:'Notes',links:[id,'map-town']}];
+  const app=openApp(state);
+  app.click('entry-edit',{id:'entry-1'});
+  assert.match(app.element('modal-content').innerHTML,/@\[Kingdom of Aldermark\]/);
+  app.click('lore-go',{id});
+  assert.match(app.screen(),/data-action="jump-heading"[^>]*>Government/);
+  assert.doesNotMatch(app.screen(),/Jump to a place/);
+  let jumped=false;
+  app.element('topic-0').scrollIntoView=()=>{jumped=true};
+  app.click('jump-heading',{index:'0'});
+  assert.ok(jumped);
+  app.click('entry-edit',{id});
+  assert.match(app.element('modal-content').innerHTML,/## Government/);
+  app.submit('world-entry-form',{name:'New realm',type:'Place',body:'Now changed.\n\n## Leaders\nNew king.'},{id});
+  const restored=openApp(app.state());
+  restored.click('lore-go',{id});
+  assert.match(restored.screen(),/New realm.*Leaders.*New king/s);
+  restored.click('lore-go',{id:'entry-1'});
+  assert.match(restored.screen(),/inline-mention.*New realm/);
+  restored.click('entry-reset',{id});
+  assert.match(restored.screen(),/Kingdom of Aldermark.*Government/s);
+  assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[id,'map-town']);
 });
