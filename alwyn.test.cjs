@@ -2499,3 +2499,40 @@ test('graph tools precede the nodes and selection guards stay inside the graph',
     }
   }
 });
+
+test('removed map placeholders stay out of the directory and mentions',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  assert.doesNotMatch(app.screen(),/Ysmere|The Collegium|<h2>World map/);
+  app.click('entry-edit');
+  app.input('',{id:'entry-body',value:'@place'});
+  const options=app.element('mentions').innerHTML;
+  assert.doesNotMatch(options,/Ysmere|The Collegium/);
+  assert.match(options,/Northgate/);
+});
+
+test('graph filters combine categories, paginate matches and keep the center',()=>{
+  const app=bardApp(),id='kingdom-of-aldermark';
+  const html=()=>app.element('modal-content').innerHTML;
+  const filter=type=>app.click('graph-filter',{type});
+  const types=()=>[...html().matchAll(/<small>([^<]+)<\/small><span>/g)].map(m=>m[1]);
+  app.click('graph',{id});
+  assert.match(html(),/graph-filters/);
+  filter('Person');
+  assert.deepEqual(types(),['Person','Person','Person','Place']);
+  assert.match(html(),/Kingdom of Aldermark/);
+  assert.doesNotMatch(html(),/link-pager/);
+  filter('Info');
+  assert.match(html(),/link-pager/);
+  app.click('graph',{id,page:'1'});
+  assert.deepEqual(types().slice(0,-1).every(t=>['Person','Info'].includes(t)),true);
+  assert.equal(types().length,3);
+  filter('Person');
+  assert.deepEqual(types(),['Info','Info','Info','Info','Info','Place']);
+  filter('');
+  assert.match(html(),/link-pager/);
+  filter('Person');
+  app.click('graph',{id:'subject-osric-vane'});
+  assert.deepEqual(types(),['Place','Person']);
+  assert.doesNotMatch(html(),/graph-filters/);
+});

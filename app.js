@@ -2395,9 +2395,9 @@ for (const [parent,topics] of [[alder,['Law-Oaths','Bread-Right','The Clerics of
     if (topic) worldIndex.push({id:subjectId(name),type:'Info',name,parent,group:source.name,body:topic[1].join('\n\n')});
   }
 }
-for (const [map,names] of [['carrow',['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']],['world',['Ysmere','The Collegium']]]) {
-  for (const name of names) worldIndex.push({id:subjectId(name),name,type:'Place',map,parent:map === 'carrow' ? carrow : undefined,
-    group:map === 'carrow' ? 'Carrow regional map' : 'World map',body:'Marked on the map. No separate description is available.'});
+for (const name of ['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']) {
+  worldIndex.push({id:subjectId(name),name,type:'Place',map:'carrow',parent:carrow,
+    group:'Carrow regional map',body:'Marked on the map. No separate description is available.'});
 }
 const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
 const worldById = new Map(worldIndex.map(item=>[item.id,item]));
@@ -2598,7 +2598,7 @@ function changeEdge(id,remove=false) {
   }
   save();
   render();
-  openGraph(graphCenter);
+  openGraph(graphCenter,0,remove || graphTypes.includes(target.type) ? graphTypes : []);
 }
 function graphSearch() {
   document.getElementById('node-preview').hidden=true;
@@ -2667,12 +2667,29 @@ function entryConnections(entry) {
   const peers=neighbours(entry);
   return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} Connections · ${peers.length}</button>`;
 }
-function openGraph(id,page=0) {
+let graphTypes=[];
+function graphFilters(counts,total) {
+  if (counts.size<2) return '';
+  const button=(type,label,count)=>`<button type="button" data-action="graph-filter" data-type="${type}"
+    aria-pressed="${type ? graphTypes.includes(type) : !graphTypes.length}">${label} <span>${count}</span></button>`;
+  return `<div class="graph-filters" role="group" aria-label="Filter connected nodes">
+    ${button('','All',total)}
+    ${[...loreTypes,'Relationship','Note'].filter(type=>counts.has(type)).map(type=>
+      button(type,categoryNames[type] || 'Relationships',counts.get(type))).join('')}
+  </div>`;
+}
+function openGraph(id,page=0,types=[]) {
   const center=noteTargets().find(t=>t.id===id);
   if (!center) return;
   graphCenter=id;
   mentionState=null;
-  const peers=neighbours(center), pages=Math.ceil(peers.length/6);
+  const all=neighbours(center), counts=new Map();
+  for (const {type} of all) counts.set(type,(counts.get(type) || 0)+1);
+  graphTypes=types.filter(type=>counts.has(type));
+  if (graphTypes.length===counts.size) graphTypes=[];
+  const peers=graphTypes.length ? all.filter(item=>graphTypes.includes(item.type)) : all;
+  const pages=Math.ceil(peers.length/6);
+  page=Math.max(0,Math.min(page,pages-1));
   const visible=peers.slice(page*6,page*6+6);
   const coords=[[50,12],[83,31],[83,69],[50,88],[17,69],[17,31]];
   const nodes=visible.map((item,i)=>({item,xy:coords[Math.floor(i*6/visible.length)]}));
@@ -2682,6 +2699,7 @@ function openGraph(id,page=0) {
   ).map(n=>edge(n.xy,xy)).join('')).join('');
   modal('Connections',`<div class="graph-view">
     <div id="graph-tools"><button class="btn btn-wide" data-action="graph-add">${ico('plus')} Add connection</button></div>
+    ${graphFilters(counts,all.length)}
     <div class="graph-stage"><div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
       ${[...nodes,{item:center,xy:[50,50]}].map(({item,xy})=>`<button class="graph-node" style="left:${xy[0]}%;top:${xy[1]}%" data-action="${item===center?'lore-go':'graph'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
     </div><section id="node-preview" aria-live="polite" hidden></section></div>
@@ -3886,10 +3904,16 @@ case 'relationship-bond': {
 }
 case 'mention': insertMention(Number(a.dataset.index)); break;
 case 'graph-add': graphSearch(); break;
-case 'graph-cancel': openGraph(graphCenter); break;
+case 'graph-cancel': openGraph(graphCenter,0,graphTypes); break;
 case 'preview-close': document.getElementById('node-preview').hidden=true; break;
 case 'graph-remove': changeEdge(a.dataset.id,true); break;
-case 'graph': openGraph(a.dataset.id,Number(a.dataset.page || 0)); break;
+case 'graph-filter': {
+  const type=a.dataset.type;
+  const next=!type ? [] : graphTypes.includes(type) ? graphTypes.filter(t=>t!==type) : [...graphTypes,type];
+  openGraph(graphCenter,0,next);
+  break;
+}
+case 'graph': openGraph(a.dataset.id,Number(a.dataset.page || 0),a.dataset.page===undefined ? [] : graphTypes); break;
 case 'jump-heading': {
   const section=document.getElementById('topic-'+a.dataset.index);
   section?.focus?.({preventScroll:true});

@@ -1192,3 +1192,12 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 .graph-search {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 #graph-tools #mentions {min-height:94px}
 .modal[data-view="note-editor"]:has(#note-body) {height:min(84dvh,620px)}
+.graph-filters {display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.graph-filters button {
+  display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:5px 10px;
+  font:inherit;font-size:13px;font-weight:600;border-radius:20px;cursor:pointer;
+  color:var(--muted);background:var(--surface);border:1px solid var(--line);
+}
+.graph-filters button span {font-size:12px;font-weight:400}
+.graph-filters button[aria-pressed="true"] {color:var(--accent);background:var(--accent-glow);border-color:var(--accent)}
+.graph-view:has(.graph-filters) .node-map {height:clamp(315px,41dvh,410px)}
