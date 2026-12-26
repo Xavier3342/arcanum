@@ -2485,3 +2485,17 @@ test('connection-only lines and parent cards stay out of articles, with edges in
   app.click('graph',{id:entry.id});
   assert.match(app.element('modal-content').innerHTML,/Kingdom of Aldermark/);
 });
+
+test('graph tools precede the nodes and selection guards stay inside the graph',()=>{
+  const app=bardApp();
+  app.click('graph',{id:'kingdom-of-aldermark'});
+  assert.match(app.element('modal-content').innerHTML,/data-action="graph-add".*class="graph-stage".*class="link-pager"/s);
+  for (const event of ['selectstart','contextmenu']) {
+    for (const inside of [true,false]) {
+      let blocked=false;
+      const target={closest:selector=>inside && ['.graph-stage','#node-preview'].includes(selector) ? {} : null};
+      app.fire(event,{target,preventDefault(){blocked=true}});
+      assert.equal(blocked,inside);
+    }
+  }
+});

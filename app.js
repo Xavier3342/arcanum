@@ -2646,7 +2646,12 @@ document.addEventListener('pointermove',e=>{
   if (press && Math.hypot(e.clientX-press.x,e.clientY-press.y)>10) cancelPress();
 });
 for (const event of ['pointerup','pointercancel']) document.addEventListener(event,cancelPress);
+// The preview can appear under the finger before the native long press fires.
+document.addEventListener('selectstart',e=>{
+  if (e.target.closest?.('.graph-stage')) e.preventDefault();
+});
 document.addEventListener('contextmenu',e=>{
+  if (e.target.closest?.('#node-preview')) { e.preventDefault(); return; }
   const node=e.target.closest?.('.graph-node');
   if (node) { e.preventDefault(); cancelPress(); heldNode=node; previewNode(node.dataset.id); }
 });
@@ -2676,11 +2681,11 @@ function openGraph(id,page=0) {
     connected(n.item,item)
   ).map(n=>edge(n.xy,xy)).join('')).join('');
   modal('Connections',`<div class="graph-view">
+    <div id="graph-tools"><button class="btn btn-wide" data-action="graph-add">${ico('plus')} Add connection</button></div>
     <div class="graph-stage"><div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
       ${[...nodes,{item:center,xy:[50,50]}].map(({item,xy})=>`<button class="graph-node" style="left:${xy[0]}%;top:${xy[1]}%" data-action="${item===center?'lore-go':'graph'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
     </div><section id="node-preview" aria-live="polite" hidden></section></div>
     ${pages>1?`<div class="link-pager"><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page-1}" ${page?'':'disabled'}>Previous</button><span>${page+1} / ${pages}</span><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page+1}" ${page+1>=pages?'disabled':''}>Next</button></div>`:''}
-    <div id="graph-tools"><button class="btn btn-wide" data-action="graph-add">${ico('plus')} Add connection</button></div>
     <small class="muted">Hold to preview. Tap to explore. Tap the center to open.</small>
   </div>`,'connections');
 }
