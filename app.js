@@ -443,7 +443,7 @@ function createAlwyn(root, selection) {
   }
 
   const merged = db.characters.filter(entry => mergedIds.has(entry.id));
-  for (const key of ['inventory', 'worldNotes', 'debts']) {
+  for (const key of ['inventory', 'worldNotes', 'worldEntries', 'debts']) {
     const records = new Map((root[key] || []).map(record => [record.id, record]));
     for (const record of merged.flatMap(source => source[key] || [])) {
       const existing = records.get(record.id);
@@ -591,7 +591,7 @@ const favorSizes = ['Small', 'Average', 'Big', 'Outstanding'];
 function cleanRecord(key, record, id) {
   const name = typeof record?.name === 'string' ? record.name.trim().slice(0, 120) : '';
   if (!name) return null;
-  const details = typeof record.details === 'string' ? record.details : '';
+  let details = typeof record.details === 'string' ? record.details : '';
   if (key === 'debts') {
     const size = favorSizes.includes(record.size) ? record.size : '';
     const relationship = typeof record.relationship === 'string' ? record.relationship.trim().slice(0, 80) : '';
@@ -601,10 +601,20 @@ function cleanRecord(key, record, id) {
       settled: record.settled === true || record.settled === 'yes'};
   }
   if (key === 'inventory') {
+    const source = catalogSource({...record,name});
+    let description = typeof record.description === 'string' ? record.description : '';
+    const legacyCatalog = source && isCatalogText(source,details);
+    if (legacyCatalog) {
+      const clean = catalogDescription(source);
+      if (!description || description === details) {
+        description = clean;
+        details = '';
+      } else details = clean;
+    }
     const location = typeof record.location === 'string' ? record.location.trim().slice(0, 100) : '';
     const equipped = record.equipped === true || record.equipped === 'true';
     const weapon = record.weapon === true || record.weapon === 'true';
-    const inferred = details.match(/once per (session|scene)/i)?.[1]?.toLowerCase();
+    const inferred = (details || description).match(/once per (session|scene)/i)?.[1]?.toLowerCase();
     const refresh = ['scene','session',''].includes(record.refresh) ? record.refresh : inferred;
     const remaining = itemInteger(record.uses, 0, 999);
     const capacity = record.maxUses === '' || record.maxUses == null ? remaining : itemInteger(record.maxUses, 0, 999);
@@ -615,7 +625,7 @@ function cleanRecord(key, record, id) {
     const bonuses = Object.fromEntries(Object.keys(itemBonusLabels).map(stat =>
       [stat, itemInteger(record.bonuses?.[stat] ?? record['bonus-' + stat], -20, 20)]).filter(([, value]) => value));
     return {
-      id, name, details, location, ...(typeof record.description === 'string' && record.description ? {description:record.description} : {}), quantity: itemInteger(record.quantity, 1, 999999) || 1,
+      id, name, details, location, ...(description ? {description} : {}), ...(source && (legacyCatalog || record.catalogId === source.id) ? {catalogId:source.id} : {}), quantity: itemInteger(record.quantity, 1, 999999) || 1,
       ...(refresh || inferred ? {refresh} : {}),
       equipped, weapon, maxUses, uses, keywords, bonuses, damage: weapon ? parseDamageFormula(record.damage)?.formula || '' : '',
     };
@@ -676,6 +686,23 @@ function attributeTile(c, stat, condition) {
   </button>`;
 }
 
+function rollWarning(spec, cast = false) {
+  const {condition, atLimit, mode, stat} = spec;
+  if (spec.problem || !mode) return '';
+  const reasons = [
+    condition && `${condition.name} imposes disadvantage on ${stat} rolls.`,
+    atLimit && `Magnitude matches ${stat || 'your casting modifier'}.`,
+  ].filter(Boolean);
+  if (mode === 'normal' && reasons.length)
+    return `<span class="small muted">Advantage cancels disadvantage from ${esc(condition?.name || 'spell magnitude')}.</span>`;
+  if (mode !== 'disadvantage') return '';
+  return `<div class="roll-penalty">
+    <strong>${ico('warning')} Disadvantage${cast ? ' cast' : ''}</strong>
+    ${reasons.length ? `<span>${esc(reasons.join(' '))}</span>` : ''}
+    <span>Roll 3d6 and keep the lowest two.</span>
+  </div>`;
+}
+
 function openAttributeRoll(button) {
   const stat = button.dataset.stat;
   if (!attributes.includes(stat)) return;
@@ -684,7 +711,7 @@ function openAttributeRoll(button) {
   modal(stat + ' roll', `<form id="attribute-roll-form" data-stat="${stat}" class="reference-roll-form">
     ${diceResultPanel('attribute-result', diceResultContent(null, referenceRollCaption(spec)))}
     ${rollModifierSelect('name="extra"')}
-    ${spec.condition ? `<span class="small muted">${esc(spec.condition.name)} imposes disadvantage.</span>` : ''}
+    <div class="roll-warning" id="attribute-warning" role="status">${rollWarning(spec)}</div>
     <button class="btn primary btn-wide" type="submit">${ico('dice')} Roll ${stat}</button>
   </form>`, 'attribute-roll');
   document.getElementById('modal-close').focus?.({preventScroll:true});
@@ -694,6 +721,7 @@ function updateAttributeRoll(form, roll = false) {
   const stat = form.dataset.stat;
   if (!attributes.includes(stat)) return;
   const spec = moveRollSpec(current(), stat, new FormData(form).get('extra'), null);
+  document.getElementById(`attribute-warning`).innerHTML = rollWarning(spec);
   document.getElementById('attribute-result').innerHTML =
     diceResultContent(roll ? resolveMoveRoll(spec) : null, referenceRollCaption(spec));
 }
@@ -721,8 +749,7 @@ const selectedSection = {encyclopedia:'world', magic: 'spells', play: 'roll', no
 
 function workspaceNav(page) {
   const style = {encyclopedia:'journal-nav', notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
-  return `${page === 'play' ? '' : '<div class="workspace-start mobile-workspace" data-workspace-start></div>'}
-  <nav class="workspace-nav ${style}" aria-label="${pageTitles[page]} sections" data-workspace-nav>
+  return `<nav class="workspace-nav ${style}" aria-label="${pageTitles[page]} sections" data-workspace-nav>
     ${workspaceSections[page].map(([id, label]) => `<button type="button" data-action="workspace-section"
       data-section="${id}" aria-pressed="${selectedSection[page] === id}">${label}</button>`).join('')}
   </nav>`;
@@ -735,16 +762,11 @@ function workspacePanel(page, id, content) {
 
 function selectWorkspaceSection(id, trigger) {
   if (!workspaceSections[screen]?.some(([section]) => section === id) || selectedSection[screen] === id) return;
-  const nav = document.querySelector('[data-workspace-nav]');
-  const wasPinned = screen !== 'play' && nav && nav.getBoundingClientRect().top <= (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0);
   if (screen === 'encyclopedia') { worldEntry = ''; worldQuery = ''; }
   selectedSection[screen] = id;
   render();
   const nextNav = document.querySelector('[data-workspace-nav]');
-  if (screen === 'play') window.scrollTo({top: 0, behavior: 'instant'});
-  else if (wasPinned || (trigger && !trigger.matches('[data-workspace-nav] button'))) {
-    document.querySelector('[data-workspace-start]')?.scrollIntoView({block: 'start', behavior: 'instant'});
-  }
+  window.scrollTo({top:0,behavior:'instant'});
   if (trigger) nextNav?.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
 }
 
@@ -781,14 +803,14 @@ document.addEventListener('touchend', event => {
   selectWorkspaceSection(next);
 }, {passive: false});
 
-function renderMagic(){const c=current();return workspaceNav('magic') + `<div class="cols-2 magic-layout">${workspacePanel('magic', 'schools', `${infoCard('Prepared schools',`<div class="flex-spread" style="margin-bottom:13px"><span class="small muted">Choose up to 3 standard schools. Your owned Paths add bonus prepared schools.</span>${pill(`${c.prepared.length}/3 normal`,'accent')}</div><div class="group-list">${SCHOOLS.map(s=>schoolBlock(s,c)).join('')}</div><div class="flex-row" style="margin-top:13px"><button class="btn tiny" data-action="make-camp">${ico('refresh')} Make Camp</button><span class="micro muted">Changing schools normally happens when you Make Camp.</span></div>`)}
+function renderMagic(){const c=current();return `<div class="cols-2 magic-layout">${workspacePanel('magic', 'schools', `${infoCard('Prepared schools',`<div class="flex-spread" style="margin-bottom:13px"><span class="small muted">Choose up to 3 standard schools. Your owned Paths add bonus prepared schools.</span>${pill(`${c.prepared.length}/3 normal`,'accent')}</div><div class="group-list">${SCHOOLS.map(s=>schoolBlock(s,c)).join('')}</div><div class="flex-row" style="margin-top:13px"><button class="btn tiny" data-action="make-camp">${ico('refresh')} Make Camp</button><span class="micro muted">Changing schools normally happens when you Make Camp.</span></div>`)}
 ${infoCard('Available combinations',`<div class="cols-3" style="grid-template-columns:repeat(3,1fr);gap:9px"><div class="stat" style="padding:13px 4px"><div class="stat-name">Verbs</div><div class="stat-value">${availableVerbs(c).length}</div></div><div class="stat" style="padding:13px 4px"><div class="stat-name">Substances</div><div class="stat-value">${availableSubs(c).length}</div></div><div class="stat" style="padding:13px 4px"><div class="stat-name">Pairings</div><div class="stat-value">${availableVerbs(c).length*availableSubs(c).length}</div></div></div><div class="separator"></div><p class="small muted">All pairings are concepts, not automatically permitted spells. The GM approves feasibility, range, duration, and Magnitude.</p><button class="btn btn-wide" data-action="spell-new">${ico('sparkles')} Open spell builder</button>`)}
 `)}${workspacePanel('magic', 'spells', `<section class="card spellbook-panel">
   <div class="card-title spellbook-header"><h2>Spellbook</h2>
     <button class="btn tiny workspace-desktop" data-action="spell-library" aria-haspopup="dialog">Expand spellbook</button>
     <button class="btn primary" data-action="spell-new">${ico('plus')} New spell</button></div>
   <div class="spellbook-scroll" tabindex="0" role="region" aria-label="Saved spells">${renderSpellList(c)}</div>
-</section>`)}</div>`;}
+</section>`)}</div>` + workspaceNav('magic');}
 function playRollCard(popup = false) {
   const title = popup ? '' : '<div class="card-title"><h2>Dice roller</h2></div>';
   const picker = rollSelect('Roll type', `id="${popup ? 'quick-' : ''}dice-type"`,
@@ -953,6 +975,15 @@ function renderPlay() {
 }
 // Alwyn's shared library and independent age state, migrated once from earlier saves.
 function migrateCharacter(character) {
+  if (character.worldEntries) {
+    const entries = new Map();
+    for (const entry of Array.isArray(character.worldEntries) ? character.worldEntries : []) {
+      if (!entry || typeof entry.id !== 'string' || !/^entry-[a-zA-Z0-9_-]+$/.test(entry.id) ||
+          !loreTypes.includes(entry.type) || typeof entry.name !== 'string' || typeof entry.body !== 'string') continue;
+      entries.set(entry.id,{id:entry.id,type:entry.type,name:entry.name.slice(0,120),body:entry.body.slice(0,24000)});
+    }
+    character.worldEntries = [...entries.values()];
+  }
   if (character.worldNotes) character.worldNotes = (Array.isArray(character.worldNotes) ? character.worldNotes : [])
     .filter(n=>n && typeof n.id === 'string' && typeof n.title === 'string' && typeof n.body === 'string' && typeof n.type === 'string');
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
@@ -1589,7 +1620,8 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
   const choice = referenceRollChoices[code];
   const {
     mag = '', extra = 'normal', source = castingSource(current()), answers = '0',
-    choice: selected = code === 'trade' ? bestAttack(current()) : choice?.[1][0][0],
+    choice: selected = code === 'trade' ? bestAttack(current()) :
+      code === 'choose-stat' ? attributes.reduce((a,b)=>effectiveStat(current(),b)>effectiveStat(current(),a)?b:a) : choice?.[1][0][0],
   } = fields;
   const label = code === 'cast' ? 'Roll to cast' : code === 'unmodified' ? 'Gamble with Death' : code === 'fate-die' ? 'Roll Fate Die' : 'Roll ' +
     (entry.category === 'Classes' ? entry.group : entry.name);
@@ -1606,6 +1638,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
       ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, answers))}</div>` : ''}
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
+    <div class="roll-warning" id="${prefix}-warning" role="status">${rollWarning(spec)}</div>
     <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button></div>
     <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
@@ -1634,6 +1667,7 @@ function updateReferenceRoll(form, roll = false) {
   const spec = referenceRollSpec(code, data);
   const answers = form.querySelector?.('[data-animist-answers]');
   if (answers) answers.hidden = data.get('source') !== 'animist';
+  document.getElementById(`${prefix}-warning`).innerHTML = rollWarning(spec);
   document.getElementById(`${prefix}-button`).disabled = Boolean(spec.problem);
   const result = roll && !spec.problem ? rollReferenceSpec(spec) : null;
   const output = document.getElementById(`${prefix}-result`);
@@ -1689,6 +1723,32 @@ function openReference(id, trigger) {
 const itemCatalog = tableReference.filter(entry=>entry.item).sort((a,b)=>a.name.localeCompare(b.name));
 let catalogQuery = '', catalogFamily = 'All';
 
+// Strip only catalog stat prefixes. Keep mechanical prose, including damage in effects.
+function catalogDescription(source) {
+  const {damage,tags,uses} = source.item;
+  let text = source.body.trim().replace(/^#dangerous for the untrained/, 'Dangerous for the untrained');
+  if (source.id.startsWith('starting-') || source.family === 'Artifacts' || source.family === 'Armor') {
+    const name = source.name.toLowerCase();
+    if (text.toLowerCase().startsWith('a '+name)) text = text.slice(2);
+    if (text.toLowerCase().startsWith(name)) text = text.slice(name.length).replace(/^[. —]+/,'');
+  }
+  if (damage && text.toLowerCase().startsWith(damage.toLowerCase()+' dmg')) text = text.slice(damage.length+4).trim();
+  if (source.bundle) text = text.replace(/\s+(?:\+|and)\s+(?:gleaming )?(shield|sling)\b.*$/i,'');
+  text = text.replace(/^(?:#[\w-]+\s*)+/,prefix=>prefix.replace(/#[\w-]+/g,tag=>tags.includes(tag)?'':tag)).trim();
+  if (tags.includes('#two-handed')) text = text.replace(/^two-handed\b/,'');
+  if (uses) text = text.replace(/^◯+\s*uses?\.\s*/,'');
+  return text.replace(/^[.,\s]+/,'').trim();
+}
+function catalogSource(record) {
+  const source = referenceById.get(record.catalogId);
+  if (source?.item) return source;
+  const matches = itemCatalog.filter(entry=>entry.name.toLowerCase() === record.name.toLowerCase());
+  return matches.length === 1 ? matches[0] : matches.find(entry=>isCatalogText(entry,record.details));
+}
+function isCatalogText(entry,text) {
+  return text && (entry.body === text || entry.body.replace(/[✷✶✴🟎]/gu,'') === text);
+}
+
 function catalogFilters() {
   return ['All',...equipmentFamilies].map(family=>`<button type="button" data-action="catalog-family"
     data-family="${esc(family)}" aria-pressed="${family === catalogFamily}">${esc(family)}</button>`).join('');
@@ -1704,9 +1764,10 @@ function catalogRows() {
       const bundle = (entry.bundle || []).map(id=>referenceById.get(id)?.name).filter(Boolean);
       const details = [entry.group,damage,armor && armor+' armor',uses && uses+(uses===1?' use':' uses'),
         ...bundle.map(name=>'Includes '+name)].filter(Boolean);
+      const description = catalogDescription(entry);
       return `<div class="catalog-row">
-        <details><summary><span><strong>${esc(entry.name)}</strong><small>${esc(details.join(' · '))}</small></span>${ico('chevron')}</summary>
-          <div class="reference-body">${tags.length ? `<span class="small muted">${esc(tags.join(' '))}</span>` : ''}${referenceText(entry.body)}</div>
+        <details><summary><span><strong>${esc(entry.name)}</strong><small>${esc(details.join(' · '))}</small><small class="catalog-cost">Price · ${esc(entry.cost || 'Unlisted')}</small></span>${ico('chevron')}</summary>
+          <div class="reference-body">${tags.length ? `<span class="small muted">${esc(tags.join(' '))}</span>` : ''}${description ? referenceText(description) : ''}</div>
         </details>
         <button type="button" class="icon-btn" data-action="catalog-add" data-id="${esc(entry.id)}"
           aria-label="Add ${esc(entry.name)} from ${esc(entry.group)}">${ico('plus')}</button>
@@ -1737,7 +1798,7 @@ function addReferenceItem(id, button) {
   if (!entry?.item || button.disabled) return;
   const toRecord = source => {
     const {weapon, damage, uses, tags, armor} = source.item;
-    return cleanRecord('inventory', {name: source.name, details: source.body.replace(/[✷✶✴🟎]/gu, ''),
+    return cleanRecord('inventory', {name: source.name, catalogId:source.id, description:catalogDescription(source),
       weapon, damage, maxUses: uses, keywords: tags, bonuses: {armor}}, uid());
   };
   const items = [entry, ...(entry.bundle || []).map(id => referenceById.get(id)).filter(source => source?.item)];
@@ -1762,6 +1823,7 @@ function openInventoryItem(item, trigger) {
       ${referenceText(definition?.body || 'Custom keyword. Use the meaning agreed at your table.')}</section>`;
   }).join('');
   const stats = [
+    ['Price', catalogSource(item)?.cost || 'Unlisted'],
     ['Status', item.equipped ? 'Equipped' : 'In bag'], ['Quantity', item.quantity],
     ['Location', item.location], ['Type', item.weapon ? 'Weapon' : 'Item'], ['Damage', item.damage],
     ...Object.entries(item.bonuses).map(([stat, value]) => [itemBonusLabels[stat], fmtSign(value)]),
@@ -2055,8 +2117,8 @@ function renderClassPaths() {
   const paths = allClassPaths().filter(path => pathClassFilter ? path.className === pathClassFilter : path.className === ownClass || c.paths.includes(path.key));
   const selected = paths.some(p=>p.key===pathOnly) ? pathOnly : '';
   const nav = `<nav class="workspace-nav growth-nav" aria-label="Growth sections">${["paths","advancements"].map(section=>`<button type="button" data-action="growth-section" data-section="${section}" aria-pressed="${growthSection===section}">${section==="paths"?"Paths":"Advancements"}</button>`).join("")}</nav>`;
-  if (growthSection === 'advancements') return nav + advancementCard(c);
-  return nav + infoCard(esc(pathClassFilter || ownClass)+' paths', `<div class="flex-spread"><button class="btn" data-action="path-class" data-class="${pathClassFilter ? '' : others[0]}">${pathClassFilter ? 'Back to '+esc(ownClass) : 'Multiclass'}</button></div>
+  if (growthSection === 'advancements') return advancementCard(c) + nav;
+  return infoCard(esc(pathClassFilter || ownClass)+' paths', `<div class="flex-spread"><button class="btn" data-action="path-class" data-class="${pathClassFilter ? '' : others[0]}">${pathClassFilter ? 'Back to '+esc(ownClass) : 'Multiclass'}</button></div>
     <div class="path-selectors">${pathClassFilter ? `<label><span class="field-label">Multiclass</span><select id="multiclass-filter">${opts(others,pathClassFilter)}</select></label>` : ''}
     <label><span class="field-label">Show path</span><select id="single-path-filter">${diceOption('',selected,'All paths')}${paths.map(p=>diceOption(p.key,selected,p.name)).join('')}</select></label></div>`) +
     `<div class="reference-grid build-grid">${paths.filter(path=>!selected||path.key===selected).map(path => {
@@ -2065,7 +2127,7 @@ function renderClassPaths() {
       return `<section class="card"><div class="path-heading"><div><span class="small muted">${path.className === ownClass ? esc(path.className) : 'Multiclass · ' + esc(path.className)}</span><h2>${esc(path.name)}</h2></div><button class="btn ${owned ? 'primary' : ''}" data-action="class-path" data-path="${esc(path.key)}">${owned ? 'Acquired' : 'Acquire'}</button></div>
         <div class="path-abilities">${[path.starter, ...path.moves].map(move =>
           pathAbilityCard(c, path, move, owned, wizard)).join('')}</div></section>`;
-    }).join('')}</div>`;
+    }).join('')}</div>` + nav;
 }
 
 function classPathByKey(key) {
@@ -2179,7 +2241,7 @@ function resetCharacterTools() {
   pathClassFilter = ''; pathOnly = ''; growthSection = 'paths';
   selectedSection.play = 'roll';
   noteFilter = 'All types';
-  relationshipFilter = '';
+  subjectFilter = '';
   sharedRollFields = {}; sharedRollResult = null;
 }
 
@@ -2292,7 +2354,7 @@ const typeHints = {
   Event:'Encounters and turning points', Organization:'Houses, guilds and factions',
   Info:'Lore, customs and discoveries', Document:'Letters, warrants and handouts'
 };
-let noteFilter = 'All types', relationshipFilter = '';
+let noteFilter = 'All types', subjectFilter = '';
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
 const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name,type:'Relationship'});
 const relationshipTargets = () => current().relationships.map(relationshipTarget);
@@ -2347,7 +2409,36 @@ for (const [map,names] of [['carrow',['Northgate','Eastlik Grinsfort','Malingra'
 }
 const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
 const worldById = new Map(worldIndex.map(item=>[item.id,item]));
-const noteTargets = () => [...worldIndex,...loreMaps,...relationshipTargets(),
+// Character entries are separate from the read-only DM index and private comments.
+function playerEntries() {
+  return (current().worldEntries || []).map(entry=>({...entry,group:'My entries',personal:true}));
+}
+const allEntries = ()=>[...worldIndex,...playerEntries()];
+const lookupWorld = id=>worldById.get(id) || playerEntries().find(item=>item.id===id);
+
+function entryDialog(id) {
+  const entry = playerEntries().find(item=>item.id === id);
+  if (id && !entry) return;
+  modal(entry ? 'Edit entry' : 'Add entry',`<form id="world-entry-form" data-id="${esc(id)}">
+    <div class="block-stack">
+      <label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>
+      <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
+      <label><span class="field-label">Description</span><textarea name="body" required rows="7" maxlength="24000">${esc(entry?.body)}</textarea></label>
+    </div>
+    <div class="modal-actions">
+      ${entry ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
+      <button type="button" class="btn" data-action="close-modal">Cancel</button>
+      <button type="submit" class="btn primary">Save entry</button>
+    </div>
+  </form>`);
+}
+
+function entryComments(item) {
+  const count = worldNotes().filter(note=>note.links?.includes(item.id)).length;
+  return count ? `<button type="button" class="btn tiny" data-action="entry-comments" data-id="${esc(item.id)}">${count} ${count===1?'comment':'comments'} ${ico('chevron')}</button>` : '';
+}
+
+const noteTargets = () => [...allEntries(),...loreMaps,...relationshipTargets(),
   ...Object.entries(legacySubjects).map(([id,key])=>({id,name:worldById.get(key).name})),
   ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:note.type}))];
 let draftLinks = new Set(), editingNoteId;
@@ -2388,8 +2479,8 @@ function noteRow(note) {
     ${pill(esc(note.type),'accent')}${ico('chevron')}</button>`;
 }
 
-function filteredRelationship() {
-  return relationshipFilter && relationshipTargets().find(item=>item.id === relationshipFilter);
+function filteredSubject() {
+  return subjectFilter && (lookupWorld(subjectFilter) || relationshipTargets().find(item=>item.id === subjectFilter));
 }
 
 let worldType = 'Place', worldEntry = '', worldQuery = '';
@@ -2416,7 +2507,7 @@ function placeRegion(item) {
 }
 
 function worldCard(item, matchedPlace) {
-  const caption = matchedPlace?.name || subjectDescriptions[item.name] ||
+  const caption = item.personal ? item.body.slice(0,85)+(item.body.length>85?'…':'') : matchedPlace?.name || subjectDescriptions[item.name] ||
     (item.type === 'Event' ? item.heading : item.guide ? 'Regional guide' : item.type === 'Place' ? '' : item.group);
   return `<button class="ledger-row" data-action="lore-go" data-id="${esc(matchedPlace?.id || item.id)}">
     <span class="ledger-person"><strong>${esc(item.name)}</strong>
@@ -2430,7 +2521,7 @@ function linkedNoteButton(item) {
 let activePassage = '';
 function lorePassages(item) {
   const rows = [];
-  if (['Event','Document'].includes(item.type)) rows.push(['heading',item.heading,'']);
+  if (item.heading && ['Event','Document'].includes(item.type)) rows.push(['heading',item.heading,'']);
   item.body.split('\n\n').forEach((line,i)=>rows.push(['body-'+i,line,'']));
   item.guide?.topics.forEach(([topic,lines],i)=>{
     rows.push(['topic-'+i,topic,'']);
@@ -2518,8 +2609,11 @@ function worldArticle(entry) {
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
-      <div class="world-title"><h2>${esc(item.name)}</h2>${linkedNoteButton(item)}</div>
-      ${['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
+      <div class="world-title"><h2>${esc(item.name)}</h2>
+        ${item.personal ? `<button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>` : ''}
+        ${linkedNoteButton(item)}</div>
+      <div id="entry-comments">${entryComments(entry)}</div>
+      ${item.heading && ['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
       <p>${item.body.split('\n\n').map((line,i)=>passage(line,'body-'+i)).join('\n\n')}</p>
       ${locations.length && item.guide ? `<nav class="place-jumps" aria-label="Jump to a place">
         ${locations.map(site=>`<button class="btn tiny" data-action="lore-go" data-id="${esc(site.id)}">${esc(site.name)}</button>`).join('')}
@@ -2535,7 +2629,7 @@ function worldArticle(entry) {
     </section>`;
 }
 function worldDirectory(term,score,related) {
-  const currentEntry = worldById.get(worldEntry);
+  const currentEntry = lookupWorld(worldEntry);
   if (currentEntry && !term) return worldArticle(currentEntry);
   const groups = new Map();
   const localMatches = new Map();
@@ -2549,9 +2643,9 @@ function worldDirectory(term,score,related) {
       localMatches.set(region.id,site);
     }
   }
-  const entries = worldIndex.filter(item=>!placeRegion(item) && (term || item.type === worldType));
+  const entries = allEntries().filter(item=>!placeRegion(item) && (term || item.type === worldType));
   const results = !term ? entries : ranked(entries,item=>{
-    const value = score(item.name,[subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
+    const value = score(item.name,[item.personal ? '' : subjectDescriptions[item.name],item.group,item.heading,item.body,item.intro,item.guide?.name,
       ...(item.guide?.topics.flat(2) || [])].join(' '));
     const local = scores.get(item.id) || 0;
     if (value > local) localMatches.delete(item.id);
@@ -2560,7 +2654,7 @@ function worldDirectory(term,score,related) {
   });
   const seen = new Set();
   for (const item of results) {
-    const card = passageResults(item,localMatches.get(item.id),term,score,seen);
+    const card = passageResults(item,localMatches.get(item.id),term,score,item.personal ? new Set() : seen);
     if (!card) continue;
     if (term && scores.get(item.id) < 1) {
       related.push(card);
@@ -2583,8 +2677,8 @@ function campaignResults(query) {
   const show = key => section !== 'notes' && (term || section === key);
   const result = [];
   if (section === 'notes') {
-    const person = filteredRelationship();
-    if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear relationship filter for ${esc(person.name)}">
+    const person = filteredSubject();
+    if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear filter for ${esc(person.name)}">
       ${ico('user')} <span>${esc(person.name)}</span> ${ico('x')}</button>`);
     const notes = ranked(worldNotes(),note=>{
       if (person && !note.links?.includes(person.id)) return false;
@@ -2606,7 +2700,7 @@ function campaignResults(query) {
         <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
       </button>${linkedNoteButton(map)}<p class="small muted">${esc(map.caption)}</p></section>`);
   }
-  if (section === 'notes' && current().notes && !filteredRelationship() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
+  if (section === 'notes' && current().notes && !filteredSubject() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (show('world')) {
     const directory = worldDirectory(term,score,related);
     if (directory) result.unshift(directory);
@@ -2626,12 +2720,14 @@ function noteFilterMenu() {
 }
 
 function renderEncyclopedia() {
-  return `<div class="encyclopedia">${workspaceNav('encyclopedia')}
+  return `<div class="encyclopedia">
     <div class="lore-search-row">
       <input class="input" type="search" id="lore-search" aria-label="Search" placeholder="${selectedSection.encyclopedia === 'notes' ? 'Search notes' : 'Search the world'}">
+      ${selectedSection.encyclopedia === 'world' ? `<button class="btn" data-action="entry-edit" aria-haspopup="dialog">${ico('plus')} Add entry</button>` : ''}
       ${selectedSection.encyclopedia === 'notes' ? `<details id="note-filter">${noteFilterMenu()}</details>` : ''}
     </div>
     <div class="block-stack" id="lore-results">${campaignResults('')}</div>
+    ${workspaceNav('encyclopedia')}
   </div>`;
 }
 
@@ -2642,7 +2738,7 @@ function visitLore(id,passageKey = '') {
   if (index >= 0) return relationshipDetails({dataset:{index}});
   const map = loreMaps.find(item=>item.id === id);
   if (map) return openAtlas({dataset:{id:map.key}});
-  const item = worldById.get(legacySubjects[id] || id);
+  const item = lookupWorld(legacySubjects[id] || id);
   if (!item) return;
   if (screen !== 'encyclopedia' || selectedSection.encyclopedia === 'notes') worldQuery = '';
   closeModal();
@@ -2682,18 +2778,19 @@ function worldNoteDialog(button) {
   linkCategory = '';
   linkPage = 0;
   const inNotes = screen === 'encyclopedia' && selectedSection.encyclopedia === 'notes';
-  const person = inNotes && filteredRelationship();
+  const person = inNotes && filteredSubject();
   const filter = inNotes ? noteFilter : 'All types';
   draftLinks = new Set(note ? noteLinks(note).map(item=>legacySubjects[item.id] || item.id) : person ? [person.id] : []);
   const target = button.dataset.link && noteTargets().find(item=>item.id === button.dataset.link);
   if (target && !note) draftLinks.add(target.id);
-  const type = note?.type || target?.type || (loreTypes.includes(filter) ? filter : person || filter === 'Relationships' ? 'Event' : 'Place');
-  modal(note ? 'Edit note' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
+  const type = note?.type || target?.type || (loreTypes.includes(filter) ? filter : person && loreTypes.includes(person.type) ? person.type : person || filter === 'Relationships' ? 'Event' : 'Place');
+  const commenting = !note && (target || person);
+  modal(note ? 'Edit note' : commenting ? 'Add comment' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <div><span class="field-label">Type</span><input type="hidden" id="note-type-value" name="type" value="${esc(type)}">
         <details id="note-type">${noteTypeMenu(type)}</details></div>
-      <label><span class="field-label">Name or title</span><input class="input" required name="title" maxlength="120" value="${esc(note?.title)}"></label>
-      <label><span class="field-label">Notes</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
+      <label><span class="field-label">${commenting ? 'Title (optional)' : 'Name or title'}</span><input class="input" ${commenting ? '' : 'required'} name="title" maxlength="120" value="${esc(note?.title)}"></label>
+      <label><span class="field-label">${commenting ? 'Comment' : 'Notes'}</span><textarea name="body" maxlength="12000">${esc(note?.body)}</textarea></label>
       <div class="link-picker">
         <span class="field-label">Link to</span>
         <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
@@ -2704,7 +2801,7 @@ function worldNoteDialog(button) {
     <div class="modal-actions">
       ${note ? `<button class="btn danger" type="button" data-action="world-note-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
-      <button class="btn primary" type="submit">Save note</button></div>
+      <button class="btn primary" type="submit">${commenting ? 'Save comment' : 'Save note'}</button></div>
   </form>`,'note-editor');
 }
 
@@ -2712,7 +2809,13 @@ function storeWorldNotes(notes) {
   current().worldNotes = notes;
   save();
   closeModal();
-  if (screen !== 'encyclopedia' || selectedSection.encyclopedia !== 'notes') return;
+  if (screen !== 'encyclopedia') return;
+  if (selectedSection.encyclopedia !== 'notes') {
+    const item = lookupWorld(worldEntry);
+    const comments = document.getElementById('entry-comments');
+    if (item && comments) comments.innerHTML = entryComments(item);
+    return;
+  }
   const results = document.getElementById('lore-results');
   results.innerHTML = campaignResults(document.getElementById('lore-search').value || '');
 }
@@ -2758,8 +2861,7 @@ function activeBonds(c) {
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
   const panels = {bonds: () => activeBonds(c), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
-  return workspaceNav('notes')
-    + '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>';
+  return '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>' + workspaceNav('notes');
 }
 function treasureMarks(c) {
   const tier = wealthTiers.find(entry => entry.name === c.wealth) || wealthTiers[1];
@@ -2825,8 +2927,8 @@ function treasureTrackCard(c) {
 
 function renderEquipment() {
   const section = selectedSection.equipment, c = currentCharacter();
-  return workspaceNav('equipment') + '<div class="equipment-layout">' +
-    workspacePanel('equipment', section, section === 'treasure' ? treasureTrackCard(c) : inventoryCard(c)) + '</div>';
+  return '<div class="equipment-layout">' +
+    workspacePanel('equipment', section, section === 'treasure' ? treasureTrackCard(c) : inventoryCard(c)) + '</div>' + workspaceNav('equipment');
 }
 const palettes = ['Arcanum', 'Cobalt', 'Evergreen', 'Parchment'];
 function themePicker() {
@@ -3058,7 +3160,7 @@ function resolveMoveRoll({modifier, mode}) {
   const dice = rollDice(mode === 'normal' ? 2 : 3, 6);
   const omitted = mode === 'normal' ? null : dice.indexOf(mode === 'advantage' ? Math.min(...dice) : Math.max(...dice));
   const total = dice.reduce((sum, die, i) => i === omitted ? sum : sum + die, modifier);
-  return {dice, omitted, mod: modifier, total};
+  return {dice, omitted, mod: modifier, total, outcome:total >= 10 ? 'hit' : total >= 7 ? 'partial' : 'miss'};
 }
 
 function rolledDice({dice, omitted, mod}) {
@@ -3073,7 +3175,7 @@ function diceResultPanel(id, content) {
 
 function diceResultContent(result, formula) {
   return `${result ? `<strong class="dice-result">${result.total}</strong>${rolledDice(result)}` : ''}
-    <div class="dice-minor">${esc(formula)}</div>`;
+    <div class="dice-minor"${result?.outcome ? ` data-outcome="${result.outcome}"` : ''}>${esc(formula)}</div>`;
 }
 
 function castCheck(c, spell, magnitude, extra) {
@@ -3086,6 +3188,9 @@ function castCheck(c, spell, magnitude, extra) {
 }
 
 function castSummary({mode, modifier, condition, atLimit, problem, stat}) {
+  if (!problem && mode === 'disadvantage') return rollWarning({mode,condition,atLimit,stat},true);
+  if (!problem && mode === 'normal' && (condition || atLimit))
+    return pill('Normal cast','mint') + ' ' + rollWarning({mode,condition,atLimit,stat});
   const reasons = [condition && `${condition.name} gives disadvantage on ${stat} rolls.`,
     atLimit && `MAG equals ${stat} and gives disadvantage.`].filter(Boolean);
   return `${problem ? `<p class="alert">${esc(problem)}</p>` : `<div class="flex-row">
@@ -3548,10 +3653,22 @@ case 'relationship-bond': {
   openReference(bond.id,row);
   break;
 }
+case 'entry-edit': entryDialog(a.dataset.id); break;
+case 'entry-delete': {
+  const id = a.dataset.id;
+  if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
+  c.worldEntries = c.worldEntries.filter(entry=>entry.id!==id);
+  for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
+  if (subjectFilter === id) subjectFilter = '';
+  worldEntry = worldQuery = '';
+  save(); closeModal(); render(); window.scrollTo({top:0,behavior:'instant'});
+  break;
+}
+case 'entry-comments':
 case 'open-notes':
 case 'relationship-notes':
   closeModal();
-  relationshipFilter = kind === 'relationship-notes' ? a.dataset.id : '';
+  subjectFilter = kind === 'open-notes' ? '' : a.dataset.id;
   noteFilter = 'All types';
   screen = 'encyclopedia';
   selectedSection.encyclopedia = 'notes';
@@ -3568,7 +3685,7 @@ case 'choose-note-filter': {
   break;
 }
 case 'clear-person-filter':
-  relationshipFilter = '';
+  subjectFilter = '';
   document.getElementById('lore-results').innerHTML = campaignResults(document.getElementById('lore-search').value || '');
   break;
 case 'link-category':
@@ -3662,7 +3779,7 @@ case 'relationship-edit':relationshipModal(Number(a.dataset.index));break;
 case 'relationship-delete': {
   const index = Number(a.dataset.index), rel = c.relationships[index];
   if (rel && confirm('Delete this relationship? Linked Encyclopedia notes will be kept.')) {
-    if (relationshipFilter === 'rel-'+rel.id) relationshipFilter = '';
+    if (subjectFilter === 'rel-'+rel.id) subjectFilter = '';
     c.relationships.splice(index,1);
     for (const note of worldNotes()) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'rel-'+rel.id);
     save();closeModal();render();
@@ -3824,10 +3941,30 @@ if (e.target.id === 'attribute-roll-form') {
   updateAttributeRoll(e.target, true);
   return;
 }
+if (e.target.id === 'world-entry-form') {
+  e.preventDefault();
+  const data = new FormData(e.target), id = e.target.dataset.id;
+  const name = String(data.get('name') || '').trim().slice(0,120);
+  const body = String(data.get('body') || '').trim().slice(0,24000);
+  const type = data.get('type');
+  if (!name || !body || !loreTypes.includes(type)) { toast('Enter a name and description.'); return; }
+  const entries = current().worldEntries ||= [];
+  const index = entries.findIndex(item=>item.id===id);
+  if (id && index < 0) return;
+  let key = id || 'entry-'+uid();
+  while (!id && entries.some(entry=>entry.id===key)) key += '-1';
+  const entry = {id:key,name,body,type};
+  if (id) entries[index] = entry;
+  else entries.unshift(entry);
+  worldQuery = '';
+  save(); visitLore(key);
+  return;
+}
 if (e.target.id === 'world-note-form') {
   e.preventDefault();
   const data = new FormData(e.target), id = e.target.dataset.id;
-  const title = String(data.get('title') || '').trim().slice(0,120);
+  const text = String(data.get('body') || '').trim();
+  const title = String(data.get('title') || '').trim().slice(0,120) || text.split('\n')[0].slice(0,80);
   if (!title || !loreTypes.includes(data.get('type'))) { toast('Enter a name or title.'); return; }
   let noteId = id || uid();
   while (!id && worldNotes().some(existing=>existing.id === noteId)) noteId += '-1';
@@ -3861,7 +3998,9 @@ if (e.target.id === 'exchange') { e.preventDefault(); updateTrade(e.target, e.su
 if(e.target.id === 'character-record-form') {
   e.preventDefault();
   const {key, id} = e.target.dataset;
-  const record = cleanRecord(key, Object.fromEntries(new FormData(e.target)), id || uid());
+  const fields = Object.fromEntries(new FormData(e.target));
+  if (key === 'inventory' && id) fields.catalogId = current().inventory.find(item=>item.id===id)?.catalogId;
+  const record = cleanRecord(key, fields, id || uid());
   if (!record) { toast(key === 'debts' ? (isVykk(current()) ? 'Enter a name and a debt amount or description.' : 'Enter who and what is owed.') : 'Enter a name or title.'); return; }
   const records = current()[key] ||= [];
   const index = records.findIndex(entry => entry.id === id);

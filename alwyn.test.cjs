@@ -2217,3 +2217,61 @@ test('Inventory catalog lists all items, searches within categories and saves bu
   app.submit('character-record-form',{name:'Copper token',quantity:'2'},{key:'inventory'});
   assert.ok(app.state().characters[0].inventory.some(i=>i.name==='Copper token' && i.quantity===2));
 });
+
+test('Defy Danger defaults to highest effective stat and explains the actual penalty',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  c.conditions.Distracted='marked';
+  c.inventory[0].bonuses={WIS:3};
+  const app=openApp(state,()=>0.5);
+  app.click('nav',{screen:'play'});
+  app.change('',{id:'dice-type',value:'move-defy-danger'});
+  assert.match(app.screen(),/value="WIS" selected>WIS/);
+  assert.match(app.screen(),/Distracted imposes disadvantage.*lowest two/s);
+  app.click('quick-roll');
+  assert.match(app.element('modal-content').innerHTML,/Distracted imposes disadvantage/);
+  app.submit('reference-roll-form',{choice:'WIS',extra:'advantage'},{id:'move-defy-danger'});
+  assert.match(app.element('reference-roll-warning').innerHTML,/Advantage cancels disadvantage/);
+  assert.match(app.element('reference-roll-result').innerHTML,/data-outcome="hit"/);
+  app.submit('reference-roll-form',{choice:'INT',extra:'normal'},{id:'move-defy-danger'});
+  assert.equal(app.element('reference-roll-warning').innerHTML,'');
+  assert.match(app.element('reference-roll-result').innerHTML,/data-outcome="partial"/);
+  const miss=openApp(state,()=>0);
+  miss.submit('attribute-roll-form',{extra:'normal'},{stat:'INT'});
+  assert.match(miss.element('attribute-result').innerHTML,/data-outcome="miss"/);
+});
+
+test('player entries have searchable passages and retain linked comments across reloads',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('entry-edit');
+  app.submit('world-entry-form',{name:'The Crossing',type:'Event',body:'We spotted a silver kestrel.'},{id:''});
+  const id=app.state().characters[0].worldEntries[0].id;
+  app.input('',{id:'lore-search',value:'kestrel'});
+  assert.match(app.element('lore-results').innerHTML,/data-passage=.*kestrel/s);
+  app.click('lore-go',{id});
+  app.click('quick-note',{link:id});
+  app.submit('world-note-form',{type:'Event',title:'',body:'A good omen',['link-'+id]:'on'});
+  const restored=openApp(app.state());
+  restored.click('lore-go',{id});
+  assert.match(restored.screen(),/1 comment/);
+  restored.click('entry-comments',{id});
+  assert.match(restored.screen(),/A good omen/);
+  restored.click('entry-delete',{id});
+  const c=restored.state().characters[0];
+  assert.equal(c.worldEntries.length,0);
+  assert.deepEqual(c.worldNotes[0].links,[]);
+  assert.equal(c.worldNotes[0].body,'A good omen');
+});
+
+test('catalog pricing survives reload without repeating weapon stats',()=>{
+  const app=bardApp();
+  app.click('item-catalog');
+  assert.match(app.element('modal-content').innerHTML,/Comfortable \(3\)/);
+  app.click('catalog-add',{id:'gear-sword-cane'});
+  const restored=openApp(app.state());
+  restored.click('inventory-open',{id:restored.state().characters[0].inventory[0].id});
+  const html=restored.element('modal-content').innerHTML;
+  assert.match(html,/Comfortable \(3\)/);
+  assert.equal(html.match(/1d6/g)?.length,1);
+  assert.equal(html.match(/#precise/g)?.length,1);
+});
