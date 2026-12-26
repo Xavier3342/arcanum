@@ -2344,7 +2344,10 @@ test('existing links migrate into the editor and campaign overrides preserve IDs
   restored.click('lore-go',{id});
   assert.match(restored.screen(),/New realm.*Leaders.*New king/s);
   restored.click('lore-go',{id:'entry-1'});
-  assert.match(restored.screen(),/inline-mention.*New realm/);
+  assert.doesNotMatch(restored.screen(),/inline-mention/);
+  assert.match(restored.screen(),/New realm.*Old local.*Connections · 1/s);
+  restored.click('entry-edit',{id:'entry-1'});
+  assert.match(restored.element('modal-content').innerHTML,/@\[New realm\]/);
   restored.click('entry-reset',{id});
   assert.match(restored.screen(),/Kingdom of Aldermark.*Government/s);
   assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[id,'map-town']);
@@ -2429,4 +2432,56 @@ test('graph adds persistent two-way connections, previews on hold and disconnect
   assert.doesNotMatch(restored.element('mentions').innerHTML,/Osric Vane/);
   restored.click('graph-remove',{id});
   assert.deepEqual(restored.state().characters[0].worldConnections,[]);
+});
+
+test('mention filters cover every target type in notes, entries and graph search',()=>{
+  const app=bardApp();
+  app.submit('relationship-form',{name:'Mira',depth:'1'},{index:''});
+  app.submit('world-note-form',{title:'Dockside',body:'A clue'});
+  for(const id of ['note-body','entry-body','graph-query']){
+    if(id==='graph-query'){
+      app.click('graph',{id:'subject-osric-vane'});
+      app.click('graph-add');
+    } else app.click(id==='entry-body'?'entry-edit':'world-note-edit');
+    const search=value=>{
+      app.input('',{id,value});
+      return app.element('mentions').innerHTML;
+    };
+    for(const [type,queries] of Object.entries({
+      Place:['place','places'],Person:['person','person aurelio'],Event:['event','events'],
+      Organization:['organization','organizations'],Info:['info'],Document:['docu','document','documents'],
+      Note:['note','notes'],Relationship:['rel','rela','relat','relationship','relationships','REL Mira','rela mir']
+    })){
+      for(const query of queries){
+        const html=search('@'+query);
+        const types=[...html.matchAll(/<small>(.*?)<\/small>/g)].map(m=>m[1]);
+        assert.deepEqual([...new Set(types)],[type],id+' '+query+' '+html.slice(0,140));
+      }
+    }
+    assert.equal(search('@map').includes('<small>Map</small>'),id==='note-body');
+  }
+});
+
+test('empty relationship filter explains the source and refreshes after adding a relationship',()=>{
+  const app=bardApp();
+  app.click('world-note-edit');
+  app.input('',{id:'note-body',value:'@rel'});
+  assert.match(app.element('mentions').innerHTML,/No relationships saved/);
+  app.submit('relationship-form',{name:'Mira',depth:'0'},{index:''});
+  app.click('world-note-edit');
+  app.input('',{id:'note-body',value:'@rela'});
+  assert.match(app.element('mentions').innerHTML,/Mira/);
+});
+
+test('connection-only lines and parent cards stay out of articles, with edges intact',()=>{
+  const app=bardApp();
+  app.click('lore-go',{id:'subject-osric-vane'});
+  assert.doesNotMatch(app.screen(),/Regional guide|class="ledger-row"/);
+  app.click('entry-edit');
+  app.submit('world-entry-form',{type:'Person',name:'Test01',body:'A local.\n\n@[Kingdom of Aldermark]'});
+  assert.doesNotMatch(app.screen(),/inline-mention|Regional guide/);
+  assert.match(app.screen(),/A local.*Connections · 1/s);
+  const entry=app.state().characters[0].worldEntries[0];
+  app.click('graph',{id:entry.id});
+  assert.match(app.element('modal-content').innerHTML,/Kingdom of Aldermark/);
 });

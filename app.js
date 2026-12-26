@@ -2429,7 +2429,12 @@ function allEntries() {
       const token=mentionToken(ref.label);
       if (!raw.includes(token)) raw+='\n\n'+token;
     }
-    const [body,...blocks] = raw.split(/^##[ \t]+(?=\S)/m);
+    // Keep connection-only lines in the editor, but leave them out of the article and search excerpts.
+    const prose=raw.split('\n').filter(line=>{
+      const rest=line.replace(/@\[([^\]\n]+)\]/g,(token,label)=>refs.some(ref=>ref.label===label) ? '' : token);
+      return rest===line || !/^[\s,;·]*$/.test(rest);
+    }).join('\n');
+    const [body,...blocks] = prose.split(/^##[ \t]+(?=\S)/m);
     const topics=blocks.map(block=>{
       const [title,...lines]=block.trim().split('\n');
       return [title,lines.join('\n').trim().split(/\n\n+/).filter(Boolean)];
@@ -2492,12 +2497,14 @@ function suggestMentions(field) {
   const query=match[1].toLowerCase().trim();
   const [prefix,...rest]=query.split(/\s+/);
   const types=[...loreTypes,'Relationship','Note'];
-  const aliases=t=>t==='Relationship' ? ['rel','relationship','relationships'] : t==='Person' ? ['person'] : [t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
+  const aliases=t=>[t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
   const nodes=noteTargets();
   const center=graph && nodes.find(n=>n.id===graphCenter);
   if (field.id==='note-body') types.push('Map');
   const targets=nodes.filter(t=>types.includes(t.type) && (center ? t.id!==center.id && !connected(center,t) : t.id!==editingTarget));
-  let category=types.find(t=>aliases(t).includes(prefix));
+  // Reserve the whole @rel… sequence even if a person's name contains those letters.
+  const relationshipPrefix=prefix.length>=3 && 'relationships'.startsWith(prefix);
+  let category=relationshipPrefix ? 'Relationship' : types.find(t=>aliases(t).includes(prefix));
   let term=category ? rest.join(' ') : query;
   const matches=t=>(!category || t.type===category) && t.name.toLowerCase().includes(term);
   let options=targets.filter(matches);
@@ -2513,8 +2520,17 @@ function suggestMentions(field) {
   options.sort((a,b)=>Number(b.name.toLowerCase().startsWith(term))-Number(a.name.toLowerCase().startsWith(term)) || a.name.localeCompare(b.name));
   mentionState={field,start:end-match[1].length-1,end,options,index:0};
   const menu=document.getElementById('mentions');
+  let empty='No matches';
+  if (category) {
+    const label=(categoryNames[category] || category+'s').toLowerCase();
+    if (!nodes.some(t=>t.type===category)) {
+      empty=category==='Relationship' ? 'No relationships saved for this character. Add one in Relationship & Struggle.' : 'No saved '+label+' yet.';
+    } else if (!targets.some(t=>t.type===category)) {
+      empty=graph ? 'No more '+label+' to connect.' : 'No other '+label+' available.';
+    } else empty='No matching '+label+'.';
+  }
   menu.innerHTML=options.map((t,i)=>`<button role="option" aria-selected="${!i}" type="button" data-action="mention" data-id="${esc(t.id)}" data-index="${i}">
-    <span>${esc(t.name)}</span><small>${esc(t.type)}</small></button>`).join('') || '<span class="muted">No matches</span>';
+    <span>${esc(t.name)}</span><small>${esc(t.type)}</small></button>`).join('') || '<span class="muted">'+esc(empty)+'</span>';
   menu.hidden=false;
   menu.scrollTop=0;
   menu.scrollIntoView?.({block:'nearest'});
@@ -2828,7 +2844,6 @@ function worldArticle(entry) {
     const end = start + entry.name.length;
     return esc(line.slice(0,start)) + highlight(line.slice(start,end)) + esc(line.slice(end));
   }
-  const parent = item.parent && lookupWorld(item.parent);
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
@@ -2849,7 +2864,6 @@ function worldArticle(entry) {
       </article>` : ''}
       ${(item.guide?.topics || []).map(([name,lines],i)=>`<article class="region-topic" id="topic-${i}" tabindex="-1">
         <h3>${passage(name,'topic-'+i)}</h3>${lines.map((line,j)=>`<p>${passage(line,i+'-'+j)}</p>`).join('')}</article>`).join('')}
-      ${parent ? worldCard(parent) : ''}
       ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
     </section>`;
 }
