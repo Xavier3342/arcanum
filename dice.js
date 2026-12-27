@@ -193,7 +193,7 @@
     return {rotate,height,dx:-Math.sin(yaw)*travel,dy:Math.cos(yaw)*travel};
   }
   // A shared overhead camera and studio lights keep the table level.
-  function drawDie(ctx,die,r,pose,colors,dropped,camera) {
+  function drawDie(ctx,die,r,pose,colors,dim,camera) {
     const {rotate}=pose;
     const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
@@ -223,7 +223,7 @@
       const light=Math.max(0,dot(n,half));
       const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
       const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
-      const col='rgb('+base.map((c,j)=>c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400)).join(',')+')';
+      const col='rgb('+base.map((c,j)=>(1-dim)*(c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400))).join(',')+')';
       path(patch.vertices.map(v=>view(rotate(v.p))));
       ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.6;ctx.fill();ctx.stroke();
     }
@@ -254,6 +254,7 @@
       sheen.addColorStop(1,'rgba(2,0,10,.23)');
       ctx.fillStyle=sheen;ctx.fill();
       if(facing>.09){
+        ctx.save();
         ctx.transform(u[0]/r,u[1]/r,v[0]/r,v[1]/r,cx,cy);
         const size=face.size*r*die.shrink;
         const label=String(face.label);
@@ -264,6 +265,11 @@
         ctx.globalAlpha*=.32+.68*Math.min(1,facing**2+.12*light);
         ctx.fillStyle=ink;ctx.fillText(label,0,size*.06);
         if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.66,size*.4,Math.max(1,size*.05));
+        ctx.restore();
+      }
+      if(dim) {
+        ctx.fillStyle='rgba(0,0,0,'+dim+')';
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -276,9 +282,7 @@
     if(!ctx || typeof ctx.drawImage!=='function') return;
     canvas.setAttribute('aria-hidden','true');
     canvas.style.cssText='position:fixed;inset:0;z-index:2147483646;pointer-events:none;width:100%;height:100%';
-    const theme=getComputedStyle(document.documentElement);
     const colors=finish(document.documentElement?.dataset);
-    colors.muted=theme.getPropertyValue('--muted').trim();
     const width=innerWidth,height=innerHeight,dpr=Math.min(devicePixelRatio || 1,2);
     canvas.width=width*dpr;canvas.height=height*dpr;
     ctx.scale(dpr,dpr);
@@ -319,7 +323,6 @@
         const camera=[(width/2-px)*.046/r,.15+(height/2-py)*.046/r].map(v=>Math.max(-.29,Math.min(.29,v)));
         ctx.save();
         ctx.translate(px,py);
-        if(drop && t>.82) ctx.globalAlpha*=1-(t-.82)*2.3;
         const z=lift+motion.height;
         for(const contact of [false,true]){
           const radius=r*(contact ? .84 : 1.04+lift*.38);
@@ -332,11 +335,9 @@
           ctx.fillStyle=shadow;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
         }
         ctx.translate(-camera[0]*r*z,-camera[1]*r*z);
-        drawDie(ctx,die,r*(1+lift*.075),motion,colors,drop && t>.82,camera);
-        if(drop && t===1) {
-          ctx.strokeStyle=colors.muted;ctx.lineWidth=2.5;
-          ctx.beginPath();ctx.moveTo(-r*.7,r*.7);ctx.lineTo(r*.7,-r*.7);ctx.stroke();
-        }
+        // Shade the discarded die as it settles, keeping the acrylic opaque.
+        const dim=drop ? .56*Math.max(0,(t-.82)/.18) : 0;
+        drawDie(ctx,die,r*(1+lift*.075),motion,colors,dim,camera);
         ctx.restore();
       });
       if(elapsed>=land) reveal();
