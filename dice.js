@@ -362,6 +362,15 @@
     if(!charge || projected>=limit) return {y:projected,rebound:false};
     return {y:limit+(limit-projected)*.78,rebound:true};
   }
+  // A different die can finish first on each throw. Keep large pools compact.
+  function settleOrder(count,random){
+    const order=Array.from({length:count},(_,i)=>i);
+    for(let i=count-1;i>0;i--){
+      const j=Math.floor(random()*(i+1));
+      [order[i],order[j]]=[order[j],order[i]];
+    }
+    return order;
+  }
   let stop;
   window.animateDice=({dice,sides,omitted=null,dropped=[]},onLand)=>{
     const charge=power;
@@ -400,12 +409,18 @@
       if(u<second) return .43+.25*(u-first)/(second-first);
       return .68+.32*(u-second)/(1-second);
     }
-    const delay=i=>Math.min(i,5)*42;
-    const land=duration+delay(values.length-1);
+    const order=settleOrder(pieces.length,random);
+    const delay=i=>Math.min(order[i],5)*42;
+    const stops=[];
+    let land=duration;
+    for(let i=0;i<pieces.length;i++){
+      if(i) land+=Math.round((80+random()*35)*Math.min(1,3/(pieces.length-1)));
+      stops.push(land);
+    }
     // Each die has two primary impacts. One shared tap closes the whole roll.
     const hits=[first,second];
-    const impacts=pieces.slice(0,6).flatMap((_,i)=>hits.map((at,k)=>({
-      at:at*duration+delay(i),
+    const impacts=stops.slice(0,6).flatMap((_,i)=>hits.map((at,k)=>({
+      at:at*duration+i*42,
       ms:Math.round([4,3][k]+charge*[9,6][k])
     }))).sort((a,b)=>a.at-b.at);
     impacts.push({at:land,ms:2});
@@ -430,7 +445,12 @@
         const local=elapsed-delay(i);
         // Show contact even if the rail falls between two display frames.
         const contact=rebound && previous-delay(i)<first*duration && local>=first*duration && local-first*duration<45;
-        const t=contact ? .43 : phase(Math.max(0,Math.min(1,local/duration)));
+        // Stretch only the last pivot and rock, preserving both bounce times.
+        const pivot=duration*second;
+        const finish=stops[order[i]]-delay(i);
+        const t=local>=finish ? 1 : contact ? .43 : local<=pivot
+          ? phase(Math.max(0,local/duration))
+          : .68+.32*(local-pivot)/(finish-pivot);
         const motion=pose(die,t,rebound);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);

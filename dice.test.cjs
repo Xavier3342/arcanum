@@ -5,7 +5,7 @@ const source=require('node:fs').readFileSync(require.resolve('./dice.js'),'utf8'
 
 function overlay(){
   let now=0;
-  const events={},pulses=[],positions=[];
+  const events={},pulses=[],positions=[],progress=[];
   let frame,timer,canvas,texture,reduced=false;
   const faces=[];
   const ctx=new Proxy({globalAlpha:1,translate(x,y){positions.push([x,y])},createLinearGradient:()=>({addColorStop(){}}),
@@ -13,15 +13,15 @@ function overlay(){
     putImageData(image){texture=image.data},createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
-  const env={performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
+  const env={progress,performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
     getComputedStyle:()=>({getPropertyValue:()=>'#ffffff'}),
     window:{navigator:{vibrate:ms=>pulses.push(ms)},matchMedia:()=>({matches:reduced})},
     document:{addEventListener:(name,fn)=>events[name]=fn,createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  vm.runInNewContext(source.replace('const motion=pose(die,t,rebound);','progress.push(t);const motion=pose(die,t,rebound);').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -37,14 +37,15 @@ test('overlay passes through taps, holds, fades, cleans up and respects reduced 
   app.roll(roll);
   assert.match(app.canvas().style.cssText,/pointer-events:none/);
   app.paint(150);
-  app.paint(900);
+  app.paint(980);
   assert.ok(app.faces.includes('3') && app.faces.includes('4'));
   assert.ok(app.faces.every(label=>/^\d+$/.test(label)));
-  assert.equal(app.timer().delay,1492);
+  const end=980+app.timer().delay;
+  assert.ok(end>=2430 && end<=2465);
   app.timer().fn();
-  app.paint(2550);
+  app.paint(end+160);
   assert.ok(app.canvas());
-  app.paint(2712);
+  app.paint(end+320);
   assert.equal(app.canvas(),null);
   app.roll(roll);
   app.paint(950);
@@ -108,12 +109,12 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   app.paint(890);
   assert.equal(reveals,0);
   app.roll(roll,()=>reveals++);
-  app.paint(933);
+  app.paint(1009);
   assert.equal(reveals,0);
-  app.paint(934);
+  app.paint(1080);
   assert.equal(reveals,1);
   app.timer().fn();
-  app.paint(2490);
+  app.paint(2600);
   assert.equal(reveals,1);
   app.reduce();
   assert.equal(app.roll(roll),undefined);
@@ -189,7 +190,7 @@ test('only full charge flashes and vibrates, together, until release',()=>{
 test('both dice pulse on major bounces and share a single settling tap',()=>{
   const app=overlay();
   app.roll({dice:[3,5],sides:6});
-  for(let time=0;time<920;time+=16) app.paint(time);
+  for(let time=0;time<990;time+=16) app.paint(time);
   assert.deepEqual(app.pulses,[4,4,3,3,2]);
 });
 test('a full throw reaches the top edge and rebounds to the middle',()=>{
@@ -225,8 +226,19 @@ test('charge adds proportional distance and only excess travel rebounds',()=>{
 test('three dice finish with one quiet tap at the final landing',()=>{
   const app=overlay();
   app.roll({dice:[4,3,2],sides:6,omitted:0});
-  for(let time=0;time<934;time+=16) app.paint(time);
+  for(let time=0;time<1010;time+=16) app.paint(time);
   assert.deepEqual(app.pulses,[4,4,4,3,3,3]);
-  app.paint(934);
+  app.paint(1080);
   assert.deepEqual(app.pulses,[4,4,4,3,3,3,2]);
+});
+test('three dice settle separately before the shared reveal',()=>{
+  const app=overlay();
+  let revealed=false;
+  app.roll({dice:[3,5,4],sides:6},()=>{revealed=true});
+  for(const [ms,count] of [[849,0],[850,1],[970,2],[1080,3]]){
+    app.progress.length=0;
+    app.paint(ms);
+    assert.equal(app.progress.filter(t=>t===1).length,count);
+    assert.equal(revealed,count===3);
+  }
 });
