@@ -177,7 +177,7 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     app.paint(hold+duration);
     assert.equal(landed,true);
     assert.equal(app.pulses.at(-1),2);
-    assert.ok(charge ? app.pulses.length===3 : app.pulses.length>=2 && app.pulses.length<=4);
+    assert.equal(app.pulses.length,5);
     assert.ok(app.pulses.every(ms=>ms>0 && ms<=(charge?10:4)));
     assert.equal(app.timer().delay,1500);
   }
@@ -298,9 +298,37 @@ test('two dice keep all haptics even if rendering stalls across the bounces',()=
     assert.equal(app.patterns.length,1);
     for(let t=0;t<1000;t+=step) app.paint(t);
     app.paint(1000);
-    assert.ok(app.pulses.length>=4);
+    assert.ok(app.pulses.length>=5);
     assert.equal(app.pulses.length,(app.patterns[0].length-1)/2);
     return app.pulses;
   };
   assert.deepEqual(play(340),play(16));
+});
+test('sparse rolls still have at least five physically timed contacts',()=>{
+  for(const dice of [[4],[3,5],[2,4,6]]){
+    for(let seed=0;seed<24;seed++){
+      const app=overlay();
+      app.time(seed*127);
+      app.roll({dice,sides:6});
+      const pattern=app.patterns[0];
+      assert.ok((pattern.length-1)/2>=5);
+      if(dice.length===1) assert.equal(pattern.reduce((a,b)=>a+b)-2,850);
+    }
+  }
+});
+test('each solo pulse matches a visible impact including the last pivot',()=>{
+  const app=overlay();
+  app.roll({dice:[3],sides:6});
+  let elapsed=0;
+  const phases=[];
+  app.patterns[0].forEach((ms,i)=>{
+    if(i>0 && i%2===0){
+      app.progress.length=0;
+      app.paint(elapsed);
+      phases.push(app.progress[0]);
+    }
+    elapsed+=ms;
+  });
+  assert.deepEqual(phases,[.43,phases[1],.68,.87,1]);
+  assert.ok(phases[1]>.56 && phases[1]<.59);
 });

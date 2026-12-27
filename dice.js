@@ -420,6 +420,7 @@
     // Jitter each round of contacts independently, keeping nearby taps distinct.
     let first=duration*(.43-.09*charge)+(random()-.5)*74;
     let second=duration*(.68+.07*charge)+(random()-.5)*84;
+    let contacts=0;
     const timelines=stops.map((stop,index)=>{
       if(index){
         const spacing=Math.min(1,5/(pieces.length-1));
@@ -429,13 +430,19 @@
       const lift1=.78+.44*random();
       const lift2=.68+.64*random();
       // A normal throw may roll out immediately or skip once or twice.
-      const count=charge ? 2 : 1+Math.floor(random()*3);
+      // Keep a minimum of five real contacts including each die's stop.
+      const solo=pieces.length===1;
+      const minimum=pieces.length===2 && index===1 && contacts===1 ? 2 : 1;
+      const count=solo ? 3 : charge ? 2 : Math.max(minimum,1+Math.floor(random()*3));
+      contacts+=count;
       const hits=[{phase:.43,at:first,ms:Math.round((3+5*charge)*lift1)}];
       if(count===3){
         const split=.54+.08*random();
         hits.push({phase:.43+.25*split,at:first+(second-first)*split,ms:2});
       }
       if(count>1) hits.push({phase:.68,at:second,ms:Math.max(1,Math.round((2+3*charge)*lift2))});
+      // A lone die also taps as the final face lands, before its settling rock.
+      if(solo) hits.push({phase:.87,at:second+(stop-second)*(.19/.32),ms:2});
       return {first,second,stop,lift1,lift2,hits};
     });
     const impacts=timelines.flatMap(({hits,stop})=>[
@@ -446,7 +453,7 @@
     const pattern=[0];
     let cursor=performance.now()-start;
     for(const hit of impacts){
-      const gap=Math.max(10,Math.round(hit.at-cursor));
+      const gap=Math.max(10,Math.ceil(hit.at-cursor));
       const length=Math.max(2,hit.ms);
       pattern.push(gap,length);
       cursor+=gap+length;
@@ -484,7 +491,7 @@
         if(arc>0){
           const from=hits[arc-1].phase,to=hits[arc].phase;
           const fraction=(t-from)/(to-from);
-          const peak=hits.length===2 ? .0625*(5+4*charge) : arc===1 ? .28 : .11;
+          const peak=hits.length===2 ? .0625*(5+4*charge) : arc===1 ? .28 : arc===2 ? .16 : .08;
           lift=4*fraction*(1-fraction)*peak*lift2;
         }
         let px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
