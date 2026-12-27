@@ -402,13 +402,6 @@
     }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
     const duration=850+110*charge;
-    const first=charge ? .43-.09*charge : .43, second=.68+.07*charge;
-    function phase(u){
-      if(!charge) return u;
-      if(u<first) return .43*u/first;
-      if(u<second) return .43+.25*(u-first)/(second-first);
-      return .68+.32*(u-second)/(1-second);
-    }
     const order=settleOrder(pieces.length,random);
     const delay=i=>Math.min(order[i],5)*42;
     const stops=[];
@@ -417,13 +410,26 @@
       if(i) land+=Math.round((80+random()*35)*Math.min(1,3/(pieces.length-1)));
       stops.push(land);
     }
-    // Each die has two primary impacts. One shared tap closes the whole roll.
-    const hits=[first,second];
-    const impacts=stops.slice(0,6).flatMap((_,i)=>hits.map((at,k)=>({
-      at:at*duration+i*42,
-      ms:Math.round([4,3][k]+charge*[9,6][k])
-    }))).sort((a,b)=>a.at-b.at);
-    impacts.push({at:land,ms:2});
+    // Use one timeline per die for both its flight and the motor pulses.
+    // Jitter each round of contacts independently, keeping nearby taps distinct.
+    let first=duration*(.43-.09*charge)+(random()-.5)*74;
+    let second=duration*(.68+.07*charge)+(random()-.5)*84;
+    const timelines=stops.map((stop,index)=>{
+      if(index && index<6){
+        first+=26+random()*37;
+        second+=24+random()*40;
+      }
+      const lift1=.78+.44*random();
+      const lift2=.68+.64*random();
+      return {first,second,stop,lift1,lift2};
+    });
+    const impacts=timelines.flatMap(({first,second,stop,lift1,lift2},index)=>[
+      ...(index<6 ? [
+        {at:first,ms:Math.round((4+9*charge)*lift1)},
+        {at:second,ms:Math.round((3+6*charge)*lift2)}
+      ] : []),
+      {at:stop,ms:2}
+    ]).sort((a,b)=>a.at-b.at);
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     let previous=-Infinity;
     function paint(now) {
@@ -442,20 +448,20 @@
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop,rebound},i)=>{
-        const local=elapsed-delay(i);
-        // Show contact even if the rail falls between two display frames.
-        const contact=rebound && previous-delay(i)<first*duration && local>=first*duration && local-first*duration<45;
-        // Stretch only the last pivot and rock, preserving both bounce times.
-        const pivot=duration*second;
-        const finish=stops[order[i]]-delay(i);
-        const t=local>=finish ? 1 : contact ? .43 : local<=pivot
-          ? phase(Math.max(0,local/duration))
-          : .68+.32*(local-pivot)/(finish-pivot);
+        const {first,second,stop:finish,lift1,lift2}=timelines[order[i]];
+        const startAt=delay(i);
+        // Show the actual contact pose on the frame that triggers its pulse.
+        const contact=at=>previous<at && elapsed>=at && elapsed-at<45;
+        const t=elapsed>=finish ? 1
+          : contact(first) ? .43 : contact(second) ? .68
+          : elapsed<first ? .43*Math.max(0,elapsed-startAt)/(first-startAt)
+          : elapsed<second ? .43+.25*(elapsed-first)/(second-first)
+          : .68+.32*(elapsed-second)/(finish-second);
         const motion=pose(die,t,rebound);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
         if(rebound) motion.dy*=Math.min(1,Math.max(0,(y-gap*.56)/r));
-        const lift=t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*(5+4*charge):0;
+        const lift=t<.43?4*t*(.43-t)*8*lift1:t<.68?4*(t-.43)*(.68-t)*(5+4*charge)*lift2:0;
         let px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
         let py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
         const z=lift+motion.height;

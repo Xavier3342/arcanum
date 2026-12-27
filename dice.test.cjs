@@ -152,16 +152,16 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     app.pulses.length=0;
     const charge=hold===90?0:hold===480?.5:1;
     const duration=850+110*charge;
-    const second=.68+.07*charge;
+
     app.paint(hold+duration*.25);
     assert.deepEqual(app.pulses,[]);
-    for(const hit of [.43-.09*charge,second,second+(1-second)*(.19/.32)]) app.paint(hold+Math.ceil(duration*hit));
+    for(let ms=250;ms<duration;ms+=16) app.paint(hold+ms);
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
-    if(hold===90) { assert.deepEqual(app.pulses,[4,3,2]); continue; }
+    assert.equal(app.pulses.at(-1),2);
     assert.equal(app.pulses.length,3);
-    assert.ok(app.pulses[0]>app.pulses[1]);
+    assert.ok(app.pulses[0]>=3 && app.pulses[1]>=2);
     assert.equal(app.timer().delay,1500);
   }
 });
@@ -187,11 +187,26 @@ test('only full charge flashes and vibrates, together, until release',()=>{
   app.events.pointercancel();
   assert.equal(button.dataset.beat,undefined);
 });
-test('both dice pulse on major bounces and share a single settling tap',()=>{
-  const app=overlay();
-  app.roll({dice:[3,5],sides:6});
-  for(let time=0;time<990;time+=16) app.paint(time);
-  assert.deepEqual(app.pulses,[4,4,3,3,2]);
+test('contacts vary by throw and each tap coincides with a bounce or a separate stop',()=>{
+  const patterns=new Set();
+  for(const start of [0,312,958,2301,7021]){
+    const app=overlay(),times=[];
+    app.time(start);
+    app.roll({dice:[3,5],sides:6});
+    for(let time=0;time<990;time+=16){
+      app.progress.length=0;
+      app.paint(start+time);
+      if(app.pulses.length===times.length) continue;
+      const phase=[.43,.43,.68,.68,1,1][times.length];
+      assert.ok(app.progress.includes(phase));
+      times.push(time);
+    }
+    assert.equal(times.length,6);
+    assert.deepEqual(app.pulses.slice(-2),[2,2]);
+    assert.ok(times[5]-times[4]>=64);
+    patterns.add(times.slice(0,4).join(','));
+  }
+  assert.ok(patterns.size>=4);
 });
 test('a full throw reaches the top edge and rebounds to the middle',()=>{
   const app=overlay();
@@ -207,7 +222,7 @@ test('a full throw reaches the top edge and rebounds to the middle',()=>{
     app.paint(800+ms);
     return app.positions[0][1]+app.positions[1][1];
   };
-  const launch=yAt(100),rail=yAt(330),back=yAt(510),rest=yAt(960);
+  const launch=yAt(100),rail=Math.min(...Array.from({length:14},(_,i)=>yAt(270+i*8))),back=yAt(510),rest=yAt(960);
   assert.ok(launch>500 && rail>24 && rail<60);
   assert.ok(rail<back && back<rest && rest>300 && rest<530);
 });
@@ -223,13 +238,13 @@ test('charge adds proportional distance and only excess travel rebounds',()=>{
   assert.ok(path(.55).y<path(.75).y && path(.75).y<path(1).y);
   assert.equal(throwPath(550,800,100,.55).rebound,false);
 });
-test('three dice finish with one quiet tap at the final landing',()=>{
+test('each of three dice gets just one finishing tap with no extra rocking pulses',()=>{
   const app=overlay();
   app.roll({dice:[4,3,2],sides:6,omitted:0});
-  for(let time=0;time<1010;time+=16) app.paint(time);
-  assert.deepEqual(app.pulses,[4,4,4,3,3,3]);
-  app.paint(1080);
-  assert.deepEqual(app.pulses,[4,4,4,3,3,3,2]);
+  for(let time=0;time<850;time+=16) app.paint(time);
+  assert.equal(app.pulses.length,6);
+  for(let time=850;time<1100;time+=16) app.paint(time);
+  assert.deepEqual(app.pulses.slice(6),[2,2,2]);
 });
 test('three dice settle separately before the shared reveal',()=>{
   const app=overlay();
