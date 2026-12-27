@@ -303,15 +303,16 @@
     }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
     const land=850+Math.min(values.length-1,5)*42;
+    const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     function paint(now) {
       try { drawFrame(now); }
       catch (error) { stop(); reveal(); console.warn('Dice animation stopped',error); }
     }
     function drawFrame(now) {
       const elapsed=now-start;
-      if(elapsed>=land+2320 || width!==innerWidth) { stop(); reveal(); return; }
+      if(elapsed>=fadeEnd || width!==innerWidth) { stop(); reveal(); return; }
       ctx.clearRect(0,0,width,height);
-      ctx.globalAlpha=Math.min(1,(land+2320-elapsed)/320);
+      ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop},i)=>{
         const t=Math.max(0,Math.min(1,(elapsed-Math.min(i,5)*42)/850));
         const motion=pose(die,t);
@@ -341,8 +342,8 @@
         ctx.restore();
       });
       if(elapsed>=land) reveal();
-      if(elapsed>=land && elapsed<land+2000) {
-        pause=setTimeout(()=>{frame=requestAnimationFrame(paint)},land+2000-elapsed);
+      if(elapsed>=land && elapsed<fadeStart) {
+        pause=setTimeout(()=>{frame=requestAnimationFrame(paint)},fadeStart-elapsed);
       } else frame=requestAnimationFrame(paint);
     }
     frame=requestAnimationFrame(paint);

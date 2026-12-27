@@ -38,11 +38,11 @@ test('overlay passes through taps, holds, fades, cleans up and respects reduced 
   app.paint(900);
   assert.ok(app.faces.includes('3') && app.faces.includes('4'));
   assert.ok(app.faces.every(label=>/^\d+$/.test(label)));
-  assert.equal(app.timer().delay,1992);
+  assert.equal(app.timer().delay,1492);
   app.timer().fn();
-  app.paint(3050);
+  app.paint(2550);
   assert.ok(app.canvas());
-  app.paint(3250);
+  app.paint(2712);
   assert.equal(app.canvas(),null);
   app.roll(roll);
   app.paint(950);
@@ -111,7 +111,7 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   app.paint(934);
   assert.equal(reveals,1);
   app.timer().fn();
-  app.paint(2990);
+  app.paint(2490);
   assert.equal(reveals,1);
   app.reduce();
   assert.equal(app.roll(roll),undefined);
