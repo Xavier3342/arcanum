@@ -99,7 +99,7 @@
   function finish({palette}={}){
     return {...(finishes[palette] || finishes.Arcanum),ink:'#fff'};
   }
-  function resin({base,body,flash},random) {
+  function resin({base,body,flash},random,core=false) {
     const tile=document.createElement('canvas'),n=160;
     tile.width=tile.height=n;
     const g=tile.getContext('2d');
@@ -118,7 +118,9 @@
         image.data[at+j]=base[j]+(body[j]-base[j])*(.15+.62*depth)+
           (flash[j]-body[j]*.65)*glow+depth*dust*60;
       }
-      image.data[at+3]=255;
+      // Fade the cloud out before the border of the cube's clear shell.
+      const density=Math.max(0,Math.min(1,(.45-Math.hypot(u,v)+.025*wisp)*5));
+      image.data[at+3]=core ? 255*density*density*(3-2*density) : 255;
     }
     g.putImageData(image,0,0);
     return tile;
@@ -129,7 +131,8 @@
     return Array.from({length:150},()=>{
       const x=random()-.5,z=random()-.5;
       const y=.18*Math.sin(6*x+seed+3*z)+.48*(random()-.5);
-      return {point:[x,y,z],size:.008+.015*random(),shine:random()};
+      const scale=.46/Math.sqrt(.26+x*x+y*y+z*z);
+      return {point:[x*scale,y*scale,z*scale],size:.009+.017*random(),shine:random()};
     });
   }
   function makeDie(value,sides,i,start) {
@@ -230,10 +233,6 @@
     const {base,body,flash,ink}=colors;
     const drift=rotate([.08,-.06,.13]);
     const coreRadius=r*1.08;
-    const flecks=die.glitter?.map(({point,size,shine})=>{
-      const p=rotate(point),[x,y]=view(p);
-      return {x,y,width:r*size*(1+.48*p[2]),alpha:(.48+.46*p[2])*(.38+.62*shine)};
-    });
     const dark='rgb('+base.join(',')+')';
     const key=[-.48,-.63,.61];
     const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
@@ -247,7 +246,47 @@
     const outline=die.points.map(p=>view(rotate(p).map(x=>x*die.shrink)));
     ctx.strokeStyle=dark;ctx.lineWidth=r*die.bevel*1.91;
     ctx.fillStyle=dark;
-    for(const face of die.faces) {
+    if(die.glitter){
+      // The rear planes show through the rim. Draw the inclusion once, between
+      // the rear and front faces, so it stays continuous across moving edges.
+      for(const face of die.faces){
+        if(visible(rotate(face.n))>=.046*dot(face.n,face.center)) continue;
+        path(face.ids.map(id=>outline[id]));
+        ctx.fillStyle='rgba('+base.join(',')+',.76)';
+        ctx.strokeStyle='rgba('+flash.join(',')+',.22)';
+        ctx.lineWidth=r*.025;
+        ctx.fill();ctx.stroke();
+      }
+      ctx.save();
+      const [dx,dy]=view(rotate([.035,-.03,.045]));
+      ctx.translate(dx,dy);
+      ctx.rotate(die.spin+drift[0]*2);
+      const radius=r*.59;
+      ctx.drawImage(colors.tile,-radius,-radius,2*radius,2*radius);
+      ctx.restore();
+      ctx.save();
+      ctx.globalCompositeOperation='screen';
+      const opacity=ctx.globalAlpha;
+      for(const {point,size,shine} of die.glitter){
+        const p=rotate(point),[x,y]=view(p);
+        const width=r*size*(1+.75*p[2]);
+        const depth=.5+p[2];
+        ctx.fillStyle='rgb('+flash.join(',')+')';
+        if(shine>.86){
+          const glow=ctx.createRadialGradient(x,y,0,x,y,r*.125);
+          glow.addColorStop(0,ctx.fillStyle);
+          glow.addColorStop(1,'transparent');
+          ctx.globalAlpha=opacity*depth*.48;
+          ctx.save();
+          ctx.fillStyle=glow;
+          ctx.fillRect(x-r*.125,y-r*.125,r*.25,r*.25);
+          ctx.restore();
+        }
+        ctx.globalAlpha=opacity*depth*(.4+.65*shine);
+        ctx.fillRect(x,y,width,width);
+      }
+      ctx.restore();
+    } else for(const face of die.faces) {
       path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
     }
     for(const patch of die.patches){
@@ -273,25 +312,21 @@
       const light=Math.max(0,dot(n,key));
       path(face.rim.map(vertex=>view(rotate(vertex.p))));
       ctx.save();ctx.clip();
-      ctx.save();
-      // Slight refraction per face, with parallax as the solid rotates.
-      ctx.translate(r*(drift[0]+.12*n[0]),r*(drift[1]+.12*n[1]));
-      ctx.rotate(die.spin+drift[0]*2);
-      ctx.drawImage(colors.tile,-coreRadius,-coreRadius,2*coreRadius,2*coreRadius);
-      ctx.restore();
-      ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
-      ctx.strokeStyle='rgba('+flash.join(',')+',.35)';ctx.lineWidth=.95;ctx.stroke();
-      if(flecks){
+      if(die.glitter){
+        const tint=ctx.createRadialGradient(0,0,r*.21,0,0,r*.82);
+        tint.addColorStop(0,'rgba('+body.join(',')+',.05)');
+        tint.addColorStop(.76,'rgba('+body.join(',')+',.38)');
+        tint.addColorStop(1,'rgba('+flash.join(',')+',.29)');
+        ctx.fillStyle=tint;ctx.fill();
+      } else {
         ctx.save();
-        ctx.globalCompositeOperation='screen';
-        ctx.fillStyle='rgb('+flash.join(',')+')';
-        const opacity=ctx.globalAlpha;
-        for(const flake of flecks){
-          ctx.globalAlpha=opacity*flake.alpha;
-          ctx.fillRect(flake.x+.07*r*n[0],flake.y+.07*r*n[1],flake.width,flake.width);
-        }
+        ctx.translate(r*(drift[0]+.12*n[0]),r*(drift[1]+.12*n[1]));
+        ctx.rotate(die.spin+drift[0]*2);
+        ctx.drawImage(colors.tile,-coreRadius,-coreRadius,2*coreRadius,2*coreRadius);
         ctx.restore();
       }
+      ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
+      ctx.strokeStyle='rgba('+flash.join(',')+',.35)';ctx.lineWidth=.95;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
@@ -305,10 +340,30 @@
         const label=String(face.label);
         ctx.font='500 '+size*(face.label>=10?1.12:1.48)+'px Arial,sans-serif';
         ctx.textAlign='center';ctx.textBaseline='middle';
-        ctx.strokeStyle='rgba(2,3,15,.82)';ctx.lineWidth=Math.max(.9,size*.07);
-        ctx.strokeText(label,0,size*.045);
-        ctx.globalAlpha*=.32+.68*Math.min(1,facing**2+.12*light);
-        ctx.fillStyle=ink;ctx.fillText(label,0,size*.06);
+        if(die.sides===6){
+          // Project the studio light into the face plane. The lip facing
+          // the light shades the recess, and the opposite lip catches light.
+          const lx=dot(rotate(face.right),key),ly=dot(rotate(face.up),key);
+          const dx=lx*size*.044,dy=ly*size*.044;
+          const baseline=size*.055;
+          ctx.globalAlpha*=.48+.52*Math.min(1,facing**2+.12*light);
+          ctx.lineWidth=size*.045;
+          ctx.strokeStyle='rgba(226,245,255,'+(.22+.36*light)+')';
+          ctx.strokeText(label,-dx,baseline-dy);
+          ctx.strokeStyle='rgba(2,6,24,.72)';
+          ctx.strokeText(label,dx,baseline+dy);
+          const enamel=ctx.createLinearGradient(lx*size,ly*size,-lx*size,-ly*size);
+          enamel.addColorStop(0,'#b9c7db');
+          enamel.addColorStop(.45,ink);
+          enamel.addColorStop(1,'#edf5ff');
+          ctx.fillStyle=enamel;
+          ctx.fillText(label,0,baseline);
+        } else {
+          ctx.strokeStyle='rgba(2,3,15,.82)';ctx.lineWidth=Math.max(.9,size*.07);
+          ctx.strokeText(label,0,size*.045);
+          ctx.globalAlpha*=.32+.68*Math.min(1,facing**2+.12*light);
+          ctx.fillStyle=ink;ctx.fillText(label,0,size*.06);
+        }
         if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.66,size*.4,Math.max(1,size*.05));
         ctx.restore();
       }
@@ -428,7 +483,7 @@
     const start=performance.now(),values=dice.concat(dropped);
     const random=variation(start);
     const {gap,centers,lane}=landing(values.length,width,height,random);
-    try { colors.tile=resin(colors,random); } catch { return; }
+    try { colors.tile=resin(colors,random,sides===6); } catch { return; }
     const pieces=values.map((value,i)=>({
       die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
       x:centers[i][0],jitter:centers[i][2],...throwPath(centers[i][1],height,gap,charge)

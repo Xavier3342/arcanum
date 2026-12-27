@@ -139,11 +139,19 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   app.reduce();
   assert.equal(app.roll(roll),undefined);
 });
-test('the acrylic core stays opaque over interface text',()=>{
+test('d6 resin has a solid center that fades out before the transparent rim',()=>{
   const app=overlay();
   app.roll({dice:[4],sides:6});
   const alpha=app.texture().filter((_,i)=>i%4===3);
-  assert.ok(alpha.length>0 && alpha.every(a=>a===255));
+  assert.equal(alpha.length,160*160);
+  for(let i=0;i<alpha.length;i++){
+    const radius=Math.hypot(i%160-80,Math.floor(i/160)-80);
+    if(radius<32) assert.equal(alpha[i],255);
+    if(radius>=79) assert.equal(alpha[i],0);
+  }
+  assert.ok(alpha.some(a=>a>0 && a<255));
+  app.roll({dice:[4],sides:20});
+  assert.ok(app.texture().every((v,i)=>i%4!==3 || v===255));
 });
 
 test('light taps and capped holds roll once and reveal on landing',()=>{
@@ -395,7 +403,7 @@ test('d6 glitter rotates inside a thin shell with the rolled face',()=>{
   const a=pose(die,.51),b=pose(die,1);
   assert.ok(die.glitter.length>0);
   for(const {point} of die.glitter){
-    assert.ok(Math.max(...point.map(Math.abs))<1/Math.sqrt(3));
+    assert.ok(Math.hypot(...point)<.46);
     assert.notDeepEqual(a.rotate(point),b.rotate(point));
   }
 });
