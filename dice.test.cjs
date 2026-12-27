@@ -88,14 +88,31 @@ test('each settled die presents the rolled face parallel to the screen',()=>{
     }
   }
 });
-test('all four resins have distinct colors and contrasting inlays for light and dark modes',()=>{
+test('all four acrylics keep white numbers in light and dark modes',()=>{
   const {finish}=overlay();
   const colors=new Set();
   for(const palette of ['Arcanum','Cobalt','Evergreen','Parchment']){
     const day=finish({palette,theme:'light'}),night=finish({palette,theme:'dark'});
     assert.deepEqual(day.body,night.body);
-    assert.notDeepEqual(day.metal,night.metal);
+    assert.equal(day.ink,'#fff'); assert.equal(night.ink,'#fff');
     colors.add(day.body.join(','));
   }
   assert.equal(colors.size,4);
+});
+test('reveal fires once at the final landing, and never for a superseded roll',()=>{
+  const app=overlay(),roll={dice:[3,4,5],sides:6};
+  let reveals=0;
+  app.roll(roll,()=>reveals++);
+  app.paint(890);
+  assert.equal(reveals,0);
+  app.roll(roll,()=>reveals++);
+  app.paint(933);
+  assert.equal(reveals,0);
+  app.paint(934);
+  assert.equal(reveals,1);
+  app.timer().fn();
+  app.paint(2990);
+  assert.equal(reveals,1);
+  app.reduce();
+  assert.equal(app.roll(roll),undefined);
 });

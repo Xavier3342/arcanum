@@ -85,44 +85,34 @@
     const y=Math.max(radius+10-scale*Math.min(...ys),Math.min(y0,height-radius-10-scale*Math.max(...ys)));
     return {gap,centers:centers.map(([x,dy])=>[x,y+scale*dy])};
   }
-  // Deep perimeter, suspended pigment and reflective flakes for each resin.
+  // A tinted shell around a single suspended cloud, visible through every facet.
   const finishes={
-    Arcanum:  {base:[23,4,59],body:[114,38,212],flash:[246,146,255]},
-    Cobalt:   {base:[2,7,57],body:[8,69,211],flash:[16,240,255]},
-    Evergreen:{base:[0,36,37],body:[0,143,95],flash:[116,255,198]},
-    Parchment:{base:[55,9,8],body:[202,61,6],flash:[255,197,61]}
+    Arcanum:  {base:[5,3,63],body:[11,45,160],flash:[34,222,255]},
+    Cobalt:   {base:[0,25,66],body:[0,104,177],flash:[70,252,245]},
+    Evergreen:{base:[0,40,37],body:[0,129,83],flash:[112,255,190]},
+    Parchment:{base:[62,13,4],body:[183,56,5],flash:[255,202,80]}
   };
-  const silver=['#a2b2ca','#ffffff','#ccd9ef','#f8ffff','#a7bad6'];
-  const copper=['#cd643d','#fff1cb','#f89d65','#ffdbac','#db7542'];
-  function finish({palette,theme}={}){
-    const material=finishes[palette] || finishes.Arcanum;
-    const copperInDark=palette==='Evergreen'||palette==='Arcanum';
-    return {...material,light:theme==='light',metal:copperInDark!==(theme==='light')?copper:silver};
+  function finish({palette}={}){
+    return {...(finishes[palette] || finishes.Arcanum),ink:'#fff'};
   }
-  function resin({base,body,flash,light},random) {
+  function resin({base,body,flash},random) {
     const tile=document.createElement('canvas'),n=160;
     tile.width=tile.height=n;
     const g=tile.getContext('2d');
     const image=g.createImageData(n,n),phase=random()*tau;
-    // Keep texture detail independent of the motion sequence.
-    const flakes=variation(phase);
-    const facets=Array.from({length:512},()=>flakes()-.5);
     for(let y=0;y<n;y++) for(let x=0;x<n;x++){
-      const u=x/n,v=y/n;
-      const swirl=Math.sin(9*u+phase+Math.sin(11*v))+Math.sin(14*v-7*u+phase);
-      const mist=Math.sin(15*u+11*v+swirl*2+phase)+.48*Math.sin(31*v-27*u+swirl);
-      const depth=Math.max(0,1-3.1*((u-.49)**2+(v-.51)**2));
+      const u=x/n-.5,v=y/n-.5;
+      const swirl=Math.sin(u*11+phase+Math.sin(9*v))+Math.sin(v*12-7*u+phase);
+      const wisp=Math.sin(26*u+17*v+swirl*2+phase)+.45*Math.sin(58*v-51*u+swirl);
       const grain=random();
-      const a=u*16+v*4,b=v*17-u*5;
-      const shard=facets[(Math.floor(a)*31+Math.floor(b)*2+(a%1>b%1?1:0))&511];
-      const glow=depth*(.47+.18*swirl+.16*mist+.45*shard+grain*.22);
-      const tint=Math.min(.96,Math.max(.04,.14+.55*depth+.24*mist+.42*shard));
-      const fire=Math.max(0,glow-.47)*(light ? .84 : 1.04);
-      const dust=grain>.983?1.15:grain>.92 ? .37 : 0;
+      const depth=Math.max(0,1-6.8*(u*u+v*v)+.085*wisp);
+      const mist=Math.max(0,.34+.17*swirl+.13*wisp);
+      const dust=grain>.991 ? 1.65 : grain>.90 ? .73 : grain*.21;
+      const glow=depth*mist*(.5+grain*.42+dust*1.65);
       const at=4*(y*n+x);
       for(let j=0;j<3;j++){
-        image.data[at+j]=base[j]+(body[j]-base[j])*tint+
-          (flash[j]-body[j]*.65)*fire+(flash[j]+90)*dust*(.31+glow);
+        image.data[at+j]=base[j]+(body[j]-base[j])*(.15+.62*depth)+
+          (flash[j]-body[j]*.65)*glow+depth*dust*60;
       }
       image.data[at+3]=255;
     }
@@ -207,7 +197,9 @@
     const {rotate}=pose;
     const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
-    const {base,body,flash,metal}=colors;
+    const {base,body,flash,ink}=colors;
+    const drift=rotate([.08,-.06,.13]);
+    const coreRadius=r*(die.sides===6 ? .86 : 1.08);
     const dark='rgb('+base.join(',')+')';
     const key=[-.48,-.63,.61];
     const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
@@ -248,11 +240,13 @@
       path(face.rim.map(vertex=>view(rotate(vertex.p))));
       ctx.save();ctx.clip();
       ctx.save();
-      ctx.transform(u[0],u[1],v[0],v[1],cx,cy);
-      ctx.scale(face.label%2?1:-1,face.label%3?1:-1);
-      ctx.drawImage(colors.tile,-1,-1,2,2);
+      // Slight refraction per face, with parallax as the solid rotates.
+      ctx.translate(r*(drift[0]+.12*n[0]),r*(drift[1]+.12*n[1]));
+      ctx.rotate(die.spin+drift[0]*2);
+      ctx.drawImage(colors.tile,-coreRadius,-coreRadius,2*coreRadius,2*coreRadius);
       ctx.restore();
-      ctx.fillStyle='rgba(8,3,10,'+(.50-.42*light-.08*Math.max(0,facing))+')';ctx.fill();
+      ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
+      ctx.strokeStyle='rgba('+flash.join(',')+',.35)';ctx.lineWidth=.95;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
@@ -267,17 +261,15 @@
         ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.strokeStyle='rgba(2,3,15,.82)';ctx.lineWidth=Math.max(.9,size*.07);
         ctx.strokeText(label,0,size*.045);
-        const inlay=ctx.createLinearGradient(-size*.24,-size*.56,size*.25,size*.55);
-        (dropped?silver:metal).forEach((color,i)=>inlay.addColorStop(i/4,color));
-        ctx.globalAlpha*=.17+.83*Math.min(1,facing**2*.94+light*.19);
-        ctx.fillStyle=inlay;ctx.fillText(label,0,size*.06);
+        ctx.globalAlpha*=.32+.68*Math.min(1,facing**2+.12*light);
+        ctx.fillStyle=ink;ctx.fillText(label,0,size*.06);
         if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.66,size*.4,Math.max(1,size*.05));
       }
       ctx.restore();
     }
   }
   let stop;
-  window.animateDice=({dice,sides,omitted=null,dropped=[]})=>{
+  window.animateDice=({dice,sides,omitted=null,dropped=[]},onLand)=>{
     stop?.();
     if(!dice.length || typeof requestAnimationFrame!=='function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
@@ -300,15 +292,20 @@
     }));
     document.body.append(canvas);
     let frame,pause,settled=false;
+    function reveal(){
+      if(settled) return;
+      settled=true;
+      onLand?.();
+    }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
     const land=850+Math.min(values.length-1,5)*42;
     function paint(now) {
       try { drawFrame(now); }
-      catch (error) { stop(); console.warn('Dice animation stopped',error); }
+      catch (error) { stop(); reveal(); console.warn('Dice animation stopped',error); }
     }
     function drawFrame(now) {
       const elapsed=now-start;
-      if(elapsed>=land+2320 || width!==innerWidth) return stop();
+      if(elapsed>=land+2320 || width!==innerWidth) { stop(); reveal(); return; }
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(land+2320-elapsed)/320);
       pieces.forEach(({die,x,y,drop},i)=>{
@@ -342,11 +339,12 @@
         }
         ctx.restore();
       });
-      if(elapsed>=land && !settled && elapsed<land+2000) {
-        settled=true;
+      if(elapsed>=land) reveal();
+      if(elapsed>=land && elapsed<land+2000) {
         pause=setTimeout(()=>{frame=requestAnimationFrame(paint)},land+2000-elapsed);
       } else frame=requestAnimationFrame(paint);
     }
     frame=requestAnimationFrame(paint);
+    return true;
   };
 })();

@@ -2552,3 +2552,17 @@ test('dice overlay receives the actual results once, including discarded dice',(
   app.click('quick-roll');
   assert.equal(calls.length,0);
 });
+
+test('move totals and outcome text wait together for the dice to land',()=>{
+  const app=bardApp();
+  let land;
+  app.onAnimation((payload,done)=>{land=done; return true;});
+  app.click('quick-roll');
+  const result=app.element('reference-roll-result'),outcome=app.element('reference-roll-outcome');
+  const before=[result.innerHTML,outcome.innerHTML];
+  app.submit('reference-roll-form',{choice:'DEX',extra:'normal'},{id:'move-trade-blows'});
+  assert.deepEqual([result.innerHTML,outcome.innerHTML],before);
+  land();
+  assert.match(result.innerHTML,/dice-result">10/);
+  assert.match(outcome.innerHTML,/Full success/);
+});

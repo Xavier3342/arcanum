@@ -712,8 +712,10 @@ function updateAttributeRoll(form, roll = false) {
   const stat = form.dataset.stat;
   if (!attributes.includes(stat)) return;
   const spec = moveRollSpec(current(), stat, new FormData(form).get('extra'), null);
-  document.getElementById('attribute-result').innerHTML =
-    diceResultContent(roll ? resolveMoveRoll(spec) : null, referenceRollCaption(spec), spec);
+  const result = roll ? resolveMoveRoll(spec) : null;
+  revealRoll(form, moveDice(result), () => {
+    document.getElementById('attribute-result').innerHTML = diceResultContent(result, referenceRollCaption(spec), spec);
+  });
 }
 
 function renderSheet(){const c=current(),mx=maxHp(c),count=conditionCount(c),stats=CONDITIONS.reduce((a,x)=>(a[x.stat]=x.name,a),{});return `<div class="page-actions hide-mobile"><button class="btn" data-action="print">${ico('printer')} Print</button></div>` +
@@ -872,7 +874,9 @@ function updateTrade(form, mode) {
   if (maximum) maximum.disabled = !formula;
   const allowed = mode === 'normal' || (mode === 'maximum' && Number(form.dataset.total) >= 10);
   const result = allowed && formula ? damageRoll(formula,mode) : null;
-  output.innerHTML = tradeResult(result, formula?.formula);
+  revealRoll(form, damageDice(result, formula), () => {
+    output.innerHTML = tradeResult(result, formula?.formula);
+  });
 }
 // Stable reference IDs keep one counter across the rules, shortcuts and character saves.
 const limitNames = {
@@ -1650,10 +1654,34 @@ function openReferenceRoll(id) {
   document.getElementById('modal-close').focus?.({preventScroll: true});
 }
 
+// Only the current form may publish a result when the final die lands.
+const pendingRolls = new WeakMap();
+function revealRoll(form, payload, publish) {
+  const token = {};
+  pendingRolls.set(form, token);
+  function reveal() {
+    if (pendingRolls.get(form) !== token || form.isConnected === false) return;
+    pendingRolls.delete(form);
+    publish();
+  }
+  if (payload && window.animateDice?.(payload, reveal) === true) return;
+  reveal();
+}
+
+function moveDice(result) {
+  if (!result) return null;
+  const {dice, total, mod, omitted} = result;
+  return {dice, sides:6, total, mod, omitted};
+}
+
+function damageDice(result, formula) {
+  if (!result || ['minimum','maximum'].includes(result.mode)) return null;
+  return {...result.kept, sides:formula.sides, mod:result.modifier, dropped:result.dropped?.dice};
+}
+
 function rollReferenceSpec(spec) {
   if (!spec.singleDie) return resolveMoveRoll(spec);
   const dice = rollDice(1, 6);
-  window.animateDice?.({dice,sides:6,total:dice[0]});
   return {total: dice[0], dice, mod: 0};
 }
 
@@ -1668,21 +1696,23 @@ function updateReferenceRoll(form, roll = false) {
   if (answers) answers.hidden = data.get('source') !== 'animist';
   document.getElementById(`${prefix}-button`).disabled = Boolean(spec.problem);
   const result = roll && !spec.problem ? rollReferenceSpec(spec) : null;
-  const output = document.getElementById(`${prefix}-result`);
-  output.innerHTML = diceResultContent(result, referenceRollCaption(spec), spec);
-  const outcome = document.getElementById(`${prefix}-outcome`);
-  outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
-  outcome.hidden = !outcome.innerHTML;
-  const quickPopup = document.getElementById('modal').dataset.view === 'quick-roll';
-  if (onPage || quickPopup) {
-    sharedRollFields = Object.fromEntries(data);
-    sharedRollResult = result;
-    if (quickPopup && screen === 'play') render();
-  }
-  if (result) {
-    if (onPage) window.scrollTo({top: 0, behavior: 'instant'});
-    else document.getElementById('modal-content').scrollTop = 0;
-  }
+  revealRoll(form, moveDice(result), () => {
+    const output = document.getElementById(`${prefix}-result`);
+    output.innerHTML = diceResultContent(result, referenceRollCaption(spec), spec);
+    const outcome = document.getElementById(`${prefix}-outcome`);
+    outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
+    outcome.hidden = !outcome.innerHTML;
+    const quickPopup = document.getElementById('modal').dataset.view === 'quick-roll';
+    if (onPage || quickPopup) {
+      sharedRollFields = Object.fromEntries(data);
+      sharedRollResult = result;
+      if (quickPopup && screen === 'play') render();
+    }
+    if (result) {
+      if (onPage) window.scrollTo({top: 0, behavior: 'instant'});
+      else document.getElementById('modal-content').scrollTop = 0;
+    }
+  });
 }
 
 function openReference(id, trigger) {
@@ -3352,7 +3382,6 @@ function damageRoll({count, sides, modifier, formula}, mode) {
   const second = mode === 'higher' || mode === 'lower' ? pool() : null;
   const chooseSecond = second && (mode === 'higher' ? second.total > first.total : second.total < first.total);
   const kept=chooseSecond ? second : first, dropped=chooseSecond ? first : second;
-  if (mode !== 'minimum' && mode !== 'maximum') window.animateDice?.({...kept,sides,mod:modifier,dropped:dropped?.dice});
   return {formula, modifier, mode, kept, dropped};
 }
 
@@ -3375,6 +3404,7 @@ function damageRoller(id, {formula = '', mode = 'normal'} = {}, spellId = '') {
 }
 
 function updateDamagePreview(form, formula) {
+  pendingRolls.delete(form);
   document.getElementById(form.id + '-result').innerHTML = diceResultContent(null, formula);
 }
 
@@ -3394,8 +3424,10 @@ function rollDamage(form) {
   const result = damageRoll(formula, mode);
   const spell = current().spells.find(spell => spell.id === form.dataset?.spellId);
   if (spell && spell.damage !== formula.formula) { spell.damage = formula.formula; save(); }
-  output.innerHTML = damageResultContent(result, formula.formula);
-  document.getElementById('modal-content').scrollTop = 0;
+  revealRoll(form, damageDice(result, formula), () => {
+    output.innerHTML = damageResultContent(result, formula.formula);
+    document.getElementById('modal-content').scrollTop = 0;
+  });
 }
 
 const spellcastingStat = c => ['Cleric', 'Druid'].includes(c.className) ? 'WIS' : 'INT';
@@ -3415,7 +3447,6 @@ function resolveMoveRoll({modifier, mode}) {
   const dice = rollDice(mode === 'normal' ? 2 : 3, 6);
   const omitted = mode === 'normal' ? null : dice.indexOf(mode === 'advantage' ? Math.min(...dice) : Math.max(...dice));
   const total = dice.reduce((sum, die, i) => i === omitted ? sum : sum + die, modifier);
-  window.animateDice?.({dice,sides:6,omitted,mod:modifier,total});
   return {dice, omitted, mod: modifier, total, outcome:total >= 10 ? 'hit' : total >= 7 ? 'partial' : 'miss'};
 }
 
@@ -3530,11 +3561,13 @@ function updateSpellCast(form, roll = false) {
   document.getElementById('cast-roll').disabled = Boolean(check.problem);
   document.getElementById('cast-summary').innerHTML = castSummary(check);
   const result = roll && !check.problem ? resolveMoveRoll(check) : null;
-  document.getElementById('cast-result').innerHTML = check.problem ? '' : diceResultContent(result, referenceRollCaption(check), check);
-  const outcome = document.getElementById('cast-outcome');
-  outcome.innerHTML = result ? moveOutcome(referenceById.get('move-cast-a-spell'), result.total) : '';
-  outcome.hidden = !outcome.innerHTML;
-  if (result) document.getElementById('modal-content').scrollTop = 0;
+  revealRoll(form, moveDice(result), () => {
+    document.getElementById('cast-result').innerHTML = check.problem ? '' : diceResultContent(result, referenceRollCaption(check), check);
+    const outcome = document.getElementById('cast-outcome');
+    outcome.innerHTML = result ? moveOutcome(referenceById.get('move-cast-a-spell'), result.total) : '';
+    outcome.hidden = !outcome.innerHTML;
+    if (result) document.getElementById('modal-content').scrollTop = 0;
+  });
 }
 
 function customDiceResult({count, sides, modifier, dice, total}) {
@@ -3551,12 +3584,13 @@ function updateCustomDice(form, roll = false) {
       || !Number.isInteger(modifier) || modifier < diceBonusMin || modifier > diceBonusMax) return;
   const dice = roll ? rollDice(count, sides) : [];
   const total = dice.reduce((sum, die) => sum + die, modifier);
-  if (roll) window.animateDice?.({dice,sides,mod:modifier,total});
-  customDice = {count, sides, modifier, dice, total};
-  const popup = form.id === 'quick-dice-form';
-  if (popup) render();
-  document.getElementById(popup ? 'quick-dice-result' : 'play-roll-result').innerHTML = customDiceResult(customDice);
-  if (roll && !popup) window.scrollTo({top: 0, behavior: 'instant'});
+  revealRoll(form, roll ? {dice,sides,mod:modifier,total} : null, () => {
+    customDice = {count, sides, modifier, dice, total};
+    const popup = form.id === 'quick-dice-form';
+    if (popup) render();
+    document.getElementById(popup ? 'quick-dice-result' : 'play-roll-result').innerHTML = customDiceResult(customDice);
+    if (roll && !popup) window.scrollTo({top: 0, behavior: 'instant'});
+  });
 }
 function spellModal(id){const c=current(),sp=c.spells.find(x=>x.id===id)||{id:'',name:'',verb:availableVerbs(c)[0]||'Cloak',sub:availableSubs(c)[0]||'Sights and/or sounds',category:'Utility',mag:'?',effect:'',note:''};const verbs=[...new Set([...SCHOOLS.flatMap(s=>s.verbs),...PATHS.flatMap(p=>p.extra)])];const subs=SCHOOLS.map(s=>s.sub);modal(id?'Edit spell':'Create a spell',`<form id="spell-form" data-id="${esc(sp.id)}"><div class="field-grid"><label class="full"><span class="field-label">Spell name</span><input name="name" class="input" required maxlength="100" value="${esc(sp.name)}" placeholder="e.g. Windstep"/></label><label><span class="field-label">Verb</span><select name="verb">${opts(verbs,sp.verb)}</select></label><label><span class="field-label">Substance</span><select name="sub">${opts(subs,sp.sub)}</select></label><label><span class="field-label">Category</span><select name="category">${opts(spellCategories,spellCategory(sp))}</select></label><label><span class="field-label">Magnitude (GM-approved)</span><select name="mag">${opts(['?','0','1','2','3','4','5+'],sp.mag)}</select></label><div class="full">${damageDiceControls('damage', spellDamageFormula(sp), 'This spell deals damage')}</div><label class="full"><span class="field-label">Desired effect</span><textarea name="effect" required placeholder="Describe what you want this spell to do...">${esc(sp.effect)}</textarea></label><label class="full"><span class="field-label">GM ruling / limits</span><textarea name="note" placeholder="Range, duration, narrative limits, approvals...">${esc(sp.note)}</textarea></label></div><div class="modal-actions">${id?`<button type="button" class="btn danger" data-action="spell-delete" data-id="${esc(id)}">${ico('delete')} Delete</button>`:''}<button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">${ico('save')} Save spell</button></div></form><p class="footnote">You can draft a future spell even if its school is not currently prepared. Unavailable spells are labeled in the spellbook.</p>`);}
 const relationshipBonds = tableReference.filter(entry => entry.group === 'Bond')
