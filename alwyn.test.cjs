@@ -1394,6 +1394,63 @@ test('Ledger is Vykk-only and follows known moves, debts and active Struggle', (
   assert.doesNotMatch(app.screen(),/Debt abilities/);
 });
 
+test('Vykk debts reuse people, link in both directions and preserve personal text across reload and import',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.name='Vykk-draygo';
+  c.worldEntries=[{id:'entry-existing',name:'Mira',type:'Person',body:'Original biography'}];
+  c.debts=[
+    {id:'one',name:'Mira',relationship:'Mentor',direction:'owe',size:'Big'},
+    {id:'two',name:'Captain Grey',relationship:'Captain',direction:'owe',size:'Outstanding'},
+    {id:'three',name:'Nell',relationship:'Friend',direction:'owed',size:'Average'}
+  ];
+  const app=openApp(state),saved=app.state().characters[0];
+  assert.equal(saved.worldEntries.length,3);
+  assert.equal(saved.worldEntries[0].body,'Original biography');
+  assert.equal(saved.debts[0].personId,'entry-existing');
+  const person=saved.debts[1].personId;
+  app.click('debt-open',{id:'two'});
+  assert.ok(app.element('modal-content').innerHTML.includes('data-action="lore-go" data-id="'+person+'"'));
+  app.click('lore-go',{id:person});
+  assert.match(app.screen(),/data-action="debt-open" data-id="two".*Outstanding favor/s);
+  app.click('graph',{id:person});
+  assert.match(app.element('modal-content').innerHTML,/data-id="debt-two"/);
+  app.click('graph-explore',{id:'debt-two'});
+  assert.ok(app.graphState().layout.nodes.some(n=>n.item.id===person && n.role==='previous'));
+  app.click('lore-go',{id:'debt-two'});
+  assert.match(app.element('modal-content').innerHTML,/Edit debt/);
+  app.submit('character-record-form',{...c.debts[1],settled:'yes'},{key:'debts',id:'two'});
+  app.submit('character-record-form',{name:'captain grey',size:'Small',direction:'owed'},{key:'debts',id:''});
+  const restored=openApp(app.state());
+  const copy=restored.normalizeImported(restored.state().characters[0]);
+  assert.equal(copy.worldEntries.length,3);
+  assert.equal(copy.debts.filter(d=>d.personId===person).length,2);
+  restored.click('lore-go',{id:person});
+  assert.match(restored.screen(),/I owed · Settled/);
+  restored.click('record-delete',{key:'debts',id:'two'});
+  assert.ok(restored.state().characters[0].worldEntries.some(e=>e.id===person));
+  restored.click('graph',{id:person});
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/debt-two/);
+  c.name='Other';
+  const other=openApp(state);
+  assert.equal(other.state().characters[0].worldEntries.length,1);
+  other.click('graph',{id:'entry-existing'});
+  assert.doesNotMatch(other.element('modal-content').innerHTML,/debt-one/);
+});
+
+test('opening a dense connection fits every direct card on a phone',()=>{
+  const app=bardApp();
+  app.click('graph',{id:'the-five-powers'});
+  for(const id of ['kingdom-of-aldermark','free-state-of-vendrel']){
+    app.click('graph-explore',{id});
+    const {layout,camera}=app.graphState();
+    for(const n of layout.nodes.filter(n=>n.role!=='secondary')){
+      assert.ok((Math.abs(n.x)+66)*camera.z<=390/2-14);
+      assert.ok((Math.abs(n.y)+39)*camera.z<=520/2-15);
+    }
+    app.click('graph-back');
+  }
+});
+
 test('Vykk ledger cards keep descriptions in the detail dialog', () => {
   const app = openApp(bardApp().state());
   app.click('nav',{screen:'ledger'});

@@ -604,7 +604,7 @@ function cleanRecord(key, record, id) {
     const relationship = typeof record.relationship === 'string' ? record.relationship.trim().slice(0, 80) : '';
     const amount = !size && typeof record.amount === 'string' ? record.amount.trim().slice(0, 40) : '';
     if ((!size && !amount && !details.trim()) || !['owe','owed'].includes(record.direction)) return null;
-    return {id, name, details: details.trim(), ...(size ? {size} : {}), relationship, amount, direction: record.direction,
+    return {id, name, ...(typeof record.personId==='string' || record.personId===null ? {personId:record.personId} : {}), details: details.trim(), ...(size ? {size} : {}), relationship, amount, direction: record.direction,
       settled: record.settled === true || record.settled === 'yes'};
   }
   if (key === 'inventory') {
@@ -1010,6 +1010,7 @@ function migrateCharacter(character) {
     });
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
     .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
+  linkLedgerContacts(character);
   migrateInventory(character);
   const seen = new Set();
   character.relationships = (Array.isArray(character.relationships) ? character.relationships : [])
@@ -2321,6 +2322,48 @@ function renderLedger() {
       : '<p class="small muted">No current abilities use debts or favors.</p>') + '</div>';
 }
 
+// The ledger owns amounts, direction and settlement. A contact is an ordinary
+// editable encyclopedia entry shared by all debts with the same person.
+function linkLedgerContacts(c) {
+  if (!isVykk(c) || !c.debts?.length) return;
+  const key=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
+  const contacts=new Map();
+  const byId=new Map(worldIndex.map(item=>[item.id,item]));
+  for(const entry of c.worldEntries || []) byId.set(entry.id,entry);
+  for(const entry of byId.values()){
+    if(['Person','Organization'].includes(entry.type)) contacts.set(key(entry.name),entry);
+  }
+  for(const debt of c.debts){
+    if(debt.personId===null) continue; // The player explicitly deleted the contact.
+    if(debt.personId && byId.has(debt.personId)) continue;
+    let person=contacts.get(key(debt.name));
+    if(!person){
+      let id='entry-ledger-'+debt.id.replace(/[^a-zA-Z0-9_-]/g,'-');
+      while(byId.has(id)) id+='-1';
+      person={id,type:'Person',name:debt.name,body:debt.relationship || 'Ledger contact',links:[],refs:[]};
+      (c.worldEntries ||= []).push(person);
+      byId.set(id,person);
+      contacts.set(key(person.name),person);
+    }
+    debt.personId=person.id;
+  }
+}
+function debtDirection(debt){
+  const direction=debt.direction==='owe' ? (debt.settled?'I owed':'I owe') : 'Owed to me';
+  return direction+(debt.settled?' · Settled':'');
+}
+function debtNode(debt){
+  const amount=debt.size ? debt.size+' favor' : debt.amount || 'Favor';
+  return {id:'debt-'+debt.id,type:'Debt',name:debt.name+' · '+amount,
+    body:[debtDirection(debt),debt.relationship,debt.details].filter(Boolean).join('\n'),
+    links:debt.personId ? [debt.personId] : []};
+}
+function graphTargets(){
+  const nodes=noteTargets().filter(t=>t.type && t.type!=='Map');
+  if(isVykk(current())) nodes.push(...current().debts.map(debtNode));
+  return nodes;
+}
+
 function debtSummary(debt) {
   const amount = debt.size ? debt.size + ' favor' : debt.amount || 'Unspecified';
   return `<span class="ledger-person"><strong>${esc(debt.name)}</strong>
@@ -2339,10 +2382,12 @@ function debtDetails(button) {
   const debt = current().debts?.find(d => d.id === button.dataset.id);
   if (!debt || !isVykk(current())) return;
   castTrigger = button;
-  const direction = debt.direction === 'owe' ? (debt.settled ? 'I owed' : 'I owe') : 'Owed to me';
-  modal(direction + (debt.settled ? ' · Settled' : ''), `<div class="block-stack">
+  const person=debt.personId && lookupWorld(debt.personId);
+  modal(debtDirection(debt), `<div class="block-stack">
     <div class="ledger-summary">${debtSummary(debt)}</div>
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
+    ${person ? `<button class="btn" data-action="lore-go" data-id="${esc(person.id)}">View ${esc(person.name)} ${ico('chevron')}</button>` : ''}
+    ${entryConnections(debtNode(debt))}
     <button class="btn btn-wide" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')} Edit debt</button>
   </div>`);
   document.getElementById('modal-close').focus?.({preventScroll:true});
@@ -2630,7 +2675,8 @@ function suggestMentions(field) {
   const [prefix,...rest]=query.split(/\s+/);
   const types=[...loreTypes,'Relationship','Note'];
   const aliases=t=>[t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
-  const nodes=noteTargets();
+  if(graph && isVykk(current())) types.push('Debt');
+  const nodes=graph ? graphTargets() : noteTargets();
   const center=graph && nodes.find(n=>n.id===graphCenter);
   if (field.id==='note-body') types.push('Map');
   const targets=nodes.filter(t=>types.includes(t.type) && (center ? t.id!==center.id && !connected(center,t) : t.id!==editingTarget));
@@ -2733,7 +2779,7 @@ function connected(a,b) {
 }
 let graphCenter='', heldNode=null, press=null;
 function changeEdge(id,remove=false) {
-  const nodes=noteTargets().filter(t=>t.type && t.type!=='Map');
+  const nodes=graphTargets();
   const center=nodes.find(n=>n.id===graphCenter), target=nodes.find(n=>n.id===id);
   if (!center || !target || id===graphCenter) return;
   const c=current();
@@ -2758,7 +2804,7 @@ function graphSearch() {
   suggestMentions(input);
 }
 function previewNode(id) {
-  const node=noteTargets().find(t=>t.id===id);
+  const node=graphTargets().find(t=>t.id===id);
   if (!node) return;
   const detail=node.body || worldNotes().find(n=>'note-'+n.id===id)?.body ||
     current().relationships.find(r=>'rel-'+r.id===id)?.description || node.guide?.topics?.[0]?.[1]?.[0] || node.group || 'No description yet.';
@@ -2805,7 +2851,7 @@ document.addEventListener('contextmenu',e=>{
 
 
 function neighbours(entry) {
-  const entries=noteTargets().filter(t=>t.type && t.type!=='Map' && t.id!==entry.id);
+  const entries=graphTargets().filter(t=>t.id!==entry.id);
   const manual=manualPeers(entry.id);
   const rank=t=>manual.includes(t.id) ? manual.indexOf(t.id) : manual.length + Number(!t.edited);
   return entries.filter(t=>connected(entry,t)).sort((a,b)=>rank(a)-rank(b) || a.name.localeCompare(b.name));
@@ -2821,14 +2867,14 @@ function graphFilters(counts,total) {
     aria-pressed="${type ? graphTypes.includes(type) : !graphTypes.length}">${label} <span>${count}</span></button>`;
   return `<div class="graph-filters" role="group" aria-label="Filter connected nodes">
     ${button('','All',total)}
-    ${[...loreTypes,'Relationship','Note'].filter(type=>counts.has(type)).map(type=>
-      button(type,categoryNames[type] || 'Relationships',counts.get(type))).join('')}
+    ${[...loreTypes,'Relationship','Note','Debt'].filter(type=>counts.has(type)).map(type=>
+      button(type,type==='Debt' ? 'Debts' : categoryNames[type] || 'Relationships',counts.get(type))).join('')}
   </div>`;
 }
 let graphTrail=[], graphLayout=null, graphCamera=null;
-const clampZoom=z=>Math.max(.08,Math.min(2.4,z));
+
 function zoomGraph(camera,zoom,x=0,y=0){
-  const z=clampZoom(zoom), scale=z/camera.z;
+  const z=Math.max(Math.min(.08,camera.z),Math.min(2.4,zoom)), scale=z/camera.z;
   return {x:x+(camera.x-x)*scale,y:y+(camera.y-y)*scale,z};
 }
 
@@ -2915,7 +2961,7 @@ function graphFit(nodes,width,height,overview=false){
   const top=Math.min(...ys)-42,bottom=Math.max(...ys)+42;
   const w=overview?right-left:2*Math.max(right,-left);
   const h=overview?bottom-top:2*Math.max(bottom,-top);
-  const z=clampZoom(Math.max(overview ? .08 : .69,Math.min(1.14,(width-30)/w,(height-32)/h)));
+  const z=Math.min(1.14,Math.max(1,width-30)/w,Math.max(1,height-32)/h);
   return {x:overview?-(left+right)*z/2:0,y:overview?-(top+bottom)*z/2:0,z};
 }
 function graphBack(index){
@@ -2924,7 +2970,7 @@ function graphBack(index){
   openGraph(saved.id,saved.types,'restore',saved);
 }
 function openGraph(id,types=[],mode='start',saved=null){
-  const entries=noteTargets().filter(t=>t.type && t.type!=='Map');
+  const entries=graphTargets();
   const center=entries.find(t=>t.id===id);
   if(!center) return;
   const old=mode==='start'?null:graphLayout;
@@ -3298,6 +3344,10 @@ function worldArticle(entry) {
       ${topics.length ? `<nav class="place-jumps" aria-label="Jump to heading">
         ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
+      ${isVykk(current()) ? current().debts.filter(d=>d.personId===entry.id).map(d=>
+        `<button class="ledger-row" data-action="debt-open" data-id="${esc(d.id)}" aria-haspopup="dialog">
+          <span class="ledger-person"><strong>${debtDirection(d)}</strong><span class="small muted">${esc(d.size ? d.size+' favor' : d.amount || 'Favor')}</span></span>
+          <span class="pill accent">Debt</span>${ico('chevron')}</button>`).join('') : ''}
       ${entryConnections(entry,item!==entry)}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
         <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
@@ -3412,6 +3462,7 @@ function renderEncyclopedia() {
 
 function visitLore(id,passageKey = '') {
   activePassage = passageKey;
+  if (id.startsWith('debt-') && isVykk(current())) return debtDetails({dataset:{id:id.slice(5)}});
   if (id.startsWith('note-')) return worldNoteDialog({dataset:{id:id.slice(5),action:'world-note-open'}});
   const index = current().relationships.findIndex(r=>'rel-'+r.id === id);
   if (index >= 0) return relationshipDetails({dataset:{index}});
@@ -4065,7 +4116,7 @@ function normalizeImported(x, includeAlwyn = true){if(!x||typeof x!=='object'||A
 Object.assign(d,{...x,id:uid(),name:String(x.name||'Imported wizard').slice(0,120),level:clamp(Number(x.level)||1,1,99),stats:{...d.stats,...(x.stats||{})},origins:{...d.origins,...(x.origins||{})},conditions:{...d.conditions,...(x.conditions||{})},hp:Math.max(0,Number(x.hp)||0),paths:safe('paths',[]).filter(p=>PATHS.some(q=>q.id===p)||classPathByKey(p)),moves:safe('moves',[]).filter(m=>PATHS.some(q=>q.moves.some(v=>v.id===m))||Object.values(CLASS_RULES).some(rule=>rule.paths.some(path=>path.moves.some(move=>m===rule.name+'::'+path.id+'::'+move.id)))),prepared:safe('prepared',[]).filter(p=>SCHOOLS.some(q=>q.id===p)).slice(0,3),forgotten:safe('forgotten',[]),equipment:safe('equipment',[]).filter(e=>EQUIPMENT.some(q=>q.id===e)),used:{...d.used,...(x.used||{})},spells:safe('spells',[]).slice(0,300).filter(sp=>sp&&typeof sp==='object').map(sp=>({...sp,id:uid()})),relationships:x.relationships,createdAt:Date.now(),updatedAt:Date.now()});
   d.backstory = Object.fromEntries(storyFields.map(([key]) => [key, typeof x.backstory?.[key] === "string" ? x.backstory[key] : ""]));
   for (const key of ["inventory", "journalEntries", "debts"]) {
-    d[key] = safe(key, []).map(record => cleanRecord(key, record, uid())).filter(Boolean);
+    d[key] = safe(key, []).map(record => cleanRecord(key, record, key==='debts' && isVykk(d) ? record.id : uid())).filter(Boolean);
   }
   delete d.alwyn;
   if (includeAlwyn && x.alwyn) {
@@ -4114,6 +4165,7 @@ case 'record-delete': {
   const {key, id} = a.dataset;
   if (!confirm('Delete this ' + (key === 'inventory' ? 'item' : key === 'debts' ? 'debt' : 'entry') + '?')) break;
   c[key] = c[key].filter(record => record.id !== id);
+  if(key==='debts' && isVykk(c)) removeEdges('debt-'+id);
   if (key === 'inventory') refreshInventoryEffects(c);
   save();
   closeModal();
@@ -4361,6 +4413,7 @@ case 'entry-delete': {
   const id = a.dataset.id;
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
   removeEdges(id);
+  if(isVykk(c)) for(const debt of c.debts) if(debt.personId===id) debt.personId=null;
   c.worldEntries = c.worldEntries.filter(entry=>entry.id!==id);
   for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
   if (subjectFilter === id) subjectFilter = '';
@@ -4652,6 +4705,11 @@ if (e.target.id === 'world-entry-form') {
   const links=[...new Set([...draftLinks,...refs.map(r=>r.id)])].filter(link=>link!==key);
   for (const link of entries[index]?.links || []) if (link.startsWith('map-')) links.push(link);
   const entry = {id:key,name,body,type,links,refs};
+  if(isVykk(current())) for(const debt of current().debts){
+    if(debt.personId!==key) continue;
+    if(type==='Person' || type==='Organization') debt.name=name;
+    else debt.personId=null;
+  }
   if (index>=0) entries[index] = entry;
   else entries.unshift(entry);
   worldQuery = '';
@@ -4703,8 +4761,17 @@ if(e.target.id === 'character-record-form') {
   if (!record) { toast(key === 'debts' ? (isVykk(current()) ? 'Enter a name and a debt amount or description.' : 'Enter who and what is owed.') : 'Enter a name or title.'); return; }
   const records = current()[key] ||= [];
   const index = records.findIndex(entry => entry.id === id);
+  if(key==='debts' && index>=0 && isVykk(current()) && records[index].name===record.name){
+    const previous=records[index];
+    record.personId=previous.personId;
+    const contact=current().worldEntries?.find(e=>e.id===record.personId);
+    if(contact?.id.startsWith('entry-ledger-') && contact.body===(previous.relationship || 'Ledger contact')){
+      contact.body=record.relationship || 'Ledger contact';
+    }
+  }
   if (index < 0) records.unshift(record);
   else records[index] = record;
+  if(key==='debts') linkLedgerContacts(current());
   if (key === 'inventory') refreshInventoryEffects(current());
   save();
   closeModal();
