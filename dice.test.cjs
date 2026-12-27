@@ -18,8 +18,8 @@ function overlay(){
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('window.animateDice=', 'window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -70,5 +70,21 @@ test('landings vary without overlapping or leaving the viewport',()=>{
       }
     }
     assert.ok(positions.size>40);
+  }
+});
+test('each settled die presents the rolled face parallel to the screen',()=>{
+  const {model,pose}=overlay();
+  for(const sides of [4,6,8,10,12,20]) for(let value=1;value<=sides;value++){
+    const die=model(sides,value,value);
+    const top=die.faces.find(f=>f.top);
+    assert.equal(top.label,value);
+    const landed=pose(die,1);
+    assert.ok(Math.abs(landed.rotate(top.n)[2]-1)<1e-8);
+    assert.ok(Math.hypot(landed.dx,landed.dy)<1e-8);
+    for(const t of [0,.24,.43,.68,.76,.87,.94,1]){
+      const {height,rotate}=pose(die,t);
+      const bottom=Math.min(...die.points.map(p=>rotate(p)[2]))*die.shrink-die.bevel;
+      assert.ok(Math.abs(bottom+height)<1e-8);
+    }
   }
 });

@@ -108,19 +108,6 @@
     g.putImageData(image,0,0);
     return tile;
   }
-  function metal(ctx,r,accent) {
-    const grad=ctx.createLinearGradient(-r*.8,-r,r*.7,r);
-    ['#71402b','#fff7cf',accent,'#9e5937','#ffeeb7',accent,'#7b4228'].forEach((c,i)=>grad.addColorStop(i/6,c));
-    return grad;
-  }
-  function star(ctx,x,y,s) {
-    ctx.beginPath();
-    for(let i=0;i<8;i++){
-      const a=i*tau/8,k=i%2?s*.30:s;
-      ctx.lineTo(x+Math.cos(a)*k,y+Math.sin(a)*k);
-    }
-    ctx.closePath();ctx.fill();
-  }
   function makeDie(value,sides,i,start) {
     const {points,faces}=polyhedron(sides);
     const top=faces.find(f=>f.value===value) || faces[0];
@@ -137,70 +124,133 @@
       spin:Math.sin(start+i*5),direction:Math.cos(start+i*3)>0?1:-1
     };
   }
-  function drawDie(ctx,die,r,t,colors,dropped) {
-    const tail=(1-t)**1.65;
-    const tilt=die.sides>=10 ? .42 : 1;
-    const ax=(.22+.09*die.spin)*tilt+(tau*1.55+die.spin)*tail, ay=die.direction*(.22-.08*die.spin)*tilt+die.direction*(tau*.92+die.spin)*tail;
-    const az=die.spin*.51+die.direction*tail*3;
+  // Round the solid as a smaller polyhedron swept by a sphere. Shared edges
+  // become cylindrical strips, and corners become spherical triangle fans.
+  function roundMesh(die) {
+    const bevel=die.sides===6 ? .115 : .052;
+    const shrink=1-bevel/dot(die.faces[0].center,die.faces[0].n);
+    const edges=new Map(), corners=die.points.map(()=>[]), patches=[];
+    const vertex=(i,n)=>({p:die.points[i].map((x,k)=>x*shrink+n[k]*bevel),n});
+    const arc=(a,b,t)=>unit(a.map((x,k)=>x*(1-t)+b[k]*t));
+    for(const face of die.faces){
+      face.rim=face.ids.map(id=>vertex(id,face.n));
+      face.ids.forEach((i,k)=>{
+        const j=face.ids[(k+1)%face.ids.length];
+        const key=Math.min(i,j)+','+Math.max(i,j);
+        const other=edges.get(key);
+        if(!other) return edges.set(key,face.n);
+        const steps=die.sides===6?8:4;
+        let prev=other;
+        for(let s=1;s<=steps;s++){
+          const n=arc(other,face.n,s/steps);
+          const a=vertex(i,prev),b=vertex(j,prev),c=vertex(j,n),d=vertex(i,n);
+          patches.push([a,b,c,d]);
+          corners[i].push([a,d]); corners[j].push([b,c]);
+          prev=n;
+        }
+      });
+    }
+    corners.forEach((pairs,i)=>{
+      const apex=vertex(i,unit(die.points[i]));
+      for(const pair of pairs) patches.push([...pair,apex]);
+    });
+    die.patches=patches.map(vertices=>({vertices,normal:unit(average(vertices.map(v=>v.n)))}));
+    die.shrink=shrink;
+    die.bevel=bevel;
+    return die;
+  }
+  // Roll toward the far edge of the table. The last quarter turn pivots
+  // around a bottom edge before rocking back onto the flat base.
+  function pose(die,t) {
+    const yaw=die.spin*.54;
+    const remaining=Math.max(0,(.68-t)/.68);
+    const settle=Math.min(1,Math.max(0,(t-.68)/.19));
+    const rock=Math.max(0,(t-.87)/.13);
+    const tip=die.sides===6?tau/4:1.02;
+    const ax=-tip*(1-settle)-(tau*1.1+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
+    const ay=die.direction*remaining**1.6*4.3;
+    const az=yaw+die.direction*remaining**1.7*2.4;
     const [a,b,c,d,e,f]=[Math.cos(ax),Math.sin(ax),Math.cos(ay),Math.sin(ay),Math.cos(az),Math.sin(az)];
     function rotate([x,y,z]){
       const u=c*x+d*(b*y+a*z),v=a*y-b*z;
       return [e*u-f*v,f*u+e*v,-d*x+c*(b*y+a*z)];
     }
-    const points=die.points.map(rotate);
-    ctx.lineJoin='round';
+    const height=die.bevel-die.shrink*Math.min(...die.points.map(p=>rotate(p)[2]));
+    const half=die.shrink/Math.sqrt(3);
+    const pivot=half*(1-Math.cos(ax)+Math.abs(Math.sin(ax)));
+    const travel=t<.68?half*(1-Math.cos(tip)+Math.sin(tip)):Math.sign(-ax)*pivot;
+    return {rotate,height,dx:-Math.sin(yaw)*travel,dy:Math.cos(yaw)*travel};
+  }
+  // A shared overhead camera and studio lights keep the table level.
+  function drawDie(ctx,die,r,pose,colors,dropped,camera) {
+    const {rotate}=pose;
+    const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
+    const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
     const accent=dropped?colors.muted:colors.accent;
-    const trim=metal(ctx,r,accent);
+    const key=[-.48,-.63,.61];
+    const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
+    function path(points){
+      ctx.beginPath();
+      for(const p of points) ctx.lineTo(p[0],p[1]);
+      ctx.closePath();
+    }
+    ctx.lineJoin='round';
+    // Seal antialiasing seams between the rounded facets.
+    const outline=die.points.map(p=>view(rotate(p).map(x=>x*die.shrink)));
+    ctx.strokeStyle='#231314';ctx.lineWidth=r*die.bevel*1.91;
+    ctx.fillStyle='#231314';
+    for(const face of die.faces) {
+      path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
+    }
+    for(const patch of die.patches){
+      const n=rotate(patch.normal);
+      if(visible(n)<0) continue;
+      const diffuse=Math.max(0,dot(n,key));
+      const light=Math.max(0,dot(n,half));
+      const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
+      const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
+      const intensity=17+42*diffuse+glint;
+      const col='rgb('+[intensity*1.42,intensity*.71+glint*.33,intensity*.45+9+glint*.52].join(',')+')';
+      path(patch.vertices.map(v=>view(rotate(v.p))));
+      ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.6;ctx.fill();ctx.stroke();
+    }
     for(const face of die.faces){
-      const normal=rotate(face.n);
-      if(normal[2]<.002) continue;
-      const center=rotate(face.center),u=rotate(face.right),v=rotate(face.up);
-      const front=face.top && t>.79;
-      const light=Math.max(0,dot(normal,[-.36,-.48,.8]));
-      const corners=face.ids.map(id=>points[id]);
-      function path(scale) {
-        ctx.beginPath();
-        for(const p of corners) ctx.lineTo((p[0]*scale+center[0]*(1-scale))*r,(p[1]*scale+center[1]*(1-scale))*r);
-        ctx.closePath();
-      }
-      path(1);
-      ctx.fillStyle='#130e16';ctx.fill();
-      ctx.strokeStyle='#271917';ctx.lineWidth=Math.max(1,r*.065);ctx.stroke();
+      const n=rotate(face.n),facing=visible(n);
+      if(facing<.046*dot(face.n,face.center)) continue;
+      const center=rotate(face.center),[cx,cy]=view(center);
+      const axis=v=>{
+        const [x,y]=view(center.map((c,k)=>c+v[k]));
+        return [x-cx,y-cy];
+      };
+      const u=axis(rotate(face.right)),v=axis(rotate(face.up));
+      const light=Math.max(0,dot(n,key));
+      path(face.rim.map(vertex=>view(rotate(vertex.p))));
+      ctx.save();ctx.clip();
       ctx.save();
-      ctx.clip();
-      ctx.transform(u[0],u[1],v[0],v[1],center[0]*r,center[1]*r);
+      ctx.transform(u[0],u[1],v[0],v[1],cx,cy);
       ctx.scale(face.label%2?1:-1,face.label%3?1:-1);
-      ctx.drawImage(colors.tile,-r,-r,r*2,r*2);
+      ctx.drawImage(colors.tile,-1,-1,2,2);
       ctx.restore();
-      const sheen=ctx.createLinearGradient(-r*.7,-r,r*.4,r);
-      const shine=Math.max(0,dot(normal,[-.16,-.25,.955]));
-      sheen.addColorStop(0,'rgba(255,248,223,'+(.50*shine)+')');
-      sheen.addColorStop(.4,'rgba(255,240,221,'+(.08*shine)+')');
-      sheen.addColorStop(.42,'rgba(0,0,0,.08)');
-      sheen.addColorStop(1,'rgba(5,0,12,.40)');
+      ctx.fillStyle='rgba(8,3,10,'+(.68-.64*light)+')';ctx.fill();
+      const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
+      const gloss=Math.max(0,dot(n,half))**10;
+      sheen.addColorStop(0,'rgba(255,245,233,'+(.09+gloss*.64)+')');
+      sheen.addColorStop(.6,'rgba(241,206,179,'+(.02+gloss*.08)+')');
+      sheen.addColorStop(1,'rgba(12,1,3,.33)');
       ctx.fillStyle=sheen;ctx.fill();
-      ctx.fillStyle='rgba(4,2,12,'+Math.max(0,.55-.54*light-(front ? .22 : 0))+')';ctx.fill();
-      ctx.strokeStyle=trim;ctx.lineWidth=Math.max(.85,r*.046);ctx.stroke();
-      if(normal[2]<.14) continue;
-      ctx.save();
-      ctx.globalAlpha*=front?1:.4+.36*light;
-      path(.91);ctx.strokeStyle='#130b0c';ctx.lineWidth=r*.042;ctx.stroke();
-      path(.89);ctx.strokeStyle=trim;ctx.lineWidth=Math.max(.65,r*.019);ctx.stroke();
-      if(face.ids.length===4 && die.sides!==10) {
-        ctx.fillStyle=trim;
-        for(const p of corners) star(ctx,(p[0]*.68+center[0]*.32)*r,(p[1]*.68+center[1]*.32)*r,r*.085);
+      if(facing>.09){
+        ctx.transform(u[0]/r,u[1]/r,v[0]/r,v[1]/r,cx,cy);
+        const size=face.size*r*die.shrink;
+        const label=String(face.label);
+        ctx.font='bold '+size*(face.label>=10?1.18:1.55)+'px Georgia,serif';
+        ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillStyle='#12090a';ctx.fillText(label,0,size*.012);
+        const gold=ctx.createLinearGradient(0,-size*.55,0,size*.65);
+        gold.addColorStop(0,accent);gold.addColorStop(.47,'#fff3ce');gold.addColorStop(1,'#eaa05a');
+        ctx.globalAlpha*=.26+.74*Math.min(1,facing*.77+light*.45);
+        ctx.fillStyle=gold;ctx.fillText(label,0,size*.07);
+        if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.66,size*.4,Math.max(1,size*.05));
       }
-      ctx.transform(u[0],u[1],v[0],v[1],center[0]*r,center[1]*r);
-      const size=face.size*r;
-      const label=String(face.label);
-      ctx.font='bold '+size*(face.label>=10?1.1:1.4)+'px Georgia,serif';
-      ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.strokeStyle='#190f12';ctx.lineWidth=Math.max(1,r*.058);
-      ctx.strokeText(label,0,size*.055);
-      const gold=ctx.createLinearGradient(0,-size*.55,0,size*.65);
-      gold.addColorStop(0,'#fffde3');gold.addColorStop(.45,'#ffeebc');gold.addColorStop(1,accent);
-      ctx.fillStyle=gold;ctx.fillText(label,0,size*.055);
-      if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.61,size*.4,Math.max(1,size*.05));
       ctx.restore();
     }
   }
@@ -222,7 +272,7 @@
     const {gap,centers}=landing(values.length,width,height,random);
     try { colors.tile=resin(colors.accent,random); } catch { return; }
     const pieces=values.map((value,i)=>({
-      die:makeDie(value,sides,i,random()*tau),drop:i===omitted||i>=dice.length,
+      die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
       x:centers[i][0],y:centers[i][1]
     }));
     document.body.append(canvas);
@@ -240,20 +290,29 @@
       ctx.globalAlpha=Math.min(1,(land+2320-elapsed)/320);
       pieces.forEach(({die,x,y,drop},i)=>{
         const t=Math.max(0,Math.min(1,(elapsed-Math.min(i,5)*42)/850));
-        const bounce=t<.56?4*t*(.56-t):t<.85?3*(t-.56)*(.85-t):2*(t-.85)*(1-t);
-        const lift=bounce*Math.min(height,600)*.48;
-        const px=x+(1-t)**2*(width*.19+die.spin*gap);
-        const py=y+(1-t)**2*(height-y+gap);
+        const motion=pose(die,t);
+        const r=gap*.44;
+        const approach=Math.max(0,(.68-t)/.68);
+        const lift=t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*5:0;
+        const px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
+        const py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
+        const camera=[(width/2-px)*.046/r,.15+(height/2-py)*.046/r].map(v=>Math.max(-.29,Math.min(.29,v)));
         ctx.save();
         ctx.translate(px,py);
         if(drop && t>.82) ctx.globalAlpha*=1-(t-.82)*2.3;
-        const r=gap*(.44+Math.min(.08,lift/900));
-        const shadow=ctx.createRadialGradient(0,r*.3,0,0,r*.3,r*1.1);
-        shadow.addColorStop(0,'rgba(0,0,0,'+(.87/(1+lift*.04))+')');
-        shadow.addColorStop(1,'rgba(0,0,0,0)');
-        ctx.fillStyle=shadow;ctx.fillRect(-1.1*r,-r,2.2*r,2.5*r);
-        ctx.translate(0,-lift);
-        drawDie(ctx,die,r,t,colors,drop && t>.82);
+        const z=lift+motion.height;
+        for(const contact of [false,true]){
+          const radius=r*(contact ? .84 : 1.04+lift*.38);
+          const x=r*(contact?0:.29*z),y=r*(contact?0:.42*z);
+          const shadow=ctx.createRadialGradient(x,y,0,x,y,radius);
+          const opacity=(contact ? .97 : .73)/(1+lift*(contact?15:1.6));
+          shadow.addColorStop(0,'rgba(0,0,0,'+opacity+')');
+          shadow.addColorStop(.54,'rgba(0,0,0,'+opacity*.72+')');
+          shadow.addColorStop(1,'rgba(0,0,0,0)');
+          ctx.fillStyle=shadow;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
+        }
+        ctx.translate(-camera[0]*r*z,-camera[1]*r*z);
+        drawDie(ctx,die,r*(1+lift*.075),motion,colors,drop && t>.82,camera);
         if(drop && t===1) {
           ctx.strokeStyle=colors.muted;ctx.lineWidth=2.5;
           ctx.beginPath();ctx.moveTo(-r*.7,r*.7);ctx.lineTo(r*.7,-r*.7);ctx.stroke();
