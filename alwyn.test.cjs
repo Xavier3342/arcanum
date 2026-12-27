@@ -1429,6 +1429,7 @@ test('debt person picker selects a specific existing person and can reassign the
     const personId=app.element('debt-person-id').value;
     app.submit('character-record-form',{name,personId,direction:'owed',size:'Small'},{key:'debts',id});
     assert.equal(app.state().characters[0].debts[0].personId,'entry-'+index);
+    assert.ok(app.state().characters[0].knownPeople.includes("entry-"+index));
   };
   pick(0);
   pick(1,app.state().characters[0].debts[0].id);
@@ -2946,4 +2947,59 @@ test('legacy leading links become removable editor connections without prefixing
   assert.match(editor,/Remove Kingdom of Aldermark/);
   assert.match(editor,/>this is a test<\/textarea>/);
   assert.doesNotMatch(editor,/@\[Kingdom/);
+});
+
+test('Ledger people seed once from debts, search by affiliation and stay separate from PC relationships',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  delete c.knownPeople;
+  c.debts=[{id:'one',name:'Celia Marr',direction:'owed',size:'Big'},
+    {id:'two',name:'Celia Marr',direction:'owe',size:'Small',settled:true},
+    {id:'three',name:'Old contact',direction:'owe',size:'Small',settled:true}];
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  assert.match(app.screen(),/House Lucente.*Celia Marr.*1 debt/s);
+  assert.match(app.screen(),/Old contact/);
+  assert.doesNotMatch(app.screen(),/Osric Vane/);
+  app.input('',{id:'ledger-search',value:'lucente'});
+  assert.doesNotMatch(app.element('ledger-results').innerHTML,/Old contact/);
+  assert.match(app.element('ledger-results').innerHTML,/Celia Marr/);
+  const id=app.allEntries().find(p=>p.name==='Celia Marr').id;
+  app.click('ledger-person',{id});
+  assert.match(app.element('modal-content').innerHTML,/Owed to me.*Big favor.*Settled/s);
+  app.click('ledger-toggle',{id});
+  const restored=openApp(app.state());
+  restored.click('nav',{screen:'ledger'});
+  restored.click('workspace-section',{section:'people'});
+  assert.doesNotMatch(restored.screen(),/Celia Marr/);
+  assert.ok(restored.allEntries().some(p=>p.id===id));
+  assert.equal(restored.state().characters[0].debts.length,3);
+  assert.equal(restored.state().characters[0].relationships.length,0);
+});
+
+test('Ledger adds existing and new People and tracks encyclopedia edits by ID',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  app.click('ledger-browse');
+  assert.match(app.screen(),/Osric Vane/);
+  const id=app.allEntries().find(p=>p.name==='Osric Vane').id;
+  app.click('ledger-toggle',{id});
+  assert.match(app.screen(),/Osric Vane/);
+  app.click('ledger-browse');
+  app.click('ledger-create');
+  assert.match(app.element('modal-content').innerHTML,/data-ledger="true"/);
+  app.submit('world-entry-form',{name:'Mira',type:'Person',body:'Merchant'},{id:'',ledger:'true'});
+  assert.match(app.screen(),/Mira.*Merchant/s);
+  const key=app.allEntries().find(p=>p.name==='Mira').id;
+  app.click('lore-go',{id:key});
+  assert.match(app.screen(),/Remove from Ledger/);
+  app.click('entry-edit',{id:key});
+  app.submit('world-entry-form',{name:'Mira Dawn',type:'Person',body:'First mate'},{id:key});
+  const next=openApp(app.state());
+  next.click('nav',{screen:'ledger'});
+  next.click('workspace-section',{section:'people'});
+  assert.match(next.screen(),/Mira Dawn.*First mate/s);
+  assert.match(next.screen(),/Osric Vane/);
+  assert.doesNotMatch(next.screen(),/Merchant/);
 });

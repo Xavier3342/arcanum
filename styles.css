@@ -1313,3 +1313,8 @@ button[data-roll-charge][data-beat] {
 .region-guide .region-topic h3 + h4 {margin-top:6px}
 .region-guide :is(h2,h3,h4,p,.graph-open) {overflow-wrap:anywhere}
 .region-guide .graph-open {max-width:100%;white-space:normal}
+
+#ledger-search { flex:1; min-width:0; margin:0; }
+#ledger-results h3 { margin:10px 0 3px; }
+#ledger-results .ledger-person .muted { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.ledger-bio { white-space:pre-line; overflow-wrap:anywhere; }
