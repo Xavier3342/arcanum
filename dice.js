@@ -172,7 +172,7 @@
   }
   // Roll toward the far edge of the table. The last quarter turn pivots
   // around a bottom edge before rocking back onto the flat base.
-  function pose(die,t,charge=0) {
+  function pose(die,t,rebound=false) {
     const yaw=die.spin*.54;
     const remaining=Math.max(0,(.68-t)/.68);
     const settle=Math.min(1,Math.max(0,(t-.68)/.19));
@@ -180,9 +180,9 @@
     const tip=die.sides===6?tau/4:1.02;
     // Reverse the roll at the top rail and pivot onto the result from above.
     const outbound=Math.max(0,1-t/.43);
-    const rebound=Math.min(1,remaining*.68/.25);
-    const ax=charge
-      ? tip*(1-settle)+3.6*rebound-(tau+die.spin)*outbound-.13*4*rock*(1-rock)
+    const returnPhase=Math.min(1,remaining*.68/.25);
+    const ax=rebound
+      ? tip*(1-settle)+3.6*returnPhase-(tau+die.spin)*outbound-.13*4*rock*(1-rock)
       : -tip*(1-settle)-(tau*1.1+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
     const ay=die.direction*remaining**1.6*4.3;
     const az=yaw+die.direction*remaining**1.7*2.4;
@@ -194,7 +194,7 @@
     const height=die.bevel-die.shrink*Math.min(...die.points.map(p=>rotate(p)[2]));
     const half=die.shrink/Math.sqrt(3);
     const pivot=half*(1-Math.cos(ax)+Math.abs(Math.sin(ax)));
-    const travel=t<.68?(charge?-1:1)*half*(1-Math.cos(tip)+Math.sin(tip)):Math.sign(-ax)*pivot;
+    const travel=t<.68?(rebound?-1:1)*half*(1-Math.cos(tip)+Math.sin(tip)):Math.sign(-ax)*pivot;
     return {rotate,height,dx:-Math.sin(yaw)*travel,dy:Math.cos(yaw)*travel};
   }
   // A shared overhead camera and studio lights keep the table level.
@@ -306,9 +306,9 @@
     if(level===1){
       if(ms>=h.next){
         h.button.dataset.beat='on';
-        pulse(16);
-        h.next=ms+170;
-        h.off=ms+80;
+        pulse(6);
+        h.next=ms+80;
+        h.off=ms+36;
       } else if(ms>=h.off) delete h.button.dataset.beat;
     }
     h.frame=requestAnimationFrame(chargeFrame);
@@ -354,6 +354,14 @@
   document.addEventListener?.('visibilitychange',cancelCharge);
   window.addEventListener?.('blur',cancelCharge);
 
+  // Spend the extra travel on the way up first. Only reflect the unused
+  // distance after contact, losing some energy at the edge.
+  function throwPath(y,height,gap,charge){
+    const limit=gap*.56;
+    const projected=y-height*.94*charge;
+    if(!charge || projected>=limit) return {y:projected,rebound:false};
+    return {y:limit+(limit-projected)*.78,rebound:true};
+  }
   let stop;
   window.animateDice=({dice,sides,omitted=null,dropped=[]},onLand)=>{
     const charge=power;
@@ -374,7 +382,7 @@
     try { colors.tile=resin(colors,random); } catch { return; }
     const pieces=values.map((value,i)=>({
       die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
-      x:centers[i][0],y:centers[i][1]
+      x:centers[i][0],...throwPath(centers[i][1],height,gap,charge)
     }));
     document.body.append(canvas);
     let frame,pause,settled=false;
@@ -384,8 +392,8 @@
       onLand?.();
     }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
-    const duration=charge ? 1160-200*charge : 850;
-    const first=charge ? .43-.09*charge : .43, second=charge ? .75 : .68;
+    const duration=850+110*charge;
+    const first=charge ? .43-.09*charge : .43, second=.68+.07*charge;
     function phase(u){
       if(!charge) return u;
       if(u<first) return .43*u/first;
@@ -394,13 +402,13 @@
     }
     const delay=i=>Math.min(i,5)*42;
     const land=duration+delay(values.length-1);
-    // Match the falls, final edge pivot and settling rock. Merge nearby
-    // contacts into a single pulse on slow frames or large throws.
-    const hits=[first,second,second+(1-second)*(.19/.32),1];
+    // Each die has two primary impacts. One shared tap closes the whole roll.
+    const hits=[first,second];
     const impacts=pieces.slice(0,6).flatMap((_,i)=>hits.map((at,k)=>({
       at:at*duration+delay(i),
-      ms:Math.round([7,6,5,4][k]+charge*[28,17,11,6][k])
+      ms:Math.round([4,3][k]+charge*[9,6][k])
     }))).sort((a,b)=>a.at-b.at);
+    impacts.push({at:land,ms:2});
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     let previous=-Infinity;
     function paint(now) {
@@ -418,20 +426,21 @@
       if(strength && !document.hidden && !held) pulse(strength);
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
-      pieces.forEach(({die,x,y,drop},i)=>{
+      pieces.forEach(({die,x,y,drop,rebound},i)=>{
         const local=elapsed-delay(i);
         // Show contact even if the rail falls between two display frames.
-        const contact=charge && previous-delay(i)<first*duration && local>=first*duration && local-first*duration<45;
+        const contact=rebound && previous-delay(i)<first*duration && local>=first*duration && local-first*duration<45;
         const t=contact ? .43 : phase(Math.max(0,Math.min(1,local/duration)));
-        const motion=pose(die,t,charge);
+        const motion=pose(die,t,rebound);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
+        if(rebound) motion.dy*=Math.min(1,Math.max(0,(y-gap*.56)/r));
         const lift=t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*(5+4*charge):0;
         let px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
         let py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
         const z=lift+motion.height;
         const cameraY=v=>Math.max(-.29,Math.min(.29,.15+(height/2-v)*.046/r));
-        if(charge && t<.68){
+        if(rebound && t<.68){
           // Account for the rotated silhouette and the camera's vertical offset.
           const top=cameraY(r);
           const edge=r*(die.bevel+Math.max(...die.points.map(p=>{

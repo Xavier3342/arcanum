@@ -20,8 +20,8 @@ function overlay(){
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  vm.runInNewContext(source.replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -150,17 +150,17 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     assert.equal(count,1);
     app.pulses.length=0;
     const charge=hold===90?0:hold===480?.5:1;
-    const duration=charge?1160-200*charge:850;
-    const second=charge?.75:.68;
+    const duration=850+110*charge;
+    const second=.68+.07*charge;
     app.paint(hold+duration*.25);
     assert.deepEqual(app.pulses,[]);
     for(const hit of [.43-.09*charge,second,second+(1-second)*(.19/.32)]) app.paint(hold+Math.ceil(duration*hit));
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
-    if(hold===90) { assert.deepEqual(app.pulses,[7,6,5,4]); continue; }
-    assert.equal(app.pulses.length,4);
-    assert.ok(app.pulses[0]>app.pulses[1] && app.pulses[1]>app.pulses[2] && app.pulses[2]>app.pulses[3]);
+    if(hold===90) { assert.deepEqual(app.pulses,[4,3,2]); continue; }
+    assert.equal(app.pulses.length,3);
+    assert.ok(app.pulses[0]>app.pulses[1]);
     assert.equal(app.timer().delay,1500);
   }
 });
@@ -177,20 +177,20 @@ test('pointer cancellation clears the charge display and stops hold pulses',()=>
 test('only full charge flashes and vibrates, together, until release',()=>{
   const app=overlay(),button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}}};
   app.events.pointerdown({target:{closest:()=>button},pointerId:1,isPrimary:true,button:0});
-  for(const ms of [200,450,799,800,885,970]){
+  for(const ms of [200,450,799,800,845,880]){
     app.time(ms);
     app.paint(ms);
-    assert.equal(Boolean(button.dataset.beat),ms===800 || ms===970);
-    assert.equal(app.pulses.length,ms<800?0:ms<970?1:2);
+    assert.equal(Boolean(button.dataset.beat),ms===800 || ms===880);
+    assert.equal(app.pulses.length,ms<800?0:ms<880?1:2);
   }
   app.events.pointercancel();
   assert.equal(button.dataset.beat,undefined);
 });
-test('both dice make light contact on each bounce',()=>{
+test('both dice pulse on major bounces and share a single settling tap',()=>{
   const app=overlay();
   app.roll({dice:[3,5],sides:6});
   for(let time=0;time<920;time+=16) app.paint(time);
-  assert.deepEqual(app.pulses,[7,7,6,6,5,5,4,4]);
+  assert.deepEqual(app.pulses,[4,4,3,3,2]);
 });
 test('a full throw reaches the top edge and rebounds to the middle',()=>{
   const app=overlay();
@@ -209,4 +209,24 @@ test('a full throw reaches the top edge and rebounds to the middle',()=>{
   const launch=yAt(100),rail=yAt(330),back=yAt(510),rest=yAt(960);
   assert.ok(launch>500 && rail>24 && rail<60);
   assert.ok(rail<back && back<rest && rest>300 && rest<530);
+});
+
+test('charge adds proportional distance and only excess travel rebounds',()=>{
+  const {throwPath}=overlay();
+  const path=level=>throwPath(440,800,100,level);
+  assert.equal(path(0).y,440);
+  assert.equal(path(.25).y,252);
+  assert.equal(path(.5).y,64);
+  assert.equal(path(.5).rebound,false);
+  assert.equal(path(.55).rebound,true);
+  assert.ok(path(.55).y<path(.75).y && path(.75).y<path(1).y);
+  assert.equal(throwPath(550,800,100,.55).rebound,false);
+});
+test('three dice finish with one quiet tap at the final landing',()=>{
+  const app=overlay();
+  app.roll({dice:[4,3,2],sides:6,omitted:0});
+  for(let time=0;time<934;time+=16) app.paint(time);
+  assert.deepEqual(app.pulses,[4,4,4,3,3,3]);
+  app.paint(934);
+  assert.deepEqual(app.pulses,[4,4,4,3,3,3,2]);
 });
