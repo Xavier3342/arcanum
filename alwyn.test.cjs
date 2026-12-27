@@ -2303,16 +2303,18 @@ test('mentions search, insert and group people under their first linked region w
   app.input('',{id:'entry-body',value:'@person osric'});
   assert.doesNotMatch(options(),/Aurelio Lucente/);
   let body='';
-  app.input('',{id:'entry-body',value:'From @aldermark',focus(){},setRangeText(t,a,b){body=this.value.slice(0,a)+t+this.value.slice(b)}});
+  app.input('',{id:'entry-body',value:'A local. @aldermark',focus(){},setRangeText(t,a,b){body=this.value.slice(0,a)+t+this.value.slice(b)}});
   assert.match(options(),/Kingdom of Aldermark/);
   app.click('mention',{index:'0'});
-  assert.equal(body.trim(),'From @[Kingdom of Aldermark]');
+  assert.equal(body.trim(),'A local.');
+  assert.match(app.element('lore-selection').innerHTML,/Remove Kingdom of Aldermark/);
   app.submit('world-entry-form',{name:'Test01',type:'Person',body});
   const saved=app.state(),entry=saved.characters[0].worldEntries[0];
   assert.deepEqual(entry.links,['kingdom-of-aldermark']);
   const restored=openApp(saved);
   restored.click('lore-go',{id:entry.id});
-  assert.match(restored.screen(),/inline-mention.*kingdom-of-aldermark/);
+  assert.doesNotMatch(restored.screen(),/inline-mention/);
+  assert.equal(entry.body,'A local.');
   restored.click('world-back');
   assert.match(restored.screen(),/Kingdom of Aldermark.*Osric Vane.*Test01.*The Carrow Republic/s);
   assert.doesNotMatch(restored.screen(),/My entries/);
@@ -2321,6 +2323,10 @@ test('mentions search, insert and group people under their first linked region w
   restored.click('entry-edit',{id:entry.id});
   restored.input('',{id:'entry-body',value:'@person'});
   assert.doesNotMatch(restored.element('mentions').innerHTML,/Test01/);
+  restored.submit('world-entry-form',{name:'Test01',type:'Person',body:'Updated'},{id:entry.id});
+  assert.deepEqual(restored.state().characters[0].worldEntries[0].links,['kingdom-of-aldermark']);
+  restored.click('entry-edit',{id:entry.id});
+  restored.click('toggle-link',{id:'kingdom-of-aldermark'});
   restored.submit('world-entry-form',{name:'Test01',type:'Person',body:'No links'},{id:entry.id});
   assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[]);
 });
@@ -2330,7 +2336,7 @@ test('existing links migrate into the editor and campaign overrides preserve IDs
   state.characters[0].worldEntries=[{id:'entry-1',name:'Old local',type:'Person',body:'Notes',links:[id,'map-town']}];
   const app=openApp(state);
   app.click('entry-edit',{id:'entry-1'});
-  assert.match(app.element('modal-content').innerHTML,/@\[Kingdom of Aldermark\]/);
+  assert.match(app.element('modal-content').innerHTML,/Remove Kingdom of Aldermark/);
   app.click('lore-go',{id});
   assert.match(app.screen(),/data-action="jump-heading"[^>]*>Government/);
   assert.doesNotMatch(app.screen(),/Jump to a place/);
@@ -2348,7 +2354,7 @@ test('existing links migrate into the editor and campaign overrides preserve IDs
   assert.doesNotMatch(restored.screen(),/inline-mention/);
   assert.match(restored.screen(),/New realm.*Old local.*Connections · 1/s);
   restored.click('entry-edit',{id:'entry-1'});
-  assert.match(restored.element('modal-content').innerHTML,/@\[New realm\]/);
+  assert.match(restored.element('modal-content').innerHTML,/Remove New realm/);
   restored.click('entry-reset',{id});
   assert.match(restored.screen(),/Kingdom of Aldermark.*Government/s);
   assert.deepEqual(restored.state().characters[0].worldEntries[0].links,[id,'map-town']);
@@ -2565,4 +2571,19 @@ test('move totals and outcome text wait together for the dice to land',()=>{
   land();
   assert.match(result.innerHTML,/dice-result">10/);
   assert.match(outcome.innerHTML,/Full success/);
+});
+
+test('legacy leading links become removable editor connections without prefixing prose',()=>{
+  const state=bardApp().state(),id='entry-legacy',place='kingdom-of-aldermark';
+  state.characters[0].worldEntries=[{id,name:'Test',type:'Person',body:'@[Kingdom of Aldermark] this is a test',
+    refs:[{label:'Kingdom of Aldermark',id:place}],links:[place]}];
+  const app=openApp(state);
+  app.click('lore-go',{id});
+  assert.match(app.screen(),/this is a test.*Connections · 1/s);
+  assert.doesNotMatch(app.screen(),/inline-mention|Kingdom of Aldermark this is a test/);
+  app.click('entry-edit',{id});
+  const editor=app.element('modal-content').innerHTML;
+  assert.match(editor,/Remove Kingdom of Aldermark/);
+  assert.match(editor,/>this is a test<\/textarea>/);
+  assert.doesNotMatch(editor,/@\[Kingdom/);
 });

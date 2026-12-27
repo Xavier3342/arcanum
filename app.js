@@ -2455,17 +2455,16 @@ function allEntries() {
       const ref=refs.find(r=>r.id===original?.id);
       return ref ? mentionToken(ref.label) : original ? label : token;
     });
-    // Earlier versions stored links without a position in the text.
-    for (const ref of refs) {
-      const token=mentionToken(ref.label);
-      if (!raw.includes(token)) raw+='\n\n'+token;
-    }
-    // Keep connection-only lines in the editor, but leave them out of the article and search excerpts.
-    const prose=raw.split('\n').filter(line=>{
+    // Old editors inserted connection tokens into the prose. Strip standalone
+    // tags and leading labels, but preserve names used inside sentences.
+    raw=raw.split('\n').map(line=>{
       const rest=line.replace(/@\[([^\]\n]+)\]/g,(token,label)=>refs.some(ref=>ref.label===label) ? '' : token);
-      return rest===line || !/^[\s,;·]*$/.test(rest);
-    }).join('\n');
-    const [body,...blocks] = prose.split(/^##[ \t]+(?=\S)/m);
+      if (rest!==line && /^[\s,;·]*$/.test(rest)) return '';
+      return line.replace(/^(?:@\[[^\]\n]+\][ \t]+)+/,prefix=>
+        [...prefix.matchAll(/@\[([^\]\n]+)\]/g)].every(m=>refs.some(ref=>ref.label===m[1])) ? '' : prefix);
+    }).join('\n').trim().replace(/@\[([^\]\n]+)\]/g,(token,label)=>
+      refs.some(ref=>ref.label===label) ? label : token);
+    const [body,...blocks] = raw.split(/^##[ \t]+(?=\S)/m);
     const topics=blocks.map(block=>{
       const [title,...lines]=block.trim().split('\n');
       return [title,lines.join('\n').trim().split(/\n\n+/).filter(Boolean)];
@@ -2494,6 +2493,7 @@ function entryDialog(id) {
   editingTarget=id;
   mentionState=null;
   mentionRefs=new Map();
+  draftLinks=new Set((entry?.links || []).filter(link=>!link.startsWith('map-')));
   const raw=entry?.raw ?? [entry?.body,...(entry?.guide?.topics || []).map(([name,lines])=>'## '+name+'\n'+lines.join('\n\n'))].filter(Boolean).join('\n\n');
   for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
   modal(entry?'Edit entry':'Add entry',`<form id="world-entry-form" data-id="${esc(id)}">
@@ -2501,9 +2501,10 @@ function entryDialog(id) {
       <label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
       <div><label for="entry-body" class="field-label">Description</label>
-        <textarea id="entry-body" name="body" rows="9" required maxlength="64000" aria-controls="mentions" aria-autocomplete="list" placeholder="Type @ to link an entry">${esc(raw)}</textarea>
+        <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
+        <textarea id="entry-body" name="body" rows="9" maxlength="64000" aria-controls="mentions" aria-autocomplete="list" placeholder="Type @ to link an entry">${esc(raw)}</textarea>
         <div id="mentions" role="listbox" aria-label="Link suggestions" hidden></div>
-        <small class="muted">Type @ to search, @person to browse people, or ## to start a heading on a new line.</small>
+        <small class="muted">Use @ to connect without adding text, @person to browse people, or ## for a heading.</small>
       </div>
     </div>
     <div class="modal-actions">
@@ -2571,6 +2572,15 @@ function insertMention(index) {
   const {options,start,end,field}=mentionState, target=options[index];
   if (!target) return;
   if (field.id==='graph-query') return changeEdge(target.id);
+  if (field.id==='entry-body') {
+    draftLinks.add(target.id);
+    document.getElementById('lore-selection').innerHTML=selectedLinks();
+    const space=start>0 && field.value[start-1]===' ' && field.value[end]===' ';
+    field.setRangeText('',start,end+Number(space),'end');
+    hideMentions();
+    field.focus();
+    return;
+  }
   let label=mentionLabel(target.name);
   const base=label;
   for (let i=2;mentionRefs.has(label) && mentionRefs.get(label)!==target.id;i++) label=base+' '+i;
@@ -4244,14 +4254,14 @@ if (e.target.id === 'world-entry-form') {
   const name = String(data.get('name') || '').trim().slice(0,120);
   const body = String(data.get('body') || '').trim().slice(0,64000);
   const type = data.get('type');
-  if (!name || !body || !loreTypes.includes(type)) { toast('Enter a name and description.'); return; }
+  if (!name || (!body && !draftLinks.size) || !loreTypes.includes(type)) { toast('Enter a name and add a description or connection.'); return; }
   const entries = current().worldEntries ||= [];
   const index = entries.findIndex(item=>item.id===id);
   if (id && index < 0 && !worldById.has(id)) return;
   let key = id || 'entry-'+uid();
   while (!id && entries.some(entry=>entry.id===key)) key += '-1';
   const refs=readMentions(body,key);
-  const links=refs.map(r=>r.id);
+  const links=[...new Set([...draftLinks,...refs.map(r=>r.id)])].filter(link=>link!==key);
   for (const link of entries[index]?.links || []) if (link.startsWith('map-')) links.push(link);
   const entry = {id:key,name,body,type,links,refs};
   if (index>=0) entries[index] = entry;
