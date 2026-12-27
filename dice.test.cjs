@@ -27,15 +27,16 @@ function overlay(){
     putImageData(image){texture=image.data},createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
-  const env={progress,performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
+  const angles=[];
+  const env={angles,progress,performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
     getComputedStyle:()=>({getPropertyValue:()=>'#ffffff'}),
     window:{navigator:{vibrate},matchMedia:()=>({matches:reduced})},
     document:{addEventListener:(name,fn)=>events[name]=fn,createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {patterns,progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>{
+  vm.runInNewContext(source.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);if(t===1){const [x,y]=motion.rotate([1,0,0]);angles.push(Math.atan2(y,x))}').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {angles,patterns,progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>{
       while(scheduled.length && scheduled[0].at<=ms) pulses.push(scheduled.shift().ms);
       frame(ms);
     },faces,
@@ -331,4 +332,19 @@ test('each solo pulse matches a visible impact including the last pivot',()=>{
   });
   assert.deepEqual(phases,[.43,phases[1],.68,.87,1]);
   assert.ok(phases[1]>.56 && phases[1]<.59);
+});
+
+test('landed dice have distinct readable angles even when values match',()=>{
+  const app=overlay();
+  for(let i=0;i<12;i++){
+    app.time(i*3000);
+    app.roll({dice:i%2?[4,4]:[4,4,4],sides:6});
+    app.paint(i*3000+1800);
+    const angles=app.angles.splice(0);
+    assert.equal(angles.length,i%2?2:3);
+    angles.forEach((angle,j)=>{
+      assert.ok(Math.abs(angle)<=.541);
+      for(const other of angles.slice(0,j)) assert.ok(Math.abs(angle-other)>.199);
+    });
+  }
 });

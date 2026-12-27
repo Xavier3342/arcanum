@@ -170,10 +170,21 @@
     die.bevel=bevel;
     return die;
   }
-  // Roll toward the far edge of the table. The last quarter turn pivots
-  // around a bottom edge before rocking back onto the flat base.
+  // Keep nearby dice visually distinct without forcing alternating left/right tilts.
+  function landingYaw(previous,random) {
+    const clear=angle=>previous.every(other=>Math.abs(angle-other)>.20);
+    for(let attempt=0;attempt<12;attempt++){
+      const angle=(random()-.5)*1.08;
+      if(clear(angle)) return angle;
+    }
+    // At most two previous angles, each able to exclude only one of these.
+    return [-.54,0,.54].find(clear);
+  }
+  // The last quarter turn pivots around a bottom edge before rocking flat.
   function pose(die,t,rebound=false,charged=false) {
-    const yaw=die.spin*.54;
+    // Turn into the landing direction during the bounce, before the final pivot.
+    const bounce=Math.max(0,Math.min(1,(t-.43)/.25));
+    const yaw=(die.yaw ?? die.spin*.54)-(die.deflection ?? 0)*(1-bounce)**2;
     const remaining=Math.max(0,(.68-t)/.68);
     const settle=Math.min(1,Math.max(0,(t-.68)/.19));
     const rock=Math.max(0,(t-.87)/.13);
@@ -444,6 +455,11 @@
       // A lone die also taps as the final face lands, before its settling rock.
       if(solo) hits.push({phase:.87,at:second+(stop-second)*(.19/.32),ms:2});
       return {first,second,stop,lift1,lift2,hits};
+    });
+    pieces.forEach(({die,rebound},i)=>{
+      const {lift2}=timelines[order[i]];
+      die.yaw=landingYaw(pieces.slice(Math.max(0,i-2),i).map(p=>p.die.yaw),random);
+      die.deflection=die.direction*(rebound?-1:1)*lift2*.16;
     });
     const impacts=timelines.flatMap(({hits,stop})=>[
       ...hits,{at:stop,ms:2}
