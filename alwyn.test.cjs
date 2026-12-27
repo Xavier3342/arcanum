@@ -45,6 +45,7 @@ function openApp(saved = null, random = Math.random) {
       return () => document.fullscreenElement === viewer;
     },
     longPress: ()=>hold?.(),
+    onAnimation: fn=>{window.animateDice=fn},
     fire: (name,event) => events.get(name)(event),
     state: () => JSON.parse(storage.get('arcanum_dw2_v3_v1')),
     screen: () => document.getElementById('screen').innerHTML,
@@ -2535,4 +2536,19 @@ test('graph filters combine categories, paginate matches and keep the center',()
   app.click('graph',{id:'subject-osric-vane'});
   assert.deepEqual(types(),['Place','Person']);
   assert.doesNotMatch(html(),/graph-filters/);
+});
+
+test('dice overlay receives the actual results once, including discarded dice',()=>{
+  const app=bardApp(), calls=[];
+  app.onAnimation(result=>calls.push(JSON.parse(JSON.stringify(result))));
+  app.click('quick-roll');
+  app.submit('reference-roll-form',{choice:'DEX',extra:'disadvantage'},{id:'move-trade-blows'});
+  assert.deepEqual(calls.pop(),{dice:[4,4,4],sides:6,total:10,mod:2,omitted:0});
+  app.submit('quick-dice-form',{count:'2',sides:'20',modifier:'-1'});
+  assert.deepEqual(calls.pop(),{dice:[11,11],sides:20,total:21,mod:-1});
+  app.submit('spell-damage-form',{formula:'2d8+1',mode:'higher'});
+  assert.deepEqual(calls.pop(),{dice:[5,5],sides:8,total:11,mod:1,dropped:[5,5]});
+  app.submit('exchange',{weapon:'cane'},{total:'10'},{value:'maximum'});
+  app.click('quick-roll');
+  assert.equal(calls.length,0);
 });

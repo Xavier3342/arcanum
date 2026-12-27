@@ -1653,6 +1653,7 @@ function openReferenceRoll(id) {
 function rollReferenceSpec(spec) {
   if (!spec.singleDie) return resolveMoveRoll(spec);
   const dice = rollDice(1, 6);
+  window.animateDice?.({dice,sides:6,total:dice[0]});
   return {total: dice[0], dice, mod: 0};
 }
 
@@ -3350,7 +3351,9 @@ function damageRoll({count, sides, modifier, formula}, mode) {
   const first = pool();
   const second = mode === 'higher' || mode === 'lower' ? pool() : null;
   const chooseSecond = second && (mode === 'higher' ? second.total > first.total : second.total < first.total);
-  return {formula, modifier, mode, kept: chooseSecond ? second : first, dropped: chooseSecond ? first : second};
+  const kept=chooseSecond ? second : first, dropped=chooseSecond ? first : second;
+  if (mode !== 'minimum' && mode !== 'maximum') window.animateDice?.({...kept,sides,mod:modifier,dropped:dropped?.dice});
+  return {formula, modifier, mode, kept, dropped};
 }
 
 function damageResultContent(result, formula) {
@@ -3412,6 +3415,7 @@ function resolveMoveRoll({modifier, mode}) {
   const dice = rollDice(mode === 'normal' ? 2 : 3, 6);
   const omitted = mode === 'normal' ? null : dice.indexOf(mode === 'advantage' ? Math.min(...dice) : Math.max(...dice));
   const total = dice.reduce((sum, die, i) => i === omitted ? sum : sum + die, modifier);
+  window.animateDice?.({dice,sides:6,omitted,mod:modifier,total});
   return {dice, omitted, mod: modifier, total, outcome:total >= 10 ? 'hit' : total >= 7 ? 'partial' : 'miss'};
 }
 
@@ -3547,6 +3551,7 @@ function updateCustomDice(form, roll = false) {
       || !Number.isInteger(modifier) || modifier < diceBonusMin || modifier > diceBonusMax) return;
   const dice = roll ? rollDice(count, sides) : [];
   const total = dice.reduce((sum, die) => sum + die, modifier);
+  if (roll) window.animateDice?.({dice,sides,mod:modifier,total});
   customDice = {count, sides, modifier, dice, total};
   const popup = form.id === 'quick-dice-form';
   if (popup) render();
