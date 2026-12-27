@@ -159,9 +159,9 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
-    assert.equal(app.pulses.at(-1),2);
-    assert.equal(app.pulses.length,3);
-    assert.ok(app.pulses[0]>=3 && app.pulses[1]>=2);
+    assert.equal(app.pulses.at(-1),1);
+    assert.ok(charge ? app.pulses.length===3 : app.pulses.length>=2 && app.pulses.length<=4);
+    assert.ok(app.pulses.every(ms=>ms>0 && ms<=(charge?10:4)));
     assert.equal(app.timer().delay,1500);
   }
 });
@@ -188,7 +188,7 @@ test('only full charge flashes and vibrates, together, until release',()=>{
   assert.equal(button.dataset.beat,undefined);
 });
 test('contacts vary by throw and each tap coincides with a bounce or a separate stop',()=>{
-  const patterns=new Set();
+  const patterns=new Set(),counts=new Set();
   for(const start of [0,312,958,2301,7021]){
     const app=overlay(),times=[];
     app.time(start);
@@ -197,16 +197,16 @@ test('contacts vary by throw and each tap coincides with a bounce or a separate 
       app.progress.length=0;
       app.paint(start+time);
       if(app.pulses.length===times.length) continue;
-      const phase=[.43,.43,.68,.68,1,1][times.length];
-      assert.ok(app.progress.includes(phase));
+      assert.ok(app.progress.some(t=>t===.43 || t===.68 || (t>.56 && t<.59) || t===1));
       times.push(time);
     }
-    assert.equal(times.length,6);
-    assert.deepEqual(app.pulses.slice(-2),[2,2]);
-    assert.ok(times[5]-times[4]>=64);
+    counts.add(times.length);
+    assert.deepEqual(app.pulses.slice(-2),[1,1]);
+    assert.ok(times.at(-1)-times.at(-2)>=64);
     patterns.add(times.slice(0,4).join(','));
   }
   assert.ok(patterns.size>=4);
+  assert.ok(counts.size>1);
 });
 test('a full throw reaches the top edge and rebounds to the middle',()=>{
   const app=overlay();
@@ -242,9 +242,9 @@ test('each of three dice gets just one finishing tap with no extra rocking pulse
   const app=overlay();
   app.roll({dice:[4,3,2],sides:6,omitted:0});
   for(let time=0;time<850;time+=16) app.paint(time);
-  assert.equal(app.pulses.length,6);
+  const before=app.pulses.length;
   for(let time=850;time<1100;time+=16) app.paint(time);
-  assert.deepEqual(app.pulses.slice(6),[2,2,2]);
+  assert.deepEqual(app.pulses.slice(before),[1,1,1]);
 });
 test('three dice settle separately before the shared reveal',()=>{
   const app=overlay();

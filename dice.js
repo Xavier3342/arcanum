@@ -421,14 +421,18 @@
       }
       const lift1=.78+.44*random();
       const lift2=.68+.64*random();
-      return {first,second,stop,lift1,lift2};
+      // A normal throw may roll out immediately or skip once or twice.
+      const count=charge ? 2 : 1+Math.floor(random()*3);
+      const hits=[{phase:.43,at:first,ms:Math.round((3+5*charge)*lift1)}];
+      if(count===3){
+        const split=.54+.08*random();
+        hits.push({phase:.43+.25*split,at:first+(second-first)*split,ms:2});
+      }
+      if(count>1) hits.push({phase:.68,at:second,ms:Math.max(1,Math.round((2+3*charge)*lift2))});
+      return {first,second,stop,lift1,lift2,hits};
     });
-    const impacts=timelines.flatMap(({first,second,stop,lift1,lift2},index)=>[
-      ...(index<6 ? [
-        {at:first,ms:Math.round((4+9*charge)*lift1)},
-        {at:second,ms:Math.round((3+6*charge)*lift2)}
-      ] : []),
-      {at:stop,ms:2}
+    const impacts=timelines.flatMap(({hits,stop},index)=>[
+      ...(index<6 ? hits : []),{at:stop,ms:1}
     ]).sort((a,b)=>a.at-b.at);
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     let previous=-Infinity;
@@ -448,12 +452,13 @@
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop,rebound},i)=>{
-        const {first,second,stop:finish,lift1,lift2}=timelines[order[i]];
+        const {first,second,stop:finish,lift1,lift2,hits}=timelines[order[i]];
         const startAt=delay(i);
         // Show the actual contact pose on the frame that triggers its pulse.
         const contact=at=>previous<at && elapsed>=at && elapsed-at<45;
+        const impact=hits.find(hit=>contact(hit.at));
         const t=elapsed>=finish ? 1
-          : contact(first) ? .43 : contact(second) ? .68
+          : impact ? impact.phase
           : elapsed<first ? .43*Math.max(0,elapsed-startAt)/(first-startAt)
           : elapsed<second ? .43+.25*(elapsed-first)/(second-first)
           : .68+.32*(elapsed-second)/(finish-second);
@@ -461,7 +466,15 @@
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
         if(rebound) motion.dy*=Math.min(1,Math.max(0,(y-gap*.56)/r));
-        const lift=t<.43?4*t*(.43-t)*8*lift1:t<.68?4*(t-.43)*(.68-t)*(5+4*charge)*lift2:0;
+        let lift=0;
+        const arc=hits.findIndex(hit=>hit.phase>t);
+        if(arc===0) lift=4*t*(.43-t)*8*lift1;
+        if(arc>0){
+          const from=hits[arc-1].phase,to=hits[arc].phase;
+          const fraction=(t-from)/(to-from);
+          const peak=hits.length===2 ? .0625*(5+4*charge) : arc===1 ? .28 : .11;
+          lift=4*fraction*(1-fraction)*peak*lift2;
+        }
         let px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
         let py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
         const z=lift+motion.height;
