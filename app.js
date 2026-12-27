@@ -129,6 +129,7 @@ if(!db.characters.length){const c=fresh();db.characters.push(c);db.activeId=c.id
 if(!db.characters.some(c=>c.id===db.activeId))db.activeId=db.characters[0].id;
 let screen='sheet',magicFilter='All',toastTimer,saveTimer;
 let customDice = {count: 1, sides: 6, modifier: 0, dice: [], total: 0};
+let popupOnlyRoll = null;
 let rollType = 'move-cast-a-spell', sharedRollFields = {}, sharedRollResult = null;
 let castTrigger;
 let libraryTrigger;
@@ -803,24 +804,36 @@ ${infoCard('Available combinations',`<div class="cols-3" style="grid-template-co
     <button class="btn primary" data-action="spell-new">${ico('plus')} New spell</button></div>
   <div class="spellbook-scroll" tabindex="0" role="region" aria-label="Saved spells">${renderSpellList(c)}</div>
 </section>`)}</div>` + workspaceNav('magic');}
+function mainRollAllowed(id) {
+  return id !== 'custom' && (id !== 'move-cast-a-spell' || hasMagic(current()));
+}
 function playRollCard(popup = false) {
+  // A character can lose spell access while a spell roll is selected.
+  if (!mainRollAllowed(rollType)) {
+    rollType = 'move-trade-blows';
+    sharedRollFields = {};
+    sharedRollResult = null;
+  }
+  const local = popup && popupOnlyRoll;
+  const selected = local ? local.id : rollType;
+  const moves = popup ? coreRollMoves : coreRollMoves.filter(move => mainRollAllowed(move.id));
   const title = popup ? '' : '<div class="card-title"><h2>Dice roller</h2></div>';
   const picker = rollSelect('Roll type', `id="${popup ? 'quick-' : ''}dice-type"`,
-    coreRollMoves.map(({id, name}) => diceOption(id, rollType, name)).join('') + diceOption('custom', rollType, 'Custom dice'));
-  if (rollType === 'custom') {
+    moves.map(({id, name}) => diceOption(id, selected, name)).join('') + (popup ? diceOption('custom', selected, 'Custom dice') : ''));
+  if (selected === 'custom') {
     return `<section class="${popup ? '' : 'card '}play-roll-card">${title}
-      ${diceResultPanel(popup ? 'quick-dice-result' : 'play-roll-result', customDiceResult(customDice))}
+      ${diceResultPanel('quick-dice-result', customDiceResult(customDice))}
       ${picker}
-      <form id="${popup ? 'quick-dice-form' : 'play-custom-dice-form'}" class="quick-dice-form">
+      <form id="quick-dice-form" class="quick-dice-form">
         ${dicePoolControls(customDice)}
         <button type="submit" data-roll-charge title="Hold for more momentum" class="btn primary btn-wide">${ico('dice')} Roll dice</button>
       </form>
     </section>`;
   }
   return `<section class="${popup ? '' : 'card '}play-roll-card">
-    ${title}${referenceRollForm(referenceById.get(rollType), {
+    ${title}${referenceRollForm(referenceById.get(selected), {
       prefix: popup ? 'reference-roll' : 'play-roll',
-      picker, fields: {mag: '0', ...sharedRollFields}, result: sharedRollResult,
+      picker, fields: {mag: '0', ...(local ? local.fields : sharedRollFields)}, result: local ? local.result : sharedRollResult,
     })}
   </section>`;
 }
@@ -1704,7 +1717,11 @@ function updateReferenceRoll(form, roll = false) {
     outcome.hidden = !outcome.innerHTML;
     outcome.scrollTop = 0;
     const quickPopup = document.getElementById('modal').dataset.view === 'quick-roll';
-    if (onPage || quickPopup) {
+    if (quickPopup && popupOnlyRoll && !onPage) {
+      popupOnlyRoll.fields = Object.fromEntries(data);
+      popupOnlyRoll.result = result;
+    } else if (onPage || quickPopup) {
+      popupOnlyRoll = null;
       sharedRollFields = Object.fromEntries(data);
       sharedRollResult = result;
       if (quickPopup && screen === 'play') render();
@@ -2266,6 +2283,7 @@ function createCharacter(data) {
 function resetCharacterTools() {
   const c = currentCharacter();
   toolOwner = c.id + ':' + c.className;
+  popupOnlyRoll = null;
   rollType = c.className === 'Wizard' ? 'move-cast-a-spell' : 'move-trade-blows';
   pathClassFilter = ''; pathOnly = ''; growthSection = 'paths';
   selectedSection.play = 'roll';
@@ -3597,10 +3615,7 @@ function updateCustomDice(form, roll = false) {
   const total = dice.reduce((sum, die) => sum + die, modifier);
   revealRoll(form, roll ? {dice,sides,mod:modifier,total} : null, () => {
     customDice = {count, sides, modifier, dice, total};
-    const popup = form.id === 'quick-dice-form';
-    if (popup) render();
-    document.getElementById(popup ? 'quick-dice-result' : 'play-roll-result').innerHTML = customDiceResult(customDice);
-    if (roll && !popup) window.scrollTo({top: 0, behavior: 'instant'});
+    document.getElementById('quick-dice-result').innerHTML = customDiceResult(customDice);
   });
 }
 function spellModal(id){const c=current(),sp=c.spells.find(x=>x.id===id)||{id:'',name:'',verb:availableVerbs(c)[0]||'Cloak',sub:availableSubs(c)[0]||'Sights and/or sounds',category:'Utility',mag:'?',effect:'',note:''};const verbs=[...new Set([...SCHOOLS.flatMap(s=>s.verbs),...PATHS.flatMap(p=>p.extra)])];const subs=SCHOOLS.map(s=>s.sub);modal(id?'Edit spell':'Create a spell',`<form id="spell-form" data-id="${esc(sp.id)}"><div class="field-grid"><label class="full"><span class="field-label">Spell name</span><input name="name" class="input" required maxlength="100" value="${esc(sp.name)}" placeholder="e.g. Windstep"/></label><label><span class="field-label">Verb</span><select name="verb">${opts(verbs,sp.verb)}</select></label><label><span class="field-label">Substance</span><select name="sub">${opts(subs,sp.sub)}</select></label><label><span class="field-label">Category</span><select name="category">${opts(spellCategories,spellCategory(sp))}</select></label><label><span class="field-label">Magnitude (GM-approved)</span><select name="mag">${opts(['?','0','1','2','3','4','5+'],sp.mag)}</select></label><div class="full">${damageDiceControls('damage', spellDamageFormula(sp), 'This spell deals damage')}</div><label class="full"><span class="field-label">Desired effect</span><textarea name="effect" required placeholder="Describe what you want this spell to do...">${esc(sp.effect)}</textarea></label><label class="full"><span class="field-label">GM ruling / limits</span><textarea name="note" placeholder="Range, duration, narrative limits, approvals...">${esc(sp.note)}</textarea></label></div><div class="modal-actions">${id?`<button type="button" class="btn danger" data-action="spell-delete" data-id="${esc(id)}">${ico('delete')} Delete</button>`:''}<button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">${ico('save')} Save spell</button></div></form><p class="footnote">You can draft a future spell even if its school is not currently prepared. Unavailable spells are labeled in the spellbook.</p>`);}
@@ -4110,11 +4125,20 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');
 document.addEventListener('change',e=>{const a=e.target;
 if(a.id==='mobile-age-picker')chooseAlwynAge(a.value, true);
 if (a.id === 'dice-type' || a.id === 'quick-dice-type') {
-  if (a.value === rollType || (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value))) return;
-  rollType = a.value;
-  sharedRollFields = {extra: sharedRollFields.extra};
-  sharedRollResult = null;
-  if (screen === 'play') render();
+  const popup = a.id === 'quick-dice-type';
+  if (a.value !== 'custom' && !coreRollMoves.some(entry => entry.id === a.value)) return;
+  if (!mainRollAllowed(a.value)) {
+    if (!popup) return;
+    popupOnlyRoll = {id: a.value, fields: {}, result: null};
+  } else {
+    popupOnlyRoll = null;
+    if (a.value !== rollType) {
+      rollType = a.value;
+      sharedRollFields = {extra: sharedRollFields.extra};
+      sharedRollResult = null;
+      if (screen === 'play') render();
+    }
+  }
   if (a.id === 'quick-dice-type') {
     document.getElementById('quick-roll-panel-roll').innerHTML = playRollCard(true);
     document.getElementById('modal-content').scrollTop = 0;
@@ -4135,7 +4159,7 @@ if (a.id === 'rules-family' && screen === 'play') {
   playRulesFamily = a.value;
   document.getElementById('rules-results').innerHTML = rulesResults();
 }
-if (['quick-dice-form', 'play-custom-dice-form'].includes(a.form?.id)) updateCustomDice(a.form);
+if (a.form?.id === 'quick-dice-form') updateCustomDice(a.form);
 if (a.form?.id === 'attribute-roll-form') updateAttributeRoll(a.form);
 if (['reference-roll-form', 'play-roll-form'].includes(a.form?.id)) updateReferenceRoll(a.form);
 if(a.closest?.('[data-dice-builder]'))updateDamageDice(a);
@@ -4217,7 +4241,7 @@ if (['reference-roll-form', 'play-roll-form'].includes(e.target.id)) {
   updateReferenceRoll(e.target, true);
   return;
 }
-if (e.target.id === 'spell-cast-form' || ['quick-dice-form', 'play-custom-dice-form'].includes(e.target.id)) {
+if (e.target.id === 'spell-cast-form' || e.target.id === 'quick-dice-form') {
   e.preventDefault();
   if (e.target.id === 'spell-cast-form') updateSpellCast(e.target, true);
   else updateCustomDice(e.target, true);

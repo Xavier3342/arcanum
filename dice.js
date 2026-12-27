@@ -124,12 +124,14 @@
       const y=center[1]+u*right[1]+v*up[1];
       const z=center[2]+u*right[2]+v*up[2];
       // Blend the outer wisps with a sample along the same ray towards the core.
-      const mist=.64*vein(x,y,z,phase)+.36*vein(.54*x,.54*y,.54*z,phase);
+      // Pool light in the dense wisps and let the gaps fall into deep resin.
+      const density=.64*vein(x,y,z,phase)+.36*vein(.54*x,.54*y,.54*z,phase);
+      const mist=Math.min(1.05,.025+1.24*density*density);
       const grain=random(),dust=grain>.991 ? 1.65 : grain>.93 ? .7 : grain*.18;
       const glow=mist*(.44+grain*.38+dust*1.5);
       const at=4*(j*n+i);
       for(let k=0;k<3;k++){
-        image.data[at+k]=base[k]+(body[k]-base[k])*(.28+.57*mist)+
+        image.data[at+k]=base[k]+(body[k]-base[k])*(.065+.74*mist)+
           (flash[k]-body[k]*.65)*glow+mist*dust*87;
       }
       image.data[at+3]=255;
@@ -347,9 +349,9 @@
       ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
       ctx.strokeStyle='rgba('+flash.join(',')+','+(die.glitter ? .08+.14*light : .35)+')';ctx.lineWidth=.72;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
-      const gloss=Math.max(0,dot(n,half))**10;
-      sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
-      sheen.addColorStop(.6,'rgba(220,241,255,'+(.01+gloss*.055)+')');
+      const gloss=Math.max(0,dot(n,half))**18;
+      sheen.addColorStop(0,'rgba(248,253,255,'+(.008+gloss*.105)+')');
+      sheen.addColorStop(.43,'rgba(220,241,255,'+(.001+gloss*.008)+')');
       sheen.addColorStop(1,'rgba(2,0,10,.23)');
       ctx.fillStyle=sheen;ctx.fill();
       if(facing>.09){

@@ -612,7 +612,10 @@ test('Play tools and the top bar share move choices, inputs, and outcomes', () =
   const options = (html, id) => html.match(new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)<\\/select>`))[1];
   app.click('quick-roll');
   const content = () => app.element('modal-content').innerHTML;
-  assert.equal(options(app.screen(), 'dice-type'), options(content(), 'quick-dice-type'));
+  const main = options(app.screen(), 'dice-type');
+  assert.match(main, /move-cast-a-spell/);
+  assert.doesNotMatch(main, /value="custom"/);
+  assert.equal(options(content(), 'quick-dice-type').split('<option value="custom"')[0], main);
   app.click('close-modal');
   app.change('', {id: 'dice-type', value: 'move-defy-danger'});
   assert.match(app.screen(), /Choose a stat/);
@@ -625,9 +628,12 @@ test('Play tools and the top bar share move choices, inputs, and outcomes', () =
   app.submit('reference-roll-form', {source: 'INT', mag: '1', extra: 'normal'}, {id: 'move-cast-a-spell'});
   app.click('close-modal');
   assert.match(app.screen(), /name="mag".*value="1" selected>1<.*Full success/s);
-  app.change('', {id: 'dice-type', value: 'custom'});
-  app.submit('play-custom-dice-form', {count: '2', sides: '4', modifier: '1'});
-  assert.match(app.element('play-roll-result').innerHTML, /class="dice-result">7</);
+  app.click('quick-roll');
+  app.change('', {id: 'quick-dice-type', value: 'custom'});
+  app.submit('quick-dice-form', {count: '2', sides: '4', modifier: '1'});
+  assert.match(app.element('quick-dice-result').innerHTML, /class="dice-result">7</);
+  app.click('close-modal');
+  assert.match(app.screen(), /name="mag".*value="1" selected>1<.*Full success/s);
   app.click('quick-roll');
   assert.match(content(), /class="dice-result">7</);
 });
@@ -1044,6 +1050,27 @@ function bardApp(str = 1, dex = 2) {
     ]});
   return openApp({activeId:c.id, characters:[c]}, () => 0.5);
 }
+
+test('a noncaster can use both popup-only rolls without replacing the main move',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'play'});
+  app.change('',{id:'dice-type',value:'move-defy-danger'});
+  const picker=()=>app.screen().match(/<select id="dice-type"[^>]*>([\s\S]*?)<\/select>/)[1];
+  assert.doesNotMatch(picker(), /move-cast-a-spell|value="custom"/);
+  app.click('quick-roll');
+  const html=app.element('modal-content').innerHTML;
+  assert.match(html,/move-cast-a-spell/);
+  assert.match(html,/value="custom"/);
+  app.change('',{id:'quick-dice-type',value:'move-cast-a-spell'});
+  app.submit('reference-roll-form',{source:'INT',mag:'0',extra:'normal'},{id:'move-cast-a-spell'});
+  app.click('close-modal');
+  app.click('nav',{screen:'play'});
+  assert.match(picker(), /value="move-defy-danger" selected/);
+  assert.doesNotMatch(app.screen(),/name="mag"|id="quick-dice-form"/);
+  app.click('class-path',{path:'Bard::dabbler'});
+  app.click('class-move',{path:'Bard::dabbler',move:'Bard::dabbler::a-kind-of-magic'});
+  assert.match(picker(), /move-cast-a-spell/);
+});
 
 test('noncasters start on Trade Blows and gain Spellbook from actual magic access', () => {
   for (const [str,dex,value] of [[1,2,'DEX'],[2,0,'STR'],[1,1,'']]) {
