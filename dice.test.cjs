@@ -116,12 +116,9 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   app.reduce();
   assert.equal(app.roll(roll),undefined);
 });
-test('acrylic texture transmits the background and concentrates pigment at the center',()=>{
+test('the acrylic core stays opaque over interface text',()=>{
   const app=overlay();
   app.roll({dice:[4],sides:6});
   const alpha=app.texture().filter((_,i)=>i%4===3);
-  const side=Math.sqrt(alpha.length);
-  assert.ok(alpha.every(a=>a>0 && a<255));
-  assert.ok(alpha[0]<70);
-  assert.ok(alpha[(side+1)*side/2]>alpha[0]+70);
+  assert.ok(alpha.length>0 && alpha.every(a=>a===255));
 });

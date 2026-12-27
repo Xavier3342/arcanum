@@ -111,11 +111,10 @@
       const glow=depth*mist*(.5+grain*.42+dust*1.65);
       const at=4*(y*n+x);
       for(let j=0;j<3;j++){
-        image.data[at+j]=base[j]+(body[j]-base[j])*(.38+.57*depth)+
-          (flash[j]-body[j]*.65)*glow+depth*dust*86;
+        image.data[at+j]=base[j]+(body[j]-base[j])*(.15+.62*depth)+
+          (flash[j]-body[j]*.65)*glow+depth*dust*60;
       }
-      // Clear outer shell, denser pigment and bright particles in the core.
-      image.data[at+3]=255*Math.min(.94,.15+.37*depth+.25*glow+.29*dust*depth);
+      image.data[at+3]=255;
     }
     g.putImageData(image,0,0);
     return tile;
@@ -198,10 +197,10 @@
     const {rotate}=pose;
     const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
-    const {body,flash,ink}=colors;
+    const {base,body,flash,ink}=colors;
     const drift=rotate([.08,-.06,.13]);
     const coreRadius=r*(die.sides===6 ? .86 : 1.08);
-    const tint=(rgb,alpha)=>'rgba('+rgb.join(',')+','+alpha+')';
+    const dark='rgb('+base.join(',')+')';
     const key=[-.48,-.63,.61];
     const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
     function path(points){
@@ -210,14 +209,12 @@
       ctx.closePath();
     }
     ctx.lineJoin='round';
-    // Let the UI show through. Only the far edges catch light inside the shell.
-    ctx.lineWidth=Math.max(.6,r*.014);
+    // Seal antialiasing seams between the rounded facets.
+    const outline=die.points.map(p=>view(rotate(p).map(x=>x*die.shrink)));
+    ctx.strokeStyle=dark;ctx.lineWidth=r*die.bevel*1.91;
+    ctx.fillStyle=dark;
     for(const face of die.faces) {
-      const normal=rotate(face.n);
-      if(visible(normal)>=0) continue;
-      path(face.rim.map(v=>view(rotate(v.p))));
-      ctx.strokeStyle=tint(flash,(die.sides===6 ? .16 : .045)*Math.abs(normal[2]));
-      ctx.stroke();
+      path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
     }
     for(const patch of die.patches){
       const n=rotate(patch.normal);
@@ -226,12 +223,9 @@
       const light=Math.max(0,dot(n,half));
       const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
       const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
-      const grazing=1-Math.min(1,Math.abs(visible(n)));
-      const reflection=glint+148*grazing**6;
-      const edge=body.map((c,j)=>c*.62+flash[j]*(.32+.27*diffuse)+reflection*.85);
+      const col='rgb('+base.map((c,j)=>c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400)).join(',')+')';
       path(patch.vertices.map(v=>view(rotate(v.p))));
-      ctx.fillStyle=tint(edge,Math.min(.9,.32+reflection*.0028));
-      ctx.fill();
+      ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.6;ctx.fill();ctx.stroke();
     }
     for(const face of die.faces){
       const n=rotate(face.n),facing=visible(n);
@@ -251,13 +245,13 @@
       ctx.rotate(die.spin+drift[0]*2);
       ctx.drawImage(colors.tile,-coreRadius,-coreRadius,2*coreRadius,2*coreRadius);
       ctx.restore();
-      ctx.fillStyle=tint(body,.11+.14*(1-Math.min(1,facing)));ctx.fill();
-      ctx.strokeStyle=tint(flash,.35+.33*light);ctx.lineWidth=1.15;ctx.stroke();
+      ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
+      ctx.strokeStyle='rgba('+flash.join(',')+',.35)';ctx.lineWidth=.95;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
       sheen.addColorStop(.6,'rgba(220,241,255,'+(.01+gloss*.055)+')');
-      sheen.addColorStop(1,tint(flash,.14));
+      sheen.addColorStop(1,'rgba(2,0,10,.23)');
       ctx.fillStyle=sheen;ctx.fill();
       if(facing>.09){
         ctx.transform(u[0]/r,u[1]/r,v[0]/r,v[1]/r,cx,cy);
@@ -331,10 +325,9 @@
           const radius=r*(contact ? .84 : 1.04+lift*.38);
           const x=r*(contact?0:.29*z),y=r*(contact?0:.42*z);
           const shadow=ctx.createRadialGradient(x,y,0,x,y,radius);
-          const opacity=(contact ? .29 : .36)/(1+lift*(contact?15:1.6));
-          shadow.addColorStop(0,'rgba(0,0,0,'+opacity*.2+')');
+          const opacity=(contact ? .97 : .73)/(1+lift*(contact?15:1.6));
+          shadow.addColorStop(0,'rgba(0,0,0,'+opacity+')');
           shadow.addColorStop(.54,'rgba(0,0,0,'+opacity*.72+')');
-          shadow.addColorStop(.74,'rgba('+colors.body.join(',')+','+opacity*.42+')');
           shadow.addColorStop(1,'rgba(0,0,0,0)');
           ctx.fillStyle=shadow;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
         }
