@@ -1199,23 +1199,34 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 .graph-viewport:active {cursor:grabbing}
 .node-map {position:absolute;left:50%;top:50%;width:0;height:0;transform-origin:0 0}
 .node-map svg {display:block;max-width:none;position:absolute;left:0;top:0;overflow:visible;pointer-events:none;stroke:var(--accent);stroke-width:1.7}
-.node-map line {opacity:.55}
-.node-map .indirect {stroke:var(--muted);stroke-dasharray:5 5;opacity:.42}
-.node-map .cross {stroke:var(--muted);opacity:.7}
-.node-map .return {opacity:1;stroke-width:3}
+.node-map .spoke,.node-map .return {stroke-width:2.6;opacity:.95;vector-effect:non-scaling-stroke}
+.node-map .indirect {stroke:var(--muted);stroke-dasharray:5 5;opacity:.28}
+.node-map .cross {stroke:var(--muted);opacity:.5}
+.node-map .return {opacity:1;stroke-width:3.2}
 .graph-node {
-  position:absolute;transform:translate(-50%,-50%);width:144px;height:78px;touch-action:none;
-  background:var(--surface-2);color:var(--text);border-radius:15px;border:1px solid var(--line);
-  font:inherit;font-size:14px;line-height:1.15;cursor:pointer;padding:5px 7px;overflow-wrap:anywhere;
+  position:absolute;transform:translate(-50%,-50%);width:132px;min-height:54px;touch-action:none;
+  background:var(--surface-2);color:var(--text);border-radius:12px;border:1px solid var(--line);
+  font:inherit;font-size:14px;line-height:1.15;cursor:pointer;padding:4px 5px;overflow-wrap:anywhere;
   box-shadow:0 3px 10px #0002;
 }
-.graph-node small {display:block;color:var(--accent);margin-bottom:3px;font-size:12px}
-.graph-node span {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.graph-node[data-role="secondary"] {width:126px;height:70px;opacity:.7;font-size:13px}
-.graph-node[data-role="previous"] {border-color:var(--accent);background:var(--surface-3)}
+.graph-node small {display:block;color:var(--accent);margin-bottom:2px;font-size:12px}
+.graph-node span {text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.graph-node[data-role="secondary"] {width:116px;min-height:48px;opacity:.48;font-size:13px;box-shadow:none}
+.graph-node:is([data-role="direct"],[data-role="previous"]) {
+  background:color-mix(in srgb,var(--accent) 12%,var(--surface-2));
+  border:2px solid color-mix(in srgb,var(--accent) 80%,var(--surface-2));
+}
+.graph-node:is([data-role="direct"],[data-role="previous"]) span {font-weight:650}
 .graph-node[data-role="previous"] small:before {content:"← "}
-.graph-node[data-role="center"] {background:var(--surface-3);border:2px solid var(--accent);box-shadow:0 0 0 5px var(--accent-glow);font-weight:700}
-.graph-node:is(:hover,:focus-visible) {opacity:1;border-color:var(--accent)}
+.graph-node[data-role="center"] {
+  background:var(--accent);color:var(--on-accent);border:2px solid var(--accent);
+  box-shadow:0 0 0 5px var(--accent-glow);font-weight:750;
+}
+.graph-node[data-role="center"] small {color:inherit}
+.graph-node:is(:active,:focus-visible) {opacity:1;border-color:var(--accent)}
+@media(hover:hover) {
+  .graph-node:hover {opacity:1;border-color:var(--accent)}
+}
 .graph-stage, .graph-stage * {
   -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
 }
@@ -1229,7 +1240,8 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 .graph-controls {gap:5px}
 .graph-controls .icon-btn {width:42px;height:42px}
 .graph-key {color:var(--muted);font-size:12px;gap:6px 14px;flex-wrap:wrap}
-.graph-key span:before {content:"";display:inline-block;width:17px;border-top:2px solid var(--accent);margin:0 6px 3px 0}
+.graph-key span:first-child {color:var(--accent);font-weight:650}
+.graph-key span:before {content:"";display:inline-block;width:17px;border-top:3px solid var(--accent);margin:0 6px 3px 0}
 .graph-key span+span:before {border-top:2px dashed var(--muted)}
 .graph-hint {text-align:center;line-height:1.45;font-size:12px}
 @media(max-height:540px) {

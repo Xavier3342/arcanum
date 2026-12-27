@@ -2818,7 +2818,12 @@ function layoutGraph(center,peers,entries,previous,angle){
       }
     }
   }
+  // Keep room for three lines of title while closing up the gaps around shorter cards.
   const nodes=[...secondary,...direct,origin],edges=[];
+  for(const node of nodes){
+    node.x=Math.round(node.x*.92);
+    node.y=Math.round(node.y*.89);
+  }
   nodes.forEach((a,i)=>{
     for(const b of nodes.slice(i+1)){
       if(!connected(a.item,b.item)) continue;
@@ -2832,7 +2837,7 @@ function layoutGraph(center,peers,entries,previous,angle){
 
 function graphFit(nodes,width,height,overview=false){
   const xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y);
-  const left=Math.min(...xs)-74,right=Math.max(...xs)+74;
+  const left=Math.min(...xs)-68,right=Math.max(...xs)+68;
   const top=Math.min(...ys)-42,bottom=Math.max(...ys)+42;
   const w=overview?right-left:2*Math.max(right,-left);
   const h=overview?bottom-top:2*Math.max(bottom,-top);
@@ -2939,7 +2944,7 @@ function mountGraph(viewport,layout,old,oldCamera){
       coords.set(node,{x,y});
       cards[i].style.left=x+'px';
       cards[i].style.top=y+'px';
-      cards[i].style.opacity=t===1?'':String(start.opacity+((node.role==='secondary' ? .7 : 1)-start.opacity)*t);
+      cards[i].style.opacity=t===1?'':String(start.opacity+((node.role==='secondary' ? .48 : 1)-start.opacity)*t);
     });
     layout.edges.forEach(({a,b},i)=>{
       const line=lines[i],p=coords.get(a),q=coords.get(b);
@@ -2953,7 +2958,7 @@ function mountGraph(viewport,layout,old,oldCamera){
       const same=prior.get(n.item.id);
       const start=same || prior.get(n.parent) || prior.get(graphCenter) || old.origin;
       starts.set(n,{x:(start.x*oldCamera.z+oldCamera.x-graphCamera.x)/graphCamera.z,
-        y:(start.y*oldCamera.z+oldCamera.y-graphCamera.y)/graphCamera.z,opacity:same?.role==='secondary' ? .7 : same ? 1 : 0});
+        y:(start.y*oldCamera.z+oldCamera.y-graphCamera.y)/graphCamera.z,opacity:same?.role==='secondary' ? .48 : same ? 1 : 0});
     }
     for(const n of old.nodes){
       if(layout.nodes.some(next=>next.item.id===n.item.id)) continue;
