@@ -149,14 +149,15 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     if(!prevented) button.form.requestSubmit(button);
     assert.equal(count,1);
     app.pulses.length=0;
-    const duration=hold===90?850:hold===480?935:1020;
-    app.paint(hold+duration*.40);
+    const duration=850, charge=hold===90?0:hold===480?.5:1;
+    const second=.68-.06*charge;
+    app.paint(hold+duration*.25);
     assert.deepEqual(app.pulses,[]);
-    for(const hit of [.43,.68,.87]) app.paint(hold+Math.ceil(duration*hit));
+    for(const hit of [.43-.15*charge,second,second+(1-second)*(.19/.32)]) app.paint(hold+Math.ceil(duration*hit));
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
-    if(hold===90) { assert.deepEqual(app.pulses,[7,4]); continue; }
+    if(hold===90) { assert.deepEqual(app.pulses,[7,6,5,4]); continue; }
     assert.equal(app.pulses.length,4);
     assert.ok(app.pulses[0]>app.pulses[1] && app.pulses[1]>app.pulses[2] && app.pulses[2]>app.pulses[3]);
     assert.equal(app.timer().delay,1500);
@@ -171,4 +172,22 @@ test('pointer cancellation clears the charge display and stops hold pulses',()=>
   app.events.pointercancel();
   assert.equal(button.dataset.charge,undefined);
   assert.equal(app.canvas(),undefined);
+});
+test('only full charge flashes and vibrates, together, until release',()=>{
+  const app=overlay(),button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}}};
+  app.events.pointerdown({target:{closest:()=>button},pointerId:1,isPrimary:true,button:0});
+  for(const ms of [200,450,799,800,885,970]){
+    app.time(ms);
+    app.paint(ms);
+    assert.equal(Boolean(button.dataset.beat),ms===800 || ms===970);
+    assert.equal(app.pulses.length,ms<800?0:ms<970?1:2);
+  }
+  app.events.pointercancel();
+  assert.equal(button.dataset.beat,undefined);
+});
+test('both dice make light contact on each bounce',()=>{
+  const app=overlay();
+  app.roll({dice:[3,5],sides:6});
+  for(let time=0;time<920;time+=16) app.paint(time);
+  assert.deepEqual(app.pulses,[7,7,6,6,5,5,4,4]);
 });

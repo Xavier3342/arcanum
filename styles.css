@@ -1219,15 +1219,14 @@ button[data-roll-charge] {
   user-select:none;
 }
 button[data-roll-charge][data-charge] {
-  animation:roll-pulse 420ms ease-in-out infinite;
+  transform:translateY(calc(4px * var(--draw))) scaleX(calc(1 - .045 * var(--draw)));
+  box-shadow:0 0 calc(15px * var(--draw)) var(--accent), inset 0 0 calc(10px * var(--draw)) var(--fade);
 }
-button[data-roll-charge][data-charge="fast"] { animation-duration:290ms; }
-button[data-roll-charge][data-charge="full"] { animation-duration:170ms; }
-@keyframes roll-pulse {
-  0%,100% { box-shadow:0 0 4px var(--accent-glow); }
-  50% { box-shadow:0 0 16px var(--accent), inset 0 0 12px var(--fade); filter:brightness(1.1); }
+button[data-roll-charge][data-beat] {
+  box-shadow:0 0 22px var(--accent), inset 0 0 16px var(--fade);
+  filter:brightness(1.12);
 }
 @media (prefers-reduced-motion:reduce) {
-  button[data-roll-charge][data-charge] { animation:none; box-shadow:0 0 8px var(--accent); }
+  button[data-roll-charge][data-charge] { transform:none; filter:none; box-shadow:0 0 8px var(--accent); }
   button[data-roll-charge][data-charge="full"] { outline:2px solid var(--fade); }
 }

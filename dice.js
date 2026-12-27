@@ -178,8 +178,8 @@
     const settle=Math.min(1,Math.max(0,(t-.68)/.19));
     const rock=Math.max(0,(t-.87)/.13);
     const tip=die.sides===6?tau/4:1.02;
-    const ax=-tip*(1-settle)-(tau*(1.1+.9*charge)+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
-    const ay=die.direction*remaining**1.6*(4.3+2*charge);
+    const ax=-tip*(1-settle)-(tau*(1.1+1.85*charge)+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
+    const ay=die.direction*remaining**1.6*(4.3+4*charge);
     const az=yaw+die.direction*remaining**1.7*2.4;
     const [a,b,c,d,e,f]=[Math.cos(ax),Math.sin(ax),Math.cos(ay),Math.sin(ay),Math.cos(az),Math.sin(az)];
     function rotate([x,y,z]){
@@ -284,6 +284,8 @@
     if(!held) return;
     cancelAnimationFrame(held.frame);
     delete held.button.dataset.charge;
+    delete held.button.dataset.beat;
+    held.button.style.removeProperty('--draw');
     held=null;
   }
   function chargeFrame(){
@@ -292,13 +294,19 @@
     const ms=performance.now()-h.start;
     const level=powerFor(ms);
     if(level>0){
-      h.button.dataset.charge=level===1 ? 'full' : level>.48 ? 'fast' : 'start';
-      if(ms>=h.next || level===1){
-        pulse(level===1 ? 25 : 9);
-        h.next=ms+220-110*level;
-      }
+      h.button.style.setProperty('--draw',String(level));
+      h.button.dataset.charge=level===1 ? 'full' : 'drawing';
     }
-    if(level<1) h.frame=requestAnimationFrame(chargeFrame);
+    // Drive both cues from the same frame so they stay in phase.
+    if(level===1){
+      if(ms>=h.next){
+        h.button.dataset.beat='on';
+        pulse(16);
+        h.next=ms+170;
+        h.off=ms+80;
+      } else if(ms>=h.off) delete h.button.dataset.beat;
+    }
+    h.frame=requestAnimationFrame(chargeFrame);
   }
   const rollButton=e=>e.target.closest?.('button[data-roll-charge]:enabled');
   document.addEventListener?.('pointerdown',e=>{
@@ -308,16 +316,16 @@
     const button=rollButton(e);
     if(!button || ['minimum','maximum'].includes(button.form?.elements?.mode?.value)) return;
     button.setPointerCapture?.(e.pointerId);
-    held={button,id:e.pointerId,start:performance.now(),next:tapTime};
+    held={button,id:e.pointerId,start:performance.now(),next:maxHold};
     chargeFrame();
   },true);
   document.addEventListener?.('contextmenu',e=>{if(rollButton(e)) e.preventDefault()},true);
   document.addEventListener?.('pointerup',e=>{
     if(held?.id!==e.pointerId) return;
     const {button,start}=held;
+    clearHold();
     const now=performance.now(),box=button.getBoundingClientRect();
     const inside=e.clientX>=box.left && e.clientX<=box.right && e.clientY>=box.top && e.clientY<=box.bottom;
-    clearHold();
     const level=powerFor(now-start);
     if(inside && !level) return; // Normal taps use the native click.
     released={button,now};
@@ -371,15 +379,24 @@
       onLand?.();
     }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
-    const duration=850+charge*170;
+    const duration=850;
+    // Shorten the launch and spend the extra time on the rebound.
+    const first=.43-.15*charge, second=.68-.06*charge;
+    function phase(u){
+      if(!charge) return u;
+      if(u<first) return .43*u/first;
+      if(u<second) return .43+.25*(u-first)/(second-first);
+      return .68+.32*(u-second)/(1-second);
+    }
     const delay=i=>Math.min(i,5)*42;
     const land=duration+delay(values.length-1);
     // Match the falls, final edge pivot and settling rock. Merge nearby
     // contacts into a single pulse on slow frames or large throws.
-    const impacts=charge===0 ? [{at:duration*.43,ms:7},{at:land,ms:4}] : pieces.slice(0,6).flatMap((_,i)=>
-      [[.43,24],[.68,16],[.87,11],[1,7]].map(([at,ms])=>
-        ({at:at*duration+delay(i),ms:Math.round(ms*(1+.45*charge))}))).sort((a,b)=>a.at-b.at);
-    let lastPulse=-Infinity;
+    const hits=[first,second,second+(1-second)*(.19/.32),1];
+    const impacts=pieces.slice(0,6).flatMap((_,i)=>hits.map((at,k)=>({
+      at:at*duration+delay(i),
+      ms:Math.round([7,6,5,4][k]+charge*[28,17,11,6][k])
+    }))).sort((a,b)=>a.at-b.at);
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     function paint(now) {
       try { drawFrame(now); }
@@ -393,20 +410,17 @@
         const hit=impacts.shift();
         if(elapsed-hit.at<65) strength=Math.max(strength,hit.ms);
       }
-      if(strength && elapsed-lastPulse>=35 && !document.hidden){
-        pulse(strength);
-        lastPulse=elapsed;
-      }
+      if(strength && !document.hidden && !held) pulse(strength);
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop},i)=>{
-        const t=Math.max(0,Math.min(1,(elapsed-delay(i))/duration));
+        const t=phase(Math.max(0,Math.min(1,(elapsed-delay(i))/duration)));
         const motion=pose(die,t,charge);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
-        const lift=(1+.5*charge)*(t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*5:0);
+        const lift=(1+1.25*charge)*(t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*(5+4*charge):0);
         const px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
-        const py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
+        const py=y+approach**(1+.85*charge)*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
         const camera=[(width/2-px)*.046/r,.15+(height/2-py)*.046/r].map(v=>Math.max(-.29,Math.min(.29,v)));
         ctx.save();
         ctx.translate(px,py);
