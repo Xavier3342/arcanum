@@ -5,7 +5,21 @@ const source=require('node:fs').readFileSync(require.resolve('./dice.js'),'utf8'
 
 function overlay(){
   let now=0;
-  const events={},pulses=[],positions=[],progress=[];
+  const events={},pulses=[],positions=[],progress=[],patterns=[];
+  let scheduled=[];
+  function vibrate(pattern){
+    scheduled=[];
+    if(!Array.isArray(pattern)){
+      if(pattern) pulses.push(pattern);
+      return;
+    }
+    patterns.push(pattern);
+    let at=now;
+    for(let i=0;i<pattern.length;i++){
+      if(i%2===0 && pattern[i]) scheduled.push({at,ms:pattern[i]});
+      at+=pattern[i];
+    }
+  }
   let frame,timer,canvas,texture,reduced=false;
   const faces=[];
   const ctx=new Proxy({globalAlpha:1,translate(x,y){positions.push([x,y])},createLinearGradient:()=>({addColorStop(){}}),
@@ -15,13 +29,16 @@ function overlay(){
     {get:(obj,key)=>obj[key]??(()=>{})});
   const env={progress,performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
     getComputedStyle:()=>({getPropertyValue:()=>'#ffffff'}),
-    window:{navigator:{vibrate:ms=>pulses.push(ms)},matchMedia:()=>({matches:reduced})},
+    window:{navigator:{vibrate},matchMedia:()=>({matches:reduced})},
     document:{addEventListener:(name,fn)=>events[name]=fn,createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
   vm.runInNewContext(source.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  return {patterns,progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>{
+      while(scheduled.length && scheduled[0].at<=ms) pulses.push(scheduled.shift().ms);
+      frame(ms);
+    },faces,
     texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -159,7 +176,7 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
-    assert.equal(app.pulses.at(-1),1);
+    assert.equal(app.pulses.at(-1),2);
     assert.ok(charge ? app.pulses.length===3 : app.pulses.length>=2 && app.pulses.length<=4);
     assert.ok(app.pulses.every(ms=>ms>0 && ms<=(charge?10:4)));
     assert.equal(app.timer().delay,1500);
@@ -201,7 +218,7 @@ test('contacts vary by throw and each tap coincides with a bounce or a separate 
       times.push(time);
     }
     counts.add(times.length);
-    assert.deepEqual(app.pulses.slice(-2),[1,1]);
+    assert.deepEqual(app.pulses.slice(-2),[2,2]);
     assert.ok(times.at(-1)-times.at(-2)>=64);
     patterns.add(times.slice(0,4).join(','));
   }
@@ -244,7 +261,7 @@ test('each of three dice gets just one finishing tap with no extra rocking pulse
   for(let time=0;time<850;time+=16) app.paint(time);
   const before=app.pulses.length;
   for(let time=850;time<1100;time+=16) app.paint(time);
-  assert.deepEqual(app.pulses.slice(before),[1,1,1]);
+  assert.deepEqual(app.pulses.slice(before),[2,2,2]);
 });
 test('three dice settle separately before the shared reveal',()=>{
   const app=overlay();
@@ -273,4 +290,17 @@ test('normal rolls spin faster in flight and keep the same final pivot',()=>{
   }
   assert.ok(rotation(false)>rotation(true)*1.3);
   for(const t of [.68,.8,.92,1]) assert.deepEqual(pose(die,t).rotate([0,0,1]),pose(die,t,false,true).rotate([0,0,1]));
+});
+test('two dice keep all haptics even if rendering stalls across the bounces',()=>{
+  const play=step=>{
+    const app=overlay();
+    app.roll({dice:[2,5],sides:6});
+    assert.equal(app.patterns.length,1);
+    for(let t=0;t<1000;t+=step) app.paint(t);
+    app.paint(1000);
+    assert.ok(app.pulses.length>=4);
+    assert.equal(app.pulses.length,(app.patterns[0].length-1)/2);
+    return app.pulses;
+  };
+  assert.deepEqual(play(340),play(16));
 });

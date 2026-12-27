@@ -400,7 +400,13 @@
       settled=true;
       onLand?.();
     }
-    stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
+    stop=()=>{
+      if(!settled) pulse(0);
+      clearTimeout(pause);
+      cancelAnimationFrame(frame);
+      canvas.remove();
+      stop=null;
+    };
     const duration=850+110*charge;
     const order=settleOrder(pieces.length,random);
     const delay=i=>Math.min(order[i],5)*42;
@@ -415,9 +421,10 @@
     let first=duration*(.43-.09*charge)+(random()-.5)*74;
     let second=duration*(.68+.07*charge)+(random()-.5)*84;
     const timelines=stops.map((stop,index)=>{
-      if(index && index<6){
-        first+=26+random()*37;
-        second+=24+random()*40;
+      if(index){
+        const spacing=Math.min(1,5/(pieces.length-1));
+        first+=(26+random()*37)*spacing;
+        second=Math.max(first+85,second+(24+random()*40)*spacing);
       }
       const lift1=.78+.44*random();
       const lift2=.68+.64*random();
@@ -431,9 +438,20 @@
       if(count>1) hits.push({phase:.68,at:second,ms:Math.max(1,Math.round((2+3*charge)*lift2))});
       return {first,second,stop,lift1,lift2,hits};
     });
-    const impacts=timelines.flatMap(({hits,stop},index)=>[
-      ...(index<6 ? hits : []),{at:stop,ms:1}
+    const impacts=timelines.flatMap(({hits,stop})=>[
+      ...hits,{at:stop,ms:2}
     ]).sort((a,b)=>a.at-b.at);
+    // Send one motor timeline so slow frames cannot drop contacts, and a
+    // second die cannot interrupt the first die's pulse. Start with silence.
+    const pattern=[0];
+    let cursor=performance.now()-start;
+    for(const hit of impacts){
+      const gap=Math.max(10,Math.round(hit.at-cursor));
+      const length=Math.max(2,hit.ms);
+      pattern.push(gap,length);
+      cursor+=gap+length;
+    }
+    if(!document.hidden) pulse(pattern);
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     let previous=-Infinity;
     function paint(now) {
@@ -443,12 +461,6 @@
     function drawFrame(now) {
       const elapsed=now-start;
       if(elapsed>=fadeEnd || width!==innerWidth) { stop(); reveal(); return; }
-      let strength=0;
-      while(impacts.length && impacts[0].at<=elapsed){
-        const hit=impacts.shift();
-        if(elapsed-hit.at<65) strength=Math.max(strength,hit.ms);
-      }
-      if(strength && !document.hidden && !held) pulse(strength);
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop,rebound},i)=>{
