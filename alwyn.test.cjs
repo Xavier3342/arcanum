@@ -1394,6 +1394,76 @@ test('Ledger is Vykk-only and follows known moves, debts and active Struggle', (
   assert.doesNotMatch(app.screen(),/Debt abilities/);
 });
 
+test('ledger migration retires only generated profiles and routes their notes to People',()=>{
+  const state=bardApp().state(),c=state.characters[0],id='entry-ledger-one',old='rel-ledger-'+id;
+  c.ledgerAffiliations=[id];
+  c.worldEntries=[{id,type:'Person',name:'Mira',body:'Mentor',links:[old,'subject-house-lucente']}];
+  c.debts=[{id:'one',name:'Mira',direction:'owe',size:'Big',personId:id}];
+  c.relationships=[{id:'ledger-'+id,name:'Mira',depth:2},{id:'player',name:'Mira',depth:3}];
+  c.worldNotes=[{id:'n',title:'Meeting',body:'@[Mira]',links:[old],refs:[{label:'Mira',id:old}]}];
+  c.worldConnections=[[old,'subject-greywatch'],[old,id]];
+  const app=openApp(openApp(state).state()),saved=app.state().characters[0];
+  assert.deepEqual(saved.relationships,[{id:'player',name:'Mira',depth:3}]);
+  assert.equal(saved.retiredLedgerProfiles.length,1);
+  assert.deepEqual(saved.worldEntries[0].links,['subject-house-lucente']);
+  assert.deepEqual(saved.worldNotes[0].links,[id]);
+  assert.equal(saved.worldNotes[0].refs[0].id,id);
+  assert.deepEqual(saved.worldConnections,[[id,'subject-greywatch']]);
+  app.click('graph',{id});
+  assert.ok(app.graphState().layout.nodes.some(n=>n.role==='direct' && n.item.id==='debt-one'));
+});
+
+test('debt person picker selects a specific existing person and can reassign the debt',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.worldEntries=['kingdom-of-aldermark','subject-house-lucente'].map((group,i)=>({
+    id:'entry-'+i,type:'Person',name:'Mira',body:'Saved',links:[group]}));
+  const app=openApp(state);
+  const pick=(index,id='')=>{
+    app.click('record-edit',{key:'debts',id});
+    assert.match(app.element('modal-content').innerHTML,/id="debt-person"/);
+    let name='';
+    app.input('',{id:'debt-person',value:'@Mira',focus(){name=this.value}});
+    assert.match(app.element('mentions').innerHTML,/Kingdom of Aldermark.*House Lucente/s);
+    app.click('mention',{index:String(index)});
+    assert.equal(name,'Mira');
+    const personId=app.element('debt-person-id').value;
+    app.submit('character-record-form',{name,personId,direction:'owed',size:'Small'},{key:'debts',id});
+    assert.equal(app.state().characters[0].debts[0].personId,'entry-'+index);
+  };
+  pick(0);
+  pick(1,app.state().characters[0].debts[0].id);
+  const saved=openApp(app.state()).state().characters[0];
+  assert.equal(saved.worldEntries.length,2);
+  assert.equal(saved.debts[0].personId,'entry-1');
+  assert.equal(saved.relationships.length,0);
+});
+
+test('@debt searches graph and editors and removes links when the debt is deleted',()=>{
+  const state=bardApp().state();
+  state.characters[0].debts=[{id:'d',name:'Mira',size:'Big',direction:'owe',details:'Voyage'}];
+  const app=openApp(state),id='subject-greywatch';
+  app.click('graph',{id});
+  app.click('graph-add');
+  app.input('',{id:'graph-query',value:'@debt voyage'});
+  assert.match(app.element('mentions').innerHTML,/Mira · Big favor.*I owe/s);
+  app.click('mention',{index:'0'});
+  assert.ok(app.graphState().layout.nodes.some(n=>n.item.id==='debt-d' && n.role==='direct'));
+  app.click('graph-add');
+  app.input('',{id:'graph-query',value:'@debt'});
+  assert.doesNotMatch(app.element('mentions').innerHTML,/data-id="debt-d"/);
+  app.click('entry-edit');
+  app.input('',{id:'entry-body',value:'@debt Mira',focus(){},setRangeText(){}});
+  app.click('mention',{index:'0'});
+  app.submit('world-entry-form',{type:'Info',name:'Record',body:'Voyage'});
+  assert.deepEqual(app.state().characters[0].worldEntries[0].links,['debt-d']);
+  app.click('world-note-edit');
+  app.input('',{id:'note-body',value:'@debt'});
+  assert.match(app.element('mentions').innerHTML,/data-id="debt-d"/);
+  app.click('record-delete',{key:'debts',id:'d'});
+  assert.deepEqual(app.state().characters[0].worldEntries[0].links,[]);
+  assert.deepEqual(app.state().characters[0].worldConnections,[]);
+});
+
 test('Vykk debts reuse people, link in both directions and preserve personal text across reload and import',()=>{
   const state=bardApp().state(),c=state.characters[0];
   c.name='Vykk-draygo';

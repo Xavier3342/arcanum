@@ -1031,6 +1031,7 @@ function migrateCharacter(character) {
       }
       return {...profile,id};
     });
+  retireLedgerProfiles(character);
   linkLedgerContacts(character);
   // Move older journal records once, keeping their original date in the note.
   if (Array.isArray(character.journalEntries) && character.journalEntries.length) {
@@ -2356,21 +2357,35 @@ function addLedgerAffiliation(c,debt,person,contacts,byId){
       contacts.set(contactKey(organization.name),organization);
     }
   }
-  let profile=c.relationships.find(r=>contactKey(r.name || '')===contactKey(person.name));
-  if(!profile){
-    let id='ledger-'+person.id;
-    while(c.relationships.some(r=>r.id===id)) id+='-1';
-    profile={id,name:person.name,description:debt.relationship || role,depth:0};
-    c.relationships.push(profile);
-  }
   if(person.id.startsWith('entry-ledger-') && person.body===(debt.relationship || 'Ledger contact')){
     person.body=[role,debt.relationship].filter(Boolean).join(' · ');
   }
   const links=person.links ||= [];
-  for(const id of [organization.id,'rel-'+profile.id]){
-    if(!links.includes(id) && !c.worldConnections?.some(pair=>pair.includes(id)&&pair.includes(person.id))) links.push(id);
-  }
+  if(!links.includes(organization.id) && !c.worldConnections?.some(pair=>pair.includes(organization.id)&&pair.includes(person.id))) links.push(organization.id);
   c.ledgerAffiliations.push(person.id);
+}
+// Only the old ledger migration created these IDs. Names alone cannot
+// distinguish an NPC from a player character.
+function retireLedgerProfiles(c){
+  if(!Array.isArray(c.ledgerAffiliations)) return;
+  const redirects=new Map();
+  c.relationships=c.relationships.filter(profile=>{
+    const personId=c.ledgerAffiliations.find(id=>typeof id==='string' && id.startsWith('entry-') &&
+      (profile.id==='ledger-'+id || profile.id==='ledger-'+id+'-1'));
+    if(!personId) return true;
+    redirects.set('rel-'+profile.id,personId);
+    // Retain any edits to the retired profile in the character backup.
+    if(!Array.isArray(c.retiredLedgerProfiles)) c.retiredLedgerProfiles=[];
+    c.retiredLedgerProfiles.push(profile);
+    return false;
+  });
+  if(!redirects.size) return;
+  const redirect=id=>redirects.get(id) || id;
+  for(const entry of [...(c.worldEntries || []),...(c.worldNotes || [])]){
+    if(entry.links) entry.links=[...new Set(entry.links.map(redirect))].filter(id=>id!==entry.id);
+    for(const ref of entry.refs || []) if(ref?.id) ref.id=redirect(ref.id);
+  }
+  if(c.worldConnections) c.worldConnections=c.worldConnections.map(pair=>pair.map(redirect)).filter(([a,b])=>a!==b);
 }
 function linkLedgerContacts(c) {
   if (!isVykk(c) || !c.debts?.length) return;
@@ -2406,9 +2421,7 @@ function debtNode(debt){
     links:debt.personId ? [debt.personId] : []};
 }
 function graphTargets(){
-  const nodes=noteTargets().filter(t=>t.type && t.type!=='Map');
-  if(isVykk(current())) nodes.push(...current().debts.map(debtNode));
-  return nodes;
+  return noteTargets().filter(t=>t.type && t.type!=='Map');
 }
 
 function debtSummary(debt) {
@@ -2461,11 +2474,18 @@ function debtCard(c) {
 }
 
 function debtModal(record) {
+  mentionState=null;
   modal(record ? 'Edit debt' : 'Add debt', `<form id="character-record-form" data-key="debts" data-id="${esc(record?.id || '')}">
     <div class="block-stack">
       <label><span class="field-label">Direction</span><select name="direction">
         ${diceOption('owe',record?.direction || 'owe','I owe')}${diceOption('owed',record?.direction,'Owed to me')}</select></label>
-      <label><span class="field-label">Person or group</span><input class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"></label>
+      <div><label for="debt-person" class="field-label">Person or group</label>
+        <input id="debt-person" class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"
+          ${isVykk(current()) ? 'placeholder="Type @ to find a person" autocomplete="off" aria-controls="mentions" aria-autocomplete="list"' : ''}>
+        ${isVykk(current()) ? `<input type="hidden" id="debt-person-id" name="personId" value="${esc(record?.personId || '')}">
+          <div id="mentions" role="listbox" aria-label="People" hidden></div>
+          <small class="muted">Type @ to link an existing person, or enter a new name.</small>` : ''}
+      </div>
       ${isVykk(current()) ? `<label><span class="field-label">Relationship</span><input class="input" name="relationship" maxlength="80" placeholder="Former captain" value="${esc(record?.relationship || '')}"></label>
       <label><span class="field-label">Debt amount</span><select name="size" id="debt-size">
         ${diceOption('',record ? record.size : 'Average','Custom amount')}
@@ -2639,6 +2659,7 @@ function playerEntries() { return (current().worldEntries || []).filter(e=>!worl
 function allEntries() {
   const saved = new Map((current().worldEntries || []).map(e=>[e.id,e]));
   const names = new Map([...worldIndex,...saved.values(),...relationshipTargets()].map(e=>[e.id,e.name]));
+  for (const d of debtTargets()) names.set(d.id,d.name);
   for (const n of worldNotes()) names.set('note-'+n.id,n.title);
   const entries = [...worldIndex,...playerEntries()].map(base=>{
     const edit = saved.get(base.id);
@@ -2740,25 +2761,34 @@ function hideMentions() {
   if (menu) menu.hidden=true;
 }
 function suggestMentions(field) {
-  const graph=field.id==='graph-query';
+  const graph=field.id==='graph-query', person=field.id==='debt-person';
+  if(person){
+    document.getElementById('debt-person-id').value='';
+    if(!field.value.trimStart().startsWith('@')) return hideMentions();
+  }
   const value=field.value || '';
   const end=field.selectionStart ?? value.length;
   const match=graph ? ['',value.replace(/^@/,'')] : value.slice(0,end).match(/(?:^|[\s(,;:])@([^@\[\]\n]*)$/);
   if (!match) return hideMentions();
   const query=match[1].toLowerCase().trim();
   const [prefix,...rest]=query.split(/\s+/);
-  const types=[...loreTypes,'Relationship','Note'];
+  const types=person ? ['Person'] : [...loreTypes,'Relationship','Note'];
   const aliases=t=>[t.toLowerCase(),(categoryNames[t] || t+'s').toLowerCase()];
-  if(graph && isVykk(current())) types.push('Debt');
+  if(!person && isVykk(current())) types.push('Debt');
   const nodes=graph ? graphTargets() : noteTargets();
   const center=graph && nodes.find(n=>n.id===graphCenter);
   if (field.id==='note-body') types.push('Map');
-  const targets=nodes.filter(t=>types.includes(t.type) && (center ? t.id!==center.id && !connected(center,t) : t.id!==editingTarget));
+  const targets=nodes.filter(t=>{
+    if(!types.includes(t.type)) return false;
+    if(center) return t.id!==center.id && !connected(center,t);
+    return person || t.id!==editingTarget;
+  });
   // Reserve the whole @rel… sequence even if a person's name contains those letters.
-  const relationshipPrefix=prefix.length>=3 && 'relationships'.startsWith(prefix);
+  const relationshipPrefix=!person && prefix.length>=3 && 'relationships'.startsWith(prefix);
   let category=relationshipPrefix ? 'Relationship' : types.find(t=>aliases(t).includes(prefix));
   let term=category ? rest.join(' ') : query;
-  const matches=t=>(!category || t.type===category) && t.name.toLowerCase().includes(term);
+  const matches=t=>(!category || t.type===category) && (t.name.toLowerCase().includes(term) ||
+    (category==='Debt' && t.body.toLowerCase().includes(term)));
   let options=targets.filter(matches);
   // A partial category only takes over when the name search comes up empty.
   if (!options.length && prefix && !category) {
@@ -2782,7 +2812,7 @@ function suggestMentions(field) {
     } else empty='No matching '+label+'.';
   }
   menu.innerHTML=options.map((t,i)=>`<button role="option" aria-selected="${!i}" type="button" data-action="mention" data-id="${esc(t.id)}" data-index="${i}">
-    <span>${esc(t.name)}</span><small>${esc(t.type)}</small></button>`).join('') || '<span class="muted">'+esc(empty)+'</span>';
+    <span>${esc(t.name)}</span><small>${esc(t.type==='Debt' ? 'Debt · '+t.body.split('\n')[0] : person ? t.group : t.type)}</small></button>`).join('') || '<span class="muted">'+esc(empty)+'</span>';
   menu.hidden=false;
   menu.scrollTop=0;
   menu.scrollIntoView?.({block:'nearest'});
@@ -2791,6 +2821,13 @@ function insertMention(index) {
   if (!mentionState) return;
   const {options,start,end,field}=mentionState, target=options[index];
   if (!target) return;
+  if(field.id==='debt-person'){
+    field.value=target.name;
+    document.getElementById('debt-person-id').value=target.id;
+    hideMentions();
+    field.focus();
+    return;
+  }
   if (field.id==='graph-query') return changeEdge(target.id);
   if (field.id==='entry-body') {
     draftLinks.add(target.id);
@@ -2870,7 +2907,7 @@ function changeEdge(id,remove=false) {
 function graphSearch() {
   document.getElementById('node-preview').hidden=true;
   const pane=document.getElementById('graph-tools');
-  pane.innerHTML=`<div class="graph-search"><input type="search" id="graph-query" class="input" placeholder="Search names or @person" aria-label="Connect to" aria-controls="mentions" autocomplete="off">
+  pane.innerHTML=`<div class="graph-search"><input type="search" id="graph-query" class="input" placeholder="${isVykk(current()) ? 'Search, @person or @debt' : 'Search names or @person'}" aria-label="Connect to" aria-controls="mentions" autocomplete="off">
     <button class="icon-btn" data-action="graph-cancel" aria-label="Cancel search">${ico('x')}</button></div>
     <div id="mentions" role="listbox" aria-label="Available nodes"></div>`;
   const input=document.getElementById('graph-query');
@@ -3240,7 +3277,8 @@ function entryComments(item) {
   return count ? `<button type="button" class="btn tiny" data-action="entry-comments" data-id="${esc(item.id)}">${count} ${count===1?'comment':'comments'} ${ico('chevron')}</button>` : '';
 }
 
-const noteTargets = () => [...allEntries(),...loreMaps,...relationshipTargets(),
+const debtTargets = () => isVykk(current()) ? (current().debts || []).map(debtNode) : [];
+const noteTargets = () => [...allEntries(),...loreMaps,...relationshipTargets(),...debtTargets(),
   ...Object.entries(legacySubjects).map(([id,key])=>({id,name:worldById.get(key).name})),
   ...worldNotes().map(note=>({id:'note-'+note.id,name:note.title,type:'Note',links:note.links}))];
 let draftLinks = new Set(), editingTarget;
@@ -3652,7 +3690,7 @@ function activeBonds(c) {
 
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
-  const panels = {bonds: () => activeBonds(c), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
+  const panels = {bonds: () => activeBonds(c), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet. Add another player character here.</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
   return '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>' + workspaceNav('notes');
 }
 function treasureMarks(c) {
@@ -4239,7 +4277,14 @@ case 'record-delete': {
   const {key, id} = a.dataset;
   if (!confirm('Delete this ' + (key === 'inventory' ? 'item' : key === 'debts' ? 'debt' : 'entry') + '?')) break;
   c[key] = c[key].filter(record => record.id !== id);
-  if(key==='debts' && isVykk(c)) removeEdges('debt-'+id);
+  if(key==='debts' && isVykk(c)){
+    const target='debt-'+id;
+    removeEdges(target);
+    for(const entry of [...worldNotes(),...(c.worldEntries || [])]){
+      if(entry.links) entry.links=entry.links.filter(link=>link!==target);
+      if(entry.refs) entry.refs=entry.refs.filter(ref=>ref.id!==target);
+    }
+  }
   if (key === 'inventory') refreshInventoryEffects(c);
   save();
   closeModal();
@@ -4671,7 +4716,7 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
-  if (['entry-body','note-body','graph-query'].includes(e.target.id)) return suggestMentions(e.target);
+  if ((e.target.id==='debt-person' && isVykk(current())) || ['entry-body','note-body','graph-query'].includes(e.target.id)) return suggestMentions(e.target);
   if (e.target.id === 'lore-search') {
     if (selectedSection.encyclopedia !== 'notes') {
       worldQuery = e.target.value;
@@ -4831,17 +4876,25 @@ if(e.target.id === 'character-record-form') {
   const {key, id} = e.target.dataset;
   const fields = Object.fromEntries(new FormData(e.target));
   if (key === 'inventory' && id) fields.catalogId = current().inventory.find(item=>item.id===id)?.catalogId;
+  if(key==='debts' && isVykk(current())){
+    const selected=fields.personId && lookupWorld(fields.personId);
+    if(!selected || selected.type!=='Person' || selected.name!==fields.name) delete fields.personId;
+    if(!fields.personId && String(fields.name || '').trimStart().startsWith('@')){
+      toast('Select a person from the matches first.');
+      return;
+    }
+  }
   const record = cleanRecord(key, fields, id || uid());
   if (!record) { toast(key === 'debts' ? (isVykk(current()) ? 'Enter a name and a debt amount or description.' : 'Enter who and what is owed.') : 'Enter a name or title.'); return; }
   const records = current()[key] ||= [];
   const index = records.findIndex(entry => entry.id === id);
   if(key==='debts' && index>=0 && isVykk(current()) && records[index].name===record.name){
     const previous=records[index];
-    record.personId=previous.personId;
+    record.personId ??= previous.personId;
     const contact=current().worldEntries?.find(e=>e.id===record.personId);
     const role=ledgerRole(record.name);
     const description=d=>[role,d.relationship].filter(Boolean).join(' · ') || 'Ledger contact';
-    if(contact?.id.startsWith('entry-ledger-') && contact.body===description(previous)){
+    if(record.personId===previous.personId && contact?.id.startsWith('entry-ledger-') && contact.body===description(previous)){
       contact.body=description(record);
     }
   }
