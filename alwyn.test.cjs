@@ -165,8 +165,8 @@ test('top bar roller offers each rollable core move and shows its outcome', () =
   app.click('quick-roll');
   const choices = content().match(/<select id="quick-dice-type"[^>]*>([\s\S]*?)<\/select>/)[1];
   assert.deepEqual([...choices.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]), [
-    'move-cast-a-spell', 'move-defy-danger', 'move-pull-strings', 'move-sense-motive',
-    'move-sneak-past', 'move-spout-lore', 'move-trade-blows', 'move-unearth-secrets', 'custom',
+    'move-cast-a-spell', 'move-trade-blows', 'move-defy-danger', 'move-pull-strings', 'move-sense-motive',
+    'move-sneak-past', 'move-spout-lore', 'move-unearth-secrets', 'custom',
   ]);
   choose('move-sneak-past');
   assert.match(app.element('quick-roll-panel-roll').innerHTML, /id="reference-roll-result".*id="quick-dice-type"/s);
@@ -613,7 +613,7 @@ test('Play tools and the top bar share move choices, inputs, and outcomes', () =
   app.click('quick-roll');
   const content = () => app.element('modal-content').innerHTML;
   const main = options(app.screen(), 'dice-type');
-  assert.match(main, /move-cast-a-spell/);
+  assert.match(main, /^<option value="move-cast-a-spell"[^>]*>Cast a Spell<\/option><option value="move-trade-blows"/);
   assert.doesNotMatch(main, /value="custom"/);
   assert.equal(options(content(), 'quick-dice-type').split('<option value="custom"')[0], main);
   app.click('close-modal');
@@ -1056,9 +1056,11 @@ test('a noncaster can use both popup-only rolls without replacing the main move'
   app.click('nav',{screen:'play'});
   app.change('',{id:'dice-type',value:'move-defy-danger'});
   const picker=()=>app.screen().match(/<select id="dice-type"[^>]*>([\s\S]*?)<\/select>/)[1];
+  assert.match(picker(), /^<option value="move-trade-blows"/);
   assert.doesNotMatch(picker(), /move-cast-a-spell|value="custom"/);
   app.click('quick-roll');
   const html=app.element('modal-content').innerHTML;
+  assert.match(html, /id="quick-dice-type"[^>]*><option value="move-trade-blows"/);
   assert.match(html,/move-cast-a-spell/);
   assert.match(html,/value="custom"/);
   app.change('',{id:'quick-dice-type',value:'move-cast-a-spell'});
@@ -1069,7 +1071,8 @@ test('a noncaster can use both popup-only rolls without replacing the main move'
   assert.doesNotMatch(app.screen(),/name="mag"|id="quick-dice-form"/);
   app.click('class-path',{path:'Bard::dabbler'});
   app.click('class-move',{path:'Bard::dabbler',move:'Bard::dabbler::a-kind-of-magic'});
-  assert.match(picker(), /move-cast-a-spell/);
+  assert.match(picker(), /^<option value="move-cast-a-spell"[^>]*>Cast a Spell<\/option><option value="move-trade-blows"/);
+  assert.match(picker(), /value="move-defy-danger" selected/);
 });
 
 test('noncasters start on Trade Blows and gain Spellbook from actual magic access', () => {

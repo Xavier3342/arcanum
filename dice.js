@@ -126,7 +126,7 @@
       // Blend the outer wisps with a sample along the same ray towards the core.
       // Pool light in the dense wisps and let the gaps fall into deep resin.
       const density=.64*vein(x,y,z,phase)+.36*vein(.54*x,.54*y,.54*z,phase);
-      const mist=Math.min(1.05,.025+1.24*density*density);
+      const mist=Math.min(1.05,.045+.14*density+1.09*density*density);
       const grain=random(),dust=grain>.991 ? 1.65 : grain>.93 ? .7 : grain*.18;
       const glow=mist*(.44+grain*.38+dust*1.5);
       const at=4*(j*n+i);
@@ -173,7 +173,7 @@
   // Round the solid as a smaller polyhedron swept by a sphere. Shared edges
   // become cylindrical strips, and corners become spherical triangle fans.
   function roundMesh(die) {
-    const bevel=die.sides===6 ? .037 : .046;
+    const bevel=die.sides===6 ? .028 : .034;
     const shrink=1-bevel/dot(die.faces[0].center,die.faces[0].n);
     const edges=new Map(), corners=die.points.map(()=>[]), patches=[];
     const vertex=(i,n)=>({p:die.points[i].map((x,k)=>x*shrink+n[k]*bevel),n});
@@ -268,8 +268,22 @@
     // The longer view through the middle catches more suspended light.
     const attenuation=ctx.createRadialGradient(0,0,r*.12,0,0,r*.95);
     attenuation.addColorStop(0,'rgba('+base.join(',')+',0)');
-    attenuation.addColorStop(.54,'rgba('+base.join(',')+',.24)');
-    attenuation.addColorStop(1,'rgba('+base.join(',')+',.84)');
+    attenuation.addColorStop(.54,'rgba('+base.join(',')+',.2)');
+    attenuation.addColorStop(1,'rgba('+base.join(',')+',.72)');
+    // Approximate light bending through the lit facets. Shift the pool of
+    // transmitted light as each facet turns toward the studio light.
+    const focus=[0,0,0];
+    let weight=0;
+    for(const face of die.faces){
+      const n=rotate(face.n), intensity=Math.max(0,dot(n,key))**6;
+      for(let j=0;j<3;j++) focus[j]+=n[j]*intensity;
+      weight+=intensity;
+    }
+    const [fx,fy]=view(focus.map((v,j)=>-.24*key[j]-.34*v/weight));
+    const transmitted=ctx.createRadialGradient(fx,fy,0,fx,fy,r*.54);
+    transmitted.addColorStop(0,'rgba('+flash.join(',')+',.22)');
+    transmitted.addColorStop(.48,'rgba('+flash.join(',')+',.09)');
+    transmitted.addColorStop(1,'rgba('+flash.join(',')+',0)');
     // Map the pattern through the same rotating basis as the engraved numeral.
     for(const face of die.faces){
       if(visible(rotate(face.n))<.046*dot(face.n,face.center)) continue;
@@ -285,6 +299,7 @@
       ctx.drawImage(resin(colors,die,face),-e,-e,2*e,2*e);
       ctx.restore();
       ctx.fillStyle=attenuation;ctx.fill();
+      ctx.fillStyle=transmitted;ctx.fill();
     }
     if(die.glitter){
       // One continuous resin volume under the visible planes and bevels.
@@ -326,13 +341,13 @@
       if(visible(n)<0) continue;
       const diffuse=Math.max(0,dot(n,key));
       const light=Math.max(0,dot(n,half));
-      const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
-      const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
-      const col=die.glitter
-        ? 'rgb('+base.map((c,j)=>(1-dim)*(c+(body[j]-c)*(.23+.34*diffuse)+flash[j]*.045+glint*.68)).join(',')+')'
-        : 'rgb('+base.map((c,j)=>(1-dim)*(c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400))).join(',')+')';
+      const strip=Math.exp(-145*(n[0]+.49)**2)*Math.max(0,n[2]);
+      const glint=230*light**48+148*strip+115*Math.max(0,n[0]*.9+n[2]*.43)**28;
+      const rim=(1-Math.min(1,visible(n)))**4;
+      const col='rgb('+base.map((c,j)=>(1-dim)*(c+(body[j]-c)*(.29+.34*diffuse)
+        +flash[j]*(.055+.19*rim)+glint*(.72+flash[j]/850))).join(',')+')';
       path(patch.vertices.map(v=>view(rotate(v.p))));
-      ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.44;ctx.fill();ctx.stroke();
+      ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.32;ctx.fill();ctx.stroke();
     }
     for(const face of die.faces){
       const n=rotate(face.n),facing=visible(n);
@@ -347,7 +362,7 @@
       path(face.rim.map(vertex=>view(rotate(vertex.p))));
       ctx.save();ctx.clip();
       ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
-      ctx.strokeStyle='rgba('+flash.join(',')+','+(die.glitter ? .08+.14*light : .35)+')';ctx.lineWidth=.72;ctx.stroke();
+      ctx.strokeStyle='rgba('+flash.join(',')+','+(die.glitter ? .08+.14*light : .35)+')';ctx.lineWidth=.58;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**18;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.008+gloss*.105)+')');

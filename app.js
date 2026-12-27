@@ -816,7 +816,10 @@ function playRollCard(popup = false) {
   }
   const local = popup && popupOnlyRoll;
   const selected = local ? local.id : rollType;
-  const moves = popup ? coreRollMoves : coreRollMoves.filter(move => mainRollAllowed(move.id));
+  const priority = hasMagic(current()) ? ['move-cast-a-spell', 'move-trade-blows'] : ['move-trade-blows'];
+  const moves = coreRollMoves.filter(move => popup || mainRollAllowed(move.id));
+  const rank = move => priority.includes(move.id) ? priority.indexOf(move.id) : priority.length;
+  moves.sort((a,b) => rank(a) - rank(b));
   const title = popup ? '' : '<div class="card-title"><h2>Dice roller</h2></div>';
   const picker = rollSelect('Roll type', `id="${popup ? 'quick-' : ''}dice-type"`,
     moves.map(({id, name}) => diceOption(id, selected, name)).join('') + (popup ? diceOption('custom', selected, 'Custom dice') : ''));
