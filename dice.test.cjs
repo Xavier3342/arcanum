@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const source=require('node:fs').readFileSync(require.resolve('./dice.js'),'utf8');
 
-function overlay(){
+function overlay(probe,width=390){
   let now=0;
   const events={},pulses=[],positions=[],progress=[],patterns=[];
   let scheduled=[];
@@ -28,14 +28,16 @@ function overlay(){
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
   const angles=[];
-  const env={angles,progress,performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
+  const env={angles,progress,performance:{now:()=>now},innerWidth:width,innerHeight:844,devicePixelRatio:2,
     getComputedStyle:()=>({getPropertyValue:()=>'#ffffff'}),
     window:{navigator:{vibrate},matchMedia:()=>({matches:reduced})},
     document:{addEventListener:(name,fn)=>events[name]=fn,createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);if(t===1){const [x,y]=motion.rotate([1,0,0]);angles.push(Math.atan2(y,x))}').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  env.probe=probe;
+  const script=probe ? source.replace('function drawDie(', 'const drawDie=probe; function unusedDrawDie(') : source;
+  vm.runInNewContext(script.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);if(t===1){const [x,y]=motion.rotate([1,0,0]);angles.push(Math.atan2(y,x))}').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
   return {angles,patterns,progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>{
       while(scheduled.length && scheduled[0].at<=ms) pulses.push(scheduled.shift().ms);
       frame(ms);
@@ -347,4 +349,46 @@ test('landed dice have distinct readable angles even when values match',()=>{
       for(const other of angles.slice(0,j)) assert.ok(Math.abs(angle-other)>.199);
     });
   }
+});
+
+test('projected dice stay side by side and rebound within both side walls',()=>{
+  const walls=new Set();
+  for(const [width,count,charge,sides] of [[320,3,800,6],[390,2,800,6],[390,2,0,6],[320,5,400,20],[390,1,800,8]]){
+    const bounds=[];
+    const app=overlay((ctx,die,size,motion,colors,dim,camera)=>{
+      const center=app.positions.at(-2)[0]+app.positions.at(-1)[0];
+      const xs=die.patches.flatMap(p=>p.vertices.map(v=>{
+        const [x,,z]=motion.rotate(v.p);
+        return center+size*(x-camera[0]*z)/(1-.046*z);
+      }));
+      bounds.push([Math.min(...xs),Math.max(...xs)]);
+    },width);
+    for(let seed=0;seed<3;seed++){
+      const start=seed*3000;
+      app.time(start);
+      const button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}},
+        getBoundingClientRect:()=>({left:0,right:50,top:0,bottom:50}),
+        form:{requestSubmit(){app.roll({dice:Array(count).fill(4),sides})}}};
+      const e={target:{closest:()=>button},pointerId:1,isPrimary:true,button:0,clientX:20,clientY:20};
+      app.events.pointerdown(e);
+      app.time(start+charge);
+      app.events.pointerup(e);
+      if(!charge) button.form.requestSubmit();
+      const nearest=[Infinity,Infinity];
+      for(let ms=0;ms<=1500;ms+=25){
+        bounds.length=0;
+        app.paint(start+charge+ms);
+        assert.equal(bounds.length,count);
+        for(let i=1;i<count;i++) assert.ok(bounds[i-1][1]<bounds[i][0]);
+        const margins=[bounds[0][0],width-bounds.at(-1)[1]];
+        margins.forEach((margin,i)=>{
+          assert.ok(margin>=0);
+          nearest[i]=Math.min(nearest[i],margin);
+          if(ms>1000 && nearest[i]<6 && margin>nearest[i]+10) walls.add(i);
+        });
+        if(app.timer()) break;
+      }
+    }
+  }
+  assert.equal(walls.size,2);
 });

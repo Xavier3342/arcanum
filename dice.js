@@ -67,23 +67,44 @@
     return ()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
   }
   function landing(count,width,height,random) {
-    const cols=Math.min(count,Math.max(1,Math.floor((width-24)/60)),6);
-    const rows=Math.ceil(count/cols);
-    const gap=Math.min(116,(width-24)/(cols+.12),(height-40)/(rows+.12));
-    const radius=gap*.44;
-    const x0=width/2+(random()-.5)*Math.min(width*.43,width-cols*gap-12);
+    // Each die owns a horizontal interval throughout the throw.
+    const pitch=1.22;
+    const gap=Math.min(116,(width-24)/(count*pitch+.12),(height-40)/1.12);
+    const lane=gap*pitch;
+    const room=(width-count*lane-12)/2;
+    const x0=width/2+(random()-.5)*Math.min(width*.43,2*room);
     const y0=height*(.415+.17*random());
-    const slope=(random()-.5)*Math.min(1.18,Math.max(0,(height/gap-1.6)/cols));
+    const slope=(random()-.5)*.32/Math.max(1,count-1);
     const centers=Array.from({length:count},(_,i)=>{
-      const row=Math.floor(i/cols),n=Math.min(cols,count-row*cols);
-      const offset=i%cols-(n-1)/2;
-      const dy=rows===1 ? slope*offset+(random()-.5)*.54 : row-(rows-1)/2+(random()-.5)*.09;
-      return [x0+(offset+(random()-.5)*.09)*gap,dy*gap];
+      const offset=i-(count-1)/2;
+      const dy=slope*offset+(random()-.5)*.32;
+      const y=Math.max(gap*.5+10,Math.min(height-gap*.5-10,y0+dy*gap));
+      return [x0+offset*lane,y,(random()-.5)*gap*.16];
     });
-    const ys=centers.map(p=>p[1]);
-    const scale=Math.min(1,(height-gap-20)/(Math.max(...ys)-Math.min(...ys)||1));
-    const y=Math.max(radius+10-scale*Math.min(...ys),Math.min(y0,height-radius-10-scale*Math.max(...ys)));
-    return {gap,centers:centers.map(([x,dy])=>[x,y+scale*dy])};
+    return {gap,centers,lane};
+  }
+  function lanePosition(x,offset,lane,r,lift) {
+    // Bound the projected unit sphere including camera skew, perspective and lift.
+    const extent=r*(1+lift*.075)*Math.hypot(1,.29)/(1-.046);
+    const slack=lane*.49-extent;
+    return x+slack*Math.tanh(offset/slack);
+  }
+  // Distance from the screen edge to the center at contact. Project the
+  // rotating core and allow for its rounded edge and the overhead camera.
+  function wallInset(die,motion,size,width,side) {
+    const camera=Math.min(.29,width*.5*.046/(size/1.14));
+    const edge=Math.max(...die.points.map(p=>{
+      const [x,,z]=motion.rotate(p).map(v=>v*die.shrink);
+      return (side*x+camera*Math.max(0,z))/(1-.046*z);
+    }));
+    return size*(edge+1.16*die.bevel)+1;
+  }
+  function wallTravel(t,distance,fraction) {
+    // The first impact redirects sideways momentum. Short throws stay inside.
+    const u=Math.min(1,Math.max(0,(t-.43)/.44));
+    const travel=fraction===1 ? Math.min(1,t/.43)*(1-u)**2
+      : Math.sin(Math.PI*Math.min(1,t/.87))**2;
+    return distance*fraction*travel;
   }
   // A tinted shell around a single suspended cloud, visible through every facet.
   const finishes={
@@ -398,11 +419,11 @@
     ctx.scale(dpr,dpr);
     const start=performance.now(),values=dice.concat(dropped);
     const random=variation(start);
-    const {gap,centers}=landing(values.length,width,height,random);
+    const {gap,centers,lane}=landing(values.length,width,height,random);
     try { colors.tile=resin(colors,random); } catch { return; }
     const pieces=values.map((value,i)=>({
       die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
-      x:centers[i][0],...throwPath(centers[i][1],height,gap,charge)
+      x:centers[i][0],jitter:centers[i][2],...throwPath(centers[i][1],height,gap,charge)
     }));
     document.body.append(canvas);
     let frame,pause,settled=false;
@@ -456,9 +477,16 @@
       if(solo) hits.push({phase:.87,at:second+(stop-second)*(.19/.32),ms:2});
       return {first,second,stop,lift1,lift2,hits};
     });
-    pieces.forEach(({die,rebound},i)=>{
+    const throwSide=random()<.5 ? -1 : 1;
+    pieces.forEach(({die,rebound,x},i)=>{
       const {lift2}=timelines[order[i]];
       die.yaw=landingYaw(pieces.slice(Math.max(0,i-2),i).map(p=>p.die.yaw),random);
+      // Only an outside die can approach a wall without passing a neighbor.
+      die.side=pieces.length===1 ? throwSide : i===0 ? -1 : i===pieces.length-1 ? 1 : 0;
+      const reach=(.04+.29*charge+.36*random())*Math.min(width,480);
+      const room=(die.side<0 ? x : width-x)-gap*.4;
+      // Decide once so rotating corners cannot switch the trajectory mid-flight.
+      die.excursion=die.side===throwSide ? Math.min(1,reach/room) : random()*.38;
       die.deflection=die.direction*(rebound?-1:1)*lift2*.16;
     });
     const impacts=timelines.flatMap(({hits,stop})=>[
@@ -486,7 +514,7 @@
       if(elapsed>=fadeEnd || width!==innerWidth) { stop(); reveal(); return; }
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
-      pieces.forEach(({die,x,y,drop,rebound},i)=>{
+      pieces.forEach(({die,x,y,jitter,drop,rebound},i)=>{
         const {first,second,stop:finish,lift1,lift2,hits}=timelines[order[i]];
         const startAt=delay(i);
         // Show the actual contact pose on the frame that triggers its pulse.
@@ -510,7 +538,6 @@
           const peak=hits.length===2 ? .0625*(5+4*charge) : arc===1 ? .28 : arc===2 ? .16 : .08;
           lift=4*fraction*(1-fraction)*peak*lift2;
         }
-        let px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
         let py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
         const z=lift+motion.height;
         const cameraY=v=>Math.max(-.29,Math.min(.29,.15+(height/2-v)*.046/r));
@@ -530,8 +557,15 @@
           py=center+cameraY(center)*r*z;
           py=center+cameraY(py)*r*z;
         }
-        if(charge) px=Math.max(r*1.15,Math.min(width-r*1.15,px));
-        const camera=[Math.max(-.29,Math.min(.29,(width/2-px)*.046/r)),cameraY(py)];
+        const offset=jitter+approach**1.5*die.spin*gap*.2+r*motion.dx;
+        let center=lanePosition(x,offset,lane,r,lift);
+        if(die.side && t<.87){
+          const inset=wallInset(die,motion,r*(1+lift*.075),width,die.side);
+          const distance=(die.side<0 ? center : width-center)-inset;
+          center+=die.side*wallTravel(t,Math.max(0,distance),die.excursion);
+        }
+        const camera=[Math.max(-.29,Math.min(.29,(width/2-center)*.046/r)),cameraY(py)];
+        const px=center+camera[0]*r*z;
         ctx.save();
         ctx.translate(px,py);
         for(const contact of [false,true]){
