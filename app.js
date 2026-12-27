@@ -2416,14 +2416,6 @@ const worldIndex = chapters.flatMap(ch=>ch.entries.map((item,i)=>{
   if (ch.title === 'Faith') return {...entry,type:item.id === 'the-six-gods' ? 'Info' : 'Organization'};
   return {...entry,type:'Place'};
 }));
-// Build the shared node from chapter membership before adding regional subjects.
-const powers = worldIndex.filter(entry=>entry.group==='The Five Powers');
-if (powers.length) {
-  const id='the-five-powers';
-  for (const power of powers) power.parent=id;
-  worldIndex.push({id,name:'The Five Powers',type:'Info',group:'World overview',
-    body:powers.map(power=>power.name).join('\n')});
-}
 const sourceById = new Map(worldIndex.map(item=>[item.id,item]));
 const subjectId = name=>'subject-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const alder = 'kingdom-of-aldermark', carrow = 'the-carrow-republic', vendrel = 'free-state-of-vendrel';
@@ -2471,6 +2463,24 @@ for (const [parent,topics] of [[alder,['Law-Oaths','Bread-Right','The Clerics of
 for (const name of ['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']) {
   worldIndex.push({id:subjectId(name),name,type:'Place',map:'carrow',parent:carrow,
     group:'Carrow regional map',body:'Marked on the map. No separate description is available.'});
+}
+// Mirror the Places directory, including regions derived from timeline subjects.
+const regionGroups = [
+  ['the-five-powers','The Five Powers'],
+  ['lands-across-the-sea','Lands Across the Sea'],
+  ['harrow-region','Harrow region']
+];
+for(const [id,name] of regionGroups){
+  const members=worldIndex.filter(entry=>entry.type==='Place' && entry.group===name);
+  if(!members.length) continue;
+  const list=members.map(member=>member.name).join('\n');
+  worldIndex.push({id,name,type:'Info',group:'World overview',
+    body:[members[0].intro,list].filter(Boolean).join('\n\n')});
+  for(const member of members){
+    // Keep the Harrow connected to its founding event as well as its region.
+    if(member.parent) member.regionId=id;
+    else member.parent=id;
+  }
 }
 const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
 const worldById = new Map(worldIndex.map(item=>[item.id,item]));
@@ -2718,7 +2728,7 @@ function noteEdges(note) {
 function connected(a,b) {
   if (a.id===b.id) return false;
   const linksTo=(item,id)=>item.links?.some(link=>(legacySubjects[link] || link)===id);
-  return a.parent===b.id || b.parent===a.id || campaignEdges.get(a.id)?.has(b.id) ||
+  return a.parent===b.id || b.parent===a.id || a.regionId===b.id || b.regionId===a.id || campaignEdges.get(a.id)?.has(b.id) ||
     linksTo(a,b.id) || linksTo(b,a.id) || manualPeers(a.id).includes(b.id);
 }
 let graphCenter='', heldNode=null, press=null;
@@ -2955,7 +2965,7 @@ function openGraph(id,types=[],mode='start',saved=null){
       <div class="graph-viewport" aria-label="Connection map" tabindex="0">
         <div class="node-map"><svg aria-hidden="true" width="1" height="1">${layout.edges.map(({kind,a,b})=>
           `<line class="${kind}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`).join('')}</svg>
-          ${layout.nodes.map(({item,x,y,role})=>`<button class="graph-node" data-role="${role}" style="left:${x}px;top:${y}px" data-action="${role==='center'?'lore-go':'graph-explore'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)} · ${esc(item.type)}${role==='center'?' · Open':item.id===previous?' · Back':''}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span>${item.id===previous ? ico('arrow','graph-return-badge') : ''}</button>`).join('')}
+          ${layout.nodes.map(({item,x,y,role})=>`<button class="graph-node" data-role="${role}" style="left:${x}px;top:${y}px" data-action="${role==='center'?'lore-go':'graph-explore'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)} · ${esc(item.type)}${role==='center'?' · Open':item.id===previous?' · Back':''}"><small>${item.id===previous ? ico('arrow','graph-return-arrow') : ''}${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
         </div>
       </div>
       <section id="node-preview" aria-live="polite" hidden></section>

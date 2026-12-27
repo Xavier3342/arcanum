@@ -2616,16 +2616,33 @@ test('The Five Powers connects to every realm in both directions, including edit
   }
 });
 
+test('overseas and Harrow groups mirror Places and preserve the Harrowfall link',()=>{
+  const app=bardApp();
+  const direct=id=>{
+    app.click('graph',{id});
+    return Array.from(app.graphState().layout.nodes).filter(n=>n.role==='direct').map(n=>n.item.id);
+  };
+  for(const [id,name,count] of [['lands-across-the-sea','Lands Across the Sea',2],['harrow-region','Harrow region',1]]){
+    const entries=app.allEntries();
+    assert.ok(entries.some(e=>e.id===id && e.name===name && e.type==='Info' && e.group==='World overview'));
+    const members=Array.from(entries).filter(e=>e.type==='Place' && e.group===name).map(e=>e.id);
+    assert.equal(members.length,count);
+    assert.deepEqual(direct(id).sort(),members.sort());
+    for(const place of members) assert.ok(direct(place).includes(id));
+  }
+  assert.ok(direct('subject-the-harrow').includes('three-years-ago-the-harrowfall-0-ah'));
+});
+
 test('the return arrow marks only the previous node and follows Back',()=>{
   const app=bardApp(), html=()=>app.element('modal-content').innerHTML;
   app.click('graph',{id:'subject-the-harrow'});
-  assert.doesNotMatch(html(),/graph-return-badge/);
+  assert.doesNotMatch(html(),/graph-return-arrow/);
   app.click('graph-explore',{id:'kingdom-of-aldermark'});
   assert.match(html(),/aria-label="Back to The Harrow"/);
-  assert.equal(html().match(/graph-return-badge/g).length,1);
-  assert.match(html(),/<span>The Harrow<\/span><svg class="graph-return-badge"/);
+  assert.equal(html().match(/graph-return-arrow/g).length,1);
+  assert.match(html(),/<small><svg class="graph-return-arrow"[^]*?<\/svg>Place<\/small><span>The Harrow<\/span>/);
   app.click('graph-explore',{id:'subject-the-harrow'});
-  assert.doesNotMatch(html(),/graph-return-badge/);
+  assert.doesNotMatch(html(),/graph-return-arrow/);
   assert.equal(app.graphState().layout.origin.item.name,'The Harrow');
 });
 
