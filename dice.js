@@ -110,14 +110,17 @@
   const tiles=new Map();
   function resin(colors,die,face) {
     const {base,body,flash}=colors;
-    const key=[die.sides,die.slot,face.value,body].join('/');
+    // The core is shared by every viewing direction of this particular die.
+    const key=[die.sides,die.slot,face?.value ?? 'core',body].join('/');
     if(tiles.has(key)) return tiles.get(key);
-    const {center,right,up,extent}=face.material;
+    const {center,right,up,extent}=face?.material ?? {
+      center:[0,0,0],right:[1,0,0],up:[0,1,0],extent:.72
+    };
     const tile=document.createElement('canvas'),n=die.sides>=12 ? 72 : 96;
     tile.width=tile.height=n;
     const g=tile.getContext('2d'),image=g.createImageData(n,n);
     const phase=1.3+die.slot*2.39;
-    const random=variation(phase+face.value*13);
+    const random=variation(phase+(face?.value ?? 0)*13);
     for(let j=0;j<n;j++) for(let i=0;i<n;i++){
       const u=((i+.5)*2/n-1)*extent,v=((j+.5)*2/n-1)*extent;
       const x=center[0]+u*right[0]+v*up[0];
@@ -125,7 +128,9 @@
       const z=center[2]+u*right[2]+v*up[2];
       // Blend the outer wisps with a sample along the same ray towards the core.
       // Pool light in the dense wisps and let the gaps fall into deep resin.
-      const density=.64*vein(x,y,z,phase)+.36*vein(.54*x,.54*y,.54*z,phase);
+      const density=face
+        ? .64*vein(x,y,z,phase)+.36*vein(.54*x,.54*y,.54*z,phase)
+        : .46*vein(x,y,0,phase)+.22*vein(x,y,-.18,phase)+.22*vein(x,y,.18,phase);
       const mist=Math.min(1.05,.045+.14*density+1.09*density*density);
       const grain=random(),dust=grain>.991 ? 1.65 : grain>.93 ? .7 : grain*.18;
       const glow=mist*(.44+grain*.38+dust*1.5);
@@ -134,7 +139,9 @@
         image.data[at+k]=base[k]+(body[k]-base[k])*(.065+.74*mist)+
           (flash[k]-body[k]*.65)*glow+mist*dust*87;
       }
-      image.data[at+3]=255;
+      // Fade the inner layer toward the rim, preserving the rotating surface.
+      const depth=face ? 1 : Math.max(0,1-(x*x+y*y)/(.72*.72));
+      image.data[at+3]=face ? 255 : 143*depth*depth*(3-2*depth);
     }
     g.putImageData(image,0,0);
     if(tiles.size>=128) tiles.delete(tiles.keys().next().value);
@@ -301,8 +308,9 @@
       ctx.fillStyle=attenuation;ctx.fill();
       ctx.fillStyle=transmitted;ctx.fill();
     }
-    if(die.glitter){
-      // One continuous resin volume under the visible planes and bevels.
+    // A small optical shift keeps the core behind the faster moving foreground.
+    // Clip once for the whole solid so no new cloud appears at a face boundary.
+    {
       ctx.save();
       ctx.beginPath();
       for(const face of die.faces){
@@ -313,9 +321,16 @@
       }
       ctx.clip();
       ctx.save();
+      const [sx,sy,twist]=rotate([.046,-.032,.053]);
+      const [dx,dy]=view([sx,sy,twist]);
+      const radius=r*(die.sides===6 ? .72 : .85);
+      ctx.transform(1,-2*twist,2*twist,1,dx,dy);
+      ctx.drawImage(resin(colors,die),-radius,-radius,2*radius,2*radius);
+      ctx.restore();
+      ctx.save();
       ctx.globalCompositeOperation='screen';
       const opacity=ctx.globalAlpha;
-      for(const {point,size,shine} of die.glitter){
+      for(const {point,size,shine} of die.glitter ?? []){
         const p=rotate(point),[x,y]=view(p);
         const width=r*size*(1+.75*p[2]);
         const depth=.5+p[2];

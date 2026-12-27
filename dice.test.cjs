@@ -424,3 +424,18 @@ test('d6 glitter rotates inside a thin shell with the rolled face',()=>{
     assert.notDeepEqual(a.rotate(point),b.rotate(point));
   }
 });
+
+test('the same inner cloud is visible through every face and fades toward the rim',()=>{
+  const app=overlay(),colors=app.finish();
+  for(const sides of [4,6,8,10,12,20]){
+    const core=app.resin(colors,app.model(sides,1,0));
+    const alpha=app.texture().filter((_,i)=>i%4===3);
+    const n=Math.sqrt(alpha.length),middle=n*n/2+n/2;
+    assert.equal(alpha[0],0);
+    assert.ok(alpha[middle]>alpha[middle+n/4] && alpha[middle]<255);
+    for(let value=2;value<=sides;value++){
+      assert.equal(app.resin(colors,app.model(sides,value,0)),core);
+    }
+    assert.notEqual(app.resin(colors,app.model(sides,1,1)),core);
+  }
+});
