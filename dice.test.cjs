@@ -20,7 +20,7 @@ function overlay(){
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('const motion=pose(die,t,rebound);','progress.push(t);const motion=pose(die,t,rebound);').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  vm.runInNewContext(source.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
   return {progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
@@ -256,4 +256,21 @@ test('three dice settle separately before the shared reveal',()=>{
     assert.equal(app.progress.filter(t=>t===1).length,count);
     assert.equal(revealed,count===3);
   }
+});
+
+test('normal rolls spin faster in flight and keep the same final pivot',()=>{
+  const {model,pose}=overlay();
+  const die=model(6,5,1);
+  function rotation(charged){
+    let total=0;
+    for(let i=0;i<68;i++){
+      const axes=[[1,0,0],[0,1,0],[0,0,1]];
+      const a=pose(die,i/100,false,charged), b=pose(die,(i+1)/100,false,charged);
+      const trace=axes.reduce((sum,v)=>sum+a.rotate(v).reduce((s,x,k)=>s+x*b.rotate(v)[k],0),0);
+      total+=Math.acos((trace-1)/2);
+    }
+    return total;
+  }
+  assert.ok(rotation(false)>rotation(true)*1.3);
+  for(const t of [.68,.8,.92,1]) assert.deepEqual(pose(die,t).rotate([0,0,1]),pose(die,t,false,true).rotate([0,0,1]));
 });

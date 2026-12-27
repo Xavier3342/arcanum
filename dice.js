@@ -172,7 +172,7 @@
   }
   // Roll toward the far edge of the table. The last quarter turn pivots
   // around a bottom edge before rocking back onto the flat base.
-  function pose(die,t,rebound=false) {
+  function pose(die,t,rebound=false,charged=false) {
     const yaw=die.spin*.54;
     const remaining=Math.max(0,(.68-t)/.68);
     const settle=Math.min(1,Math.max(0,(t-.68)/.19));
@@ -183,7 +183,7 @@
     const returnPhase=Math.min(1,remaining*.68/.25);
     const ax=rebound
       ? tip*(1-settle)+3.6*returnPhase-(tau+die.spin)*outbound-.13*4*rock*(1-rock)
-      : -tip*(1-settle)-(tau*1.1+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
+      : -tip*(1-settle)-(tau*(charged ? 1.1 : 1.7)+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
     const ay=die.direction*remaining**1.6*4.3;
     const az=yaw+die.direction*remaining**1.7*2.4;
     const [a,b,c,d,e,f]=[Math.cos(ax),Math.sin(ax),Math.cos(ay),Math.sin(ay),Math.cos(az),Math.sin(az)];
@@ -457,7 +457,7 @@
           : elapsed<first ? .43*Math.max(0,elapsed-startAt)/(first-startAt)
           : elapsed<second ? .43+.25*(elapsed-first)/(second-first)
           : .68+.32*(elapsed-second)/(finish-second);
-        const motion=pose(die,t,rebound);
+        const motion=pose(die,t,rebound,charge>0);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
         if(rebound) motion.dy*=Math.min(1,Math.max(0,(y-gap*.56)/r));
