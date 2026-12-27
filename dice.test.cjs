@@ -351,8 +351,8 @@ test('landed dice have distinct readable angles even when values match',()=>{
   }
 });
 
-test('projected dice stay side by side and rebound within both side walls',()=>{
-  const walls=new Set();
+test('projected dice stay side by side inside the screen without side rebounds',()=>{
+
   for(const [width,count,charge,sides] of [[320,3,800,6],[390,2,800,6],[390,2,0,6],[320,5,400,20],[390,1,800,8]]){
     const bounds=[];
     const app=overlay((ctx,die,size,motion,colors,dim,camera)=>{
@@ -374,21 +374,28 @@ test('projected dice stay side by side and rebound within both side walls',()=>{
       app.time(start+charge);
       app.events.pointerup(e);
       if(!charge) button.form.requestSubmit();
-      const nearest=[Infinity,Infinity];
+
       for(let ms=0;ms<=1500;ms+=25){
         bounds.length=0;
         app.paint(start+charge+ms);
         assert.equal(bounds.length,count);
         for(let i=1;i<count;i++) assert.ok(bounds[i-1][1]<bounds[i][0]);
-        const margins=[bounds[0][0],width-bounds.at(-1)[1]];
-        margins.forEach((margin,i)=>{
-          assert.ok(margin>=0);
-          nearest[i]=Math.min(nearest[i],margin);
-          if(ms>1000 && nearest[i]<6 && margin>nearest[i]+10) walls.add(i);
-        });
+        assert.ok(bounds[0][0]>6 && bounds.at(-1)[1]<width-6);
         if(app.timer()) break;
       }
     }
   }
-  assert.equal(walls.size,2);
+
+});
+
+test('d6 glitter rotates inside a thin shell with the rolled face',()=>{
+  const {model,pose}=overlay();
+  const die=model(6,4,1);
+  assert.ok(die.bevel<=model(20,4,1).bevel);
+  const a=pose(die,.51),b=pose(die,1);
+  assert.ok(die.glitter.length>0);
+  for(const {point} of die.glitter){
+    assert.ok(Math.max(...point.map(Math.abs))<1/Math.sqrt(3));
+    assert.notDeepEqual(a.rotate(point),b.rotate(point));
+  }
 });

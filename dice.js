@@ -89,23 +89,6 @@
     const slack=lane*.49-extent;
     return x+slack*Math.tanh(offset/slack);
   }
-  // Distance from the screen edge to the center at contact. Project the
-  // rotating core and allow for its rounded edge and the overhead camera.
-  function wallInset(die,motion,size,width,side) {
-    const camera=Math.min(.29,width*.5*.046/(size/1.14));
-    const edge=Math.max(...die.points.map(p=>{
-      const [x,,z]=motion.rotate(p).map(v=>v*die.shrink);
-      return (side*x+camera*Math.max(0,z))/(1-.046*z);
-    }));
-    return size*(edge+1.16*die.bevel)+1;
-  }
-  function wallTravel(t,distance,fraction) {
-    // The first impact redirects sideways momentum. Short throws stay inside.
-    const u=Math.min(1,Math.max(0,(t-.43)/.44));
-    const travel=fraction===1 ? Math.min(1,t/.43)*(1-u)**2
-      : Math.sin(Math.PI*Math.min(1,t/.87))**2;
-    return distance*fraction*travel;
-  }
   // A tinted shell around a single suspended cloud, visible through every facet.
   const finishes={
     Arcanum:  {base:[5,3,63],body:[11,45,160],flash:[34,222,255]},
@@ -140,6 +123,15 @@
     g.putImageData(image,0,0);
     return tile;
   }
+  // A twisted ribbon of inclusions fixed in the acrylic, in die-local space.
+  function suspendedGlitter(seed) {
+    const random=variation(seed);
+    return Array.from({length:150},()=>{
+      const x=random()-.5,z=random()-.5;
+      const y=.18*Math.sin(6*x+seed+3*z)+.48*(random()-.5);
+      return {point:[x,y,z],size:.008+.015*random(),shine:random()};
+    });
+  }
   function makeDie(value,sides,i,start) {
     const {points,faces}=polyhedron(sides);
     const top=faces.find(f=>f.value===value) || faces[0];
@@ -153,13 +145,14 @@
       points:points.map(orient),sides,
       faces:faces.map(f=>({...f,center:orient(f.center),n:orient(f.n),right:orient(orientFace(f)),up:orient(cross(f.n,orientFace(f))),
         top:f===top,label:f===top?value:1+(f.value-1)%sides})),
+      glitter:sides===6 ? suspendedGlitter(start) : null,
       spin:Math.sin(start+i*5),direction:Math.cos(start+i*3)>0?1:-1
     };
   }
   // Round the solid as a smaller polyhedron swept by a sphere. Shared edges
   // become cylindrical strips, and corners become spherical triangle fans.
   function roundMesh(die) {
-    const bevel=die.sides===6 ? .115 : .052;
+    const bevel=die.sides===6 ? .042 : .052;
     const shrink=1-bevel/dot(die.faces[0].center,die.faces[0].n);
     const edges=new Map(), corners=die.points.map(()=>[]), patches=[];
     const vertex=(i,n)=>({p:die.points[i].map((x,k)=>x*shrink+n[k]*bevel),n});
@@ -236,7 +229,11 @@
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
     const {base,body,flash,ink}=colors;
     const drift=rotate([.08,-.06,.13]);
-    const coreRadius=r*(die.sides===6 ? .86 : 1.08);
+    const coreRadius=r*1.08;
+    const flecks=die.glitter?.map(({point,size,shine})=>{
+      const p=rotate(point),[x,y]=view(p);
+      return {x,y,width:r*size*(1+.48*p[2]),alpha:(.48+.46*p[2])*(.38+.62*shine)};
+    });
     const dark='rgb('+base.join(',')+')';
     const key=[-.48,-.63,.61];
     const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
@@ -284,6 +281,17 @@
       ctx.restore();
       ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
       ctx.strokeStyle='rgba('+flash.join(',')+',.35)';ctx.lineWidth=.95;ctx.stroke();
+      if(flecks){
+        ctx.save();
+        ctx.globalCompositeOperation='screen';
+        ctx.fillStyle='rgb('+flash.join(',')+')';
+        const opacity=ctx.globalAlpha;
+        for(const flake of flecks){
+          ctx.globalAlpha=opacity*flake.alpha;
+          ctx.fillRect(flake.x+.07*r*n[0],flake.y+.07*r*n[1],flake.width,flake.width);
+        }
+        ctx.restore();
+      }
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
@@ -293,7 +301,7 @@
       if(facing>.09){
         ctx.save();
         ctx.transform(u[0]/r,u[1]/r,v[0]/r,v[1]/r,cx,cy);
-        const size=face.size*r*die.shrink;
+        const size=face.size*r*(die.sides===6 ? .8 : die.shrink);
         const label=String(face.label);
         ctx.font='500 '+size*(face.label>=10?1.12:1.48)+'px Arial,sans-serif';
         ctx.textAlign='center';ctx.textBaseline='middle';
@@ -477,16 +485,9 @@
       if(solo) hits.push({phase:.87,at:second+(stop-second)*(.19/.32),ms:2});
       return {first,second,stop,lift1,lift2,hits};
     });
-    const throwSide=random()<.5 ? -1 : 1;
-    pieces.forEach(({die,rebound,x},i)=>{
+    pieces.forEach(({die,rebound},i)=>{
       const {lift2}=timelines[order[i]];
       die.yaw=landingYaw(pieces.slice(Math.max(0,i-2),i).map(p=>p.die.yaw),random);
-      // Only an outside die can approach a wall without passing a neighbor.
-      die.side=pieces.length===1 ? throwSide : i===0 ? -1 : i===pieces.length-1 ? 1 : 0;
-      const reach=(.04+.29*charge+.36*random())*Math.min(width,480);
-      const room=(die.side<0 ? x : width-x)-gap*.4;
-      // Decide once so rotating corners cannot switch the trajectory mid-flight.
-      die.excursion=die.side===throwSide ? Math.min(1,reach/room) : random()*.38;
       die.deflection=die.direction*(rebound?-1:1)*lift2*.16;
     });
     const impacts=timelines.flatMap(({hits,stop})=>[
@@ -558,12 +559,7 @@
           py=center+cameraY(py)*r*z;
         }
         const offset=jitter+approach**1.5*die.spin*gap*.2+r*motion.dx;
-        let center=lanePosition(x,offset,lane,r,lift);
-        if(die.side && t<.87){
-          const inset=wallInset(die,motion,r*(1+lift*.075),width,die.side);
-          const distance=(die.side<0 ? center : width-center)-inset;
-          center+=die.side*wallTravel(t,Math.max(0,distance),die.excursion);
-        }
+        const center=lanePosition(x,offset,lane,r,lift);
         const camera=[Math.max(-.29,Math.min(.29,(width/2-center)*.046/r)),cameraY(py)];
         const px=center+camera[0]*r*z;
         ctx.save();
