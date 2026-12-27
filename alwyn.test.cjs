@@ -34,7 +34,7 @@ function openApp(saved = null, random = Math.random) {
   for (const file of ['./rules-data.js', './reference-data.js', './campaign.js', './word2vec.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
   }
-  vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported}; })();'), context);
+  vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported, mountGraph, graphRing, graphState:()=>({layout:graphLayout,camera:graphCamera})}; })();'), context);
   return {
     ...window.test,
     simulateFullscreen(lock) {
@@ -2526,7 +2526,7 @@ test('connection-only lines and parent cards stay out of articles, with edges in
 test('graph tools precede the nodes and selection guards stay inside the graph',()=>{
   const app=bardApp();
   app.click('graph',{id:'kingdom-of-aldermark'});
-  assert.match(app.element('modal-content').innerHTML,/data-action="graph-add".*class="graph-stage".*class="link-pager"/s);
+  assert.match(app.element('modal-content').innerHTML,/data-action="graph-add".*class="graph-stage".*class="graph-controls"/s);
   for (const event of ['selectstart','contextmenu']) {
     for (const inside of [true,false]) {
       let blocked=false;
@@ -2548,7 +2548,7 @@ test('removed map placeholders stay out of the directory and mentions',()=>{
   assert.match(options,/Northgate/);
 });
 
-test('graph filters combine categories, paginate matches and keep the center',()=>{
+test('graph filters combine categories on one canvas and survive navigation',()=>{
   const app=bardApp(),id='kingdom-of-aldermark';
   const html=()=>app.element('modal-content').innerHTML;
   const filter=type=>app.click('graph-filter',{type});
@@ -2560,18 +2560,79 @@ test('graph filters combine categories, paginate matches and keep the center',()
   assert.match(html(),/Kingdom of Aldermark/);
   assert.doesNotMatch(html(),/link-pager/);
   filter('Info');
-  assert.match(html(),/link-pager/);
-  app.click('graph',{id,page:'1'});
-  assert.deepEqual(types().slice(0,-1).every(t=>['Person','Info'].includes(t)),true);
-  assert.equal(types().length,3);
+  assert.doesNotMatch(html(),/link-pager/);
+  assert.ok(types().slice(0,-1).every(t=>['Person','Info'].includes(t)));
+  assert.equal(types().length,9);
   filter('Person');
   assert.deepEqual(types(),['Info','Info','Info','Info','Info','Place']);
   filter('');
-  assert.match(html(),/link-pager/);
+  assert.equal(types().length,15);
   filter('Person');
-  app.click('graph',{id:'subject-osric-vane'});
-  assert.deepEqual(types(),['Place','Person']);
+  app.click('graph-explore',{id:'subject-osric-vane'});
+  assert.match(html(),/data-role="previous"[^>]*data-id="kingdom-of-aldermark"/);
   assert.doesNotMatch(html(),/graph-filters/);
+  app.click('graph-back');
+  assert.deepEqual(types(),['Person','Person','Person','Place']);
+});
+
+test('graph keeps context at a leaf, supports breadcrumb jumps and draws cross-links',()=>{
+  const app=bardApp(),id='kingdom-of-aldermark';
+  app.click('graph',{id});
+  app.click('graph-explore',{id:'subject-greywatch'});
+  const {nodes,edges}=app.graphState().layout;
+  assert.equal(nodes.filter(n=>n.role==='secondary').length,13);
+  assert.equal(edges.filter(e=>e.kind==='return').length,1);
+  assert.equal(new Set(nodes.map(n=>n.item.id)).size,nodes.length);
+  app.click('graph-explore',{id:'subject-osric-vane'});
+  app.click('graph-back',{index:'0'});
+  assert.equal(app.graphState().layout.origin.item.id,id);
+  const saved=app.state();
+  saved.characters[0].worldConnections=[['subject-greywatch','subject-osric-vane']];
+  const restored=openApp(saved);
+  restored.click('graph',{id});
+  assert.ok(restored.graphState().layout.edges.some(e=>e.kind==='cross'));
+});
+
+test('graph cards stay separate and gestures preserve the camera on Back',()=>{
+  const app=bardApp();
+  for(let count=1;count<=30;count++){
+    for(let angle=0;angle<6.3;angle+=.1){
+      const nodes=[{x:0,y:0},...app.graphRing(count,angle)];
+      nodes.forEach((a,i)=>assert.ok(nodes.slice(i+1).every(b=>Math.abs(a.x-b.x)>=144||Math.abs(a.y-b.y)>=78)));
+    }
+  }
+  app.click('graph',{id:'kingdom-of-aldermark'});
+  const events={},map={style:{},querySelectorAll:()=>[]};
+  const viewport={clientWidth:390,clientHeight:520,focus(){},querySelector:()=>map,
+    addEventListener:(name,fn)=>events[name]=fn,setPointerCapture(){},
+    getBoundingClientRect:()=>({left:0,top:0,width:390,height:520})};
+  app.mountGraph(viewport,app.graphState().layout,null,null);
+  const pointer=(name,pointerId,clientX)=>events[name]({pointerId,button:0,clientX,clientY:260,target:{closest:()=>null}});
+  const initial=app.graphState().camera;
+  pointer('pointerdown',1,100);
+  pointer('pointermove',1,130);
+  assert.equal(app.graphState().camera.x,30);
+  pointer('pointerdown',2,200);
+  pointer('pointermove',2,270);
+  pointer('pointerup',2,270);
+  pointer('pointerup',1,130);
+  const moved=app.graphState().camera;
+  assert.equal(moved.z,initial.z*2);
+  let suppressed=false;
+  events.click({detail:1,preventDefault(){},stopPropagation(){suppressed=true}});
+  assert.ok(suppressed);
+  app.click('graph-fit');
+  assert.ok(app.graphState().camera.z<moved.z);
+  app.click('graph-center');
+  assert.deepEqual(app.graphState().camera,initial);
+  app.click('graph-in');
+  events.keydown({key:'ArrowUp',preventDefault(){}});
+  const saved=app.graphState().camera;
+  assert.equal(saved.y,48);
+  assert.ok(saved.z>initial.z);
+  app.click('graph-explore',{id:'subject-greywatch'});
+  app.click('graph-back');
+  assert.deepEqual(app.graphState().camera,saved);
 });
 
 test('dice overlay receives the actual results once, including discarded dice',()=>{

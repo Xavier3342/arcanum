@@ -1163,27 +1163,79 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 #mentions button small {color:var(--muted)}
 #mentions button:is(:hover,[aria-selected=true]) {color:var(--accent);background:var(--surface-3)}
 .graph-open {margin:6px 0 12px;min-height:40px}
-.graph-view {display:grid;gap:12px;grid-template-columns:minmax(0,1fr);text-align:center}
-.graph-view .btn {white-space:normal;overflow-wrap:anywhere}
-.node-map {position:relative;height:clamp(315px,48dvh,430px)}
-.node-map svg {position:absolute;inset:0;width:100%;height:100%;stroke:var(--accent);opacity:.55;stroke-width:.45}
-.graph-node {
-  position:absolute; transform:translate(-50%,-50%); width:32%; min-height:56px;
-  background:var(--surface-2);color:var(--text);border-radius:16px;border:1px solid var(--line);
-  font:inherit;font-size:13px;line-height:1.2;cursor:pointer;padding:7px 4px;overflow-wrap:anywhere;
+#modal-scrim:has([data-view="connections"]) {padding:0;background:var(--bg)}
+#modal[data-view="connections"] {
+  width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0;overflow:hidden;
+  display:flex;flex-direction:column;background:var(--bg);
+  padding:max(8px,env(safe-area-inset-top)) env(safe-area-inset-right) max(8px,env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
-.graph-node small {display:block;color:var(--accent);margin-bottom:3px}
+#modal[data-view="connections"] .modal-head {flex:none;padding:0 14px;margin:0 0 6px}
+#modal[data-view="connections"] #modal-content {flex:1;min-height:0;display:flex}
+.graph-view {display:flex;flex-direction:column;width:100%;min-width:0;position:relative}
+.graph-view .btn {white-space:nowrap}
+.graph-bar,.graph-trail,.graph-footer,.graph-controls,.graph-key {display:flex;align-items:center}
+.graph-bar {padding:0 12px 9px;gap:8px}
+.graph-back svg {transform:rotate(180deg)}
+.graph-back:disabled {opacity:.32}
+.graph-trail {gap:5px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none}
+.graph-trail>* {flex:none}
+.graph-trail button,.graph-trail strong {max-width:min(48vw,270px);font:inherit;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.graph-trail button {border:none;background:none;color:var(--accent);cursor:pointer;padding:8px 0;min-height:40px}
+.graph-trail strong {font-weight:650;color:var(--text)}
+.graph-trail svg {color:var(--muted);width:14px}
+#graph-tools .btn {min-height:42px;color:var(--accent);padding:7px 12px;gap:5px}
+#graph-tools .btn span {margin-left:-5px;white-space:pre}
+@media(max-width:560px){#graph-tools .btn span {display:none}}
+#graph-tools:has(.graph-search) {
+  position:absolute;inset:0 10px auto;padding:10px;background:var(--surface);
+  border:1px solid var(--line);border-radius:15px;z-index:4;box-shadow:var(--shadow);
+}
+.graph-stage {position:relative;min-height:0;flex:1;overflow:hidden;isolation:isolate;
+  border-block:1px solid var(--line);background-color:var(--surface);
+  background-image:radial-gradient(circle,var(--line) .7px,transparent .9px);background-size:22px 22px}
+.graph-viewport {position:absolute;inset:0;overflow:clip;touch-action:none;cursor:grab}
+.graph-viewport:focus {outline:none}
+.graph-viewport:focus-visible {box-shadow:inset 0 0 0 1px var(--accent)}
+.graph-viewport:active {cursor:grabbing}
+.node-map {position:absolute;left:50%;top:50%;width:0;height:0;transform-origin:0 0}
+.node-map svg {display:block;max-width:none;position:absolute;left:0;top:0;overflow:visible;pointer-events:none;stroke:var(--accent);stroke-width:1.7}
+.node-map line {opacity:.55}
+.node-map .indirect {stroke:var(--muted);stroke-dasharray:5 5;opacity:.42}
+.node-map .cross {stroke:var(--muted);opacity:.7}
+.node-map .return {opacity:1;stroke-width:3}
+.graph-node {
+  position:absolute;transform:translate(-50%,-50%);width:144px;height:78px;touch-action:none;
+  background:var(--surface-2);color:var(--text);border-radius:15px;border:1px solid var(--line);
+  font:inherit;font-size:14px;line-height:1.15;cursor:pointer;padding:5px 7px;overflow-wrap:anywhere;
+  box-shadow:0 3px 10px #0002;
+}
+.graph-node small {display:block;color:var(--accent);margin-bottom:3px;font-size:12px}
 .graph-node span {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.graph-node:last-child,.graph-node:hover {border-color:var(--accent);background:var(--surface-3)}
-.graph-stage { position:relative }
+.graph-node[data-role="secondary"] {width:126px;height:70px;opacity:.7;font-size:13px}
+.graph-node[data-role="previous"] {border-color:var(--accent);background:var(--surface-3)}
+.graph-node[data-role="previous"] small:before {content:"← "}
+.graph-node[data-role="center"] {background:var(--surface-3);border:2px solid var(--accent);box-shadow:0 0 0 5px var(--accent-glow);font-weight:700}
+.graph-node:is(:hover,:focus-visible) {opacity:1;border-color:var(--accent)}
 .graph-stage, .graph-stage * {
   -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
 }
-.graph-node { touch-action:manipulation }
 #node-preview:not([hidden]) {
-  position:absolute; inset:0; z-index:2; padding:14px 16px; overflow:auto;
-  background:var(--surface-2); border:1px solid var(--line); border-radius:16px;
-  text-align:left; overflow-wrap:anywhere; overscroll-behavior:contain;
+  position:absolute;bottom:10px;left:50%;transform:translateX(-50%);width:min(480px,96%);max-height:92%;
+  z-index:2;padding:12px 16px;overflow:auto;box-shadow:var(--shadow);
+  background:var(--surface-2);border:1px solid var(--line);border-radius:16px;
+  text-align:left;overflow-wrap:anywhere;overscroll-behavior:contain;
+}
+.graph-footer {padding:9px 12px 6px;justify-content:space-between;gap:6px}
+.graph-controls {gap:5px}
+.graph-controls .icon-btn {width:42px;height:42px}
+.graph-key {color:var(--muted);font-size:12px;gap:6px 14px;flex-wrap:wrap}
+.graph-key span:before {content:"";display:inline-block;width:17px;border-top:2px solid var(--accent);margin:0 6px 3px 0}
+.graph-key span+span:before {border-top:2px dashed var(--muted)}
+.graph-hint {text-align:center;line-height:1.45;font-size:12px}
+@media(max-height:540px) {
+  .graph-hint {display:none}
+  .graph-footer {padding-block:3px}
+  .graph-bar {padding-bottom:3px}
 }
 #node-preview h3 { margin:6px 0; color:var(--accent); font-size:1.15rem }
 #node-preview p {line-height:1.55; white-space:pre-line}
@@ -1199,7 +1251,8 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 }
 .graph-filters button span {font-size:12px;font-weight:400}
 .graph-filters button[aria-pressed="true"] {color:var(--accent);background:var(--accent-glow);border-color:var(--accent)}
-.graph-view:has(.graph-filters) .node-map {height:clamp(315px,41dvh,410px)}
+.graph-filters {flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;padding:0 12px 10px;flex:none}
+.graph-filters button {flex:none}
 
 /* Let both rollers grow downward from the same top edge. */
 .modal:is([data-view="quick-roll"],[data-view="reference-roll"]) { align-self: flex-start; }

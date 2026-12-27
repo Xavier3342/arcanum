@@ -87,6 +87,9 @@ const MORE_NAV=[
 ];
 const NAV=[...PRIMARY_NAV, ...MORE_NAV];
 const SYMBOLS={
+'minus':'<path d="M5 12h14"/>',
+'fit':'<path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/>',
+'target':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
 'note':'<path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8"/><path d="m18 3 3 3-10 10-4 1 1-4Z"/>',
 'atlas':'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
 'user':'<path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/>',
@@ -2661,7 +2664,7 @@ function changeEdge(id,remove=false) {
   }
   save();
   render();
-  openGraph(graphCenter,0,remove || graphTypes.includes(target.type) ? graphTypes : []);
+  openGraph(graphCenter,remove || graphTypes.includes(target.type) ? graphTypes : [],'update');
 }
 function graphSearch() {
   document.getElementById('node-preview').hidden=true;
@@ -2741,34 +2744,288 @@ function graphFilters(counts,total) {
       button(type,categoryNames[type] || 'Relationships',counts.get(type))).join('')}
   </div>`;
 }
-function openGraph(id,page=0,types=[]) {
-  const center=noteTargets().find(t=>t.id===id);
-  if (!center) return;
+let graphTrail=[], graphLayout=null, graphCamera=null;
+const clampZoom=z=>Math.max(.08,Math.min(2.4,z));
+function zoomGraph(camera,zoom,x=0,y=0){
+  const z=clampZoom(zoom), scale=z/camera.z;
+  return {x:x+(camera.x-x)*scale,y:y+(camera.y-y)*scale,z};
+}
+
+// A tall ring keeps names readable on phones. The previous node takes the
+// slot nearest its incoming direction, without rearranging the other cards.
+function graphRing(count,angle){
+  if(count<=2) return Array.from({length:count},(_,i)=>{
+    const a=angle+i*Math.PI;
+    return {x:Math.round(178*Math.cos(a)),y:Math.round(162*Math.sin(a)),angle:a};
+  });
+  if(count===3){
+    const slots=[{x:0,y:-150,angle:-Math.PI/2},{x:160,y:110,angle:.6},{x:-160,y:110,angle:Math.PI-.6}];
+    const first=slots.reduce((i,n,j)=>Math.cos(n.angle-angle)>Math.cos(slots[i].angle-angle)?j:i,0);
+    return slots.slice(first).concat(slots.slice(0,first));
+  }
+  const right=Math.ceil((count-2)/2),left=count-2-right;
+  const half=Math.max(150,(right-1)*49+70);
+  const slots=[{x:0,y:-half}];
+  function side(n,sign){
+    for(let i=0;i<n;i++){
+      const t=n===1 ? 0 : i*2/(n-1)-1;
+      slots.push({x:sign*Math.round(164+22*(1-t*t)),y:sign*Math.round(t*(half-45))});
+    }
+  }
+  side(right,1);
+  slots.push({x:0,y:half});
+  side(left,-1);
+  let first=0;
+  slots.forEach((n,i)=>{
+    n.angle=Math.atan2(n.y,n.x);
+    if(Math.cos(n.angle-angle)>Math.cos(slots[first].angle-angle)) first=i;
+  });
+  return slots.slice(first).concat(slots.slice(0,first));
+}
+function layoutGraph(center,peers,entries,previous,angle){
+  const origin={item:center,x:0,y:0,role:'center'};
+  const ring=graphRing(peers.length,angle);
+  const direct=peers.map((item,i)=>({item,role:item.id===previous?'previous':'direct',...ring[i]}));
+  const overlaps=(a,b)=>Math.abs(a.x-b.x)<158 && Math.abs(a.y-b.y)<96;
+  const visible=[origin,...direct], seen=new Set(visible.map(n=>n.item.id));
+  // Take turns between branches so one busy neighbour cannot fill the outer layer.
+  const secondary=[];
+  if(!graphTypes.length){
+    const branches=direct.map(n=>entries.filter(t=>!seen.has(t.id)&&connected(n.item,t)));
+    for(let round=0;secondary.length<18 && branches.some(list=>round<list.length);round++){
+      for(const [i,list] of branches.entries()){
+        const item=list[round];
+        if(!item || seen.has(item.id)) continue;
+        const anchor=direct[i],n={item,role:'secondary',parent:anchor.item.id};
+        let attempt=0;
+        do {
+          const step=attempt%7;
+          const theta=anchor.angle+(step%2?1:-1)*Math.ceil(step/2)*(direct.length===1 ? .78 : .48);
+          const distance=1+Math.floor(attempt++/7)*.56;
+          n.x=Math.round(anchor.x+170*distance*Math.cos(theta));
+          n.y=Math.round(anchor.y+142*distance*Math.sin(theta));
+        } while(visible.some(other=>overlaps(other,n)));
+        visible.push(n);seen.add(item.id);secondary.push(n);
+        if(secondary.length===18) break;
+      }
+    }
+  }
+  const nodes=[...secondary,...direct,origin],edges=[];
+  nodes.forEach((a,i)=>{
+    for(const b of nodes.slice(i+1)){
+      if(!connected(a.item,b.item)) continue;
+      const kind=a.role==='secondary'||b.role==='secondary'?'indirect':
+        b===origin ? (a.role==='previous'?'return':'spoke') : 'cross';
+      edges.push({a,b,kind});
+    }
+  });
+  return {nodes,edges,origin};
+}
+
+function graphFit(nodes,width,height,overview=false){
+  const xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y);
+  const left=Math.min(...xs)-74,right=Math.max(...xs)+74;
+  const top=Math.min(...ys)-42,bottom=Math.max(...ys)+42;
+  const w=overview?right-left:2*Math.max(right,-left);
+  const h=overview?bottom-top:2*Math.max(bottom,-top);
+  const z=clampZoom(Math.max(overview ? .08 : .69,Math.min(1.14,(width-30)/w,(height-32)/h)));
+  return {x:overview?-(left+right)*z/2:0,y:overview?-(top+bottom)*z/2:0,z};
+}
+function graphBack(index){
+  if(!graphTrail[index]) return;
+  const [saved]=graphTrail.splice(index);
+  openGraph(saved.id,saved.types,'restore',saved);
+}
+function openGraph(id,types=[],mode='start',saved=null){
+  const entries=noteTargets().filter(t=>t.type && t.type!=='Map');
+  const center=entries.find(t=>t.id===id);
+  if(!center) return;
+  const old=mode==='start'?null:graphLayout;
+  if(old) delete old.control;
+  const camera=graphCamera;
+  const filterScroll=document.querySelector('.graph-filters')?.scrollLeft || 0;
+  if(!old) graphTrail=[];
+  if(mode==='explore' && old){
+    if(graphTrail.at(-1)?.id===id) return graphBack(graphTrail.length-1);
+    graphTrail.push({id:graphCenter,name:old.origin.item.name,types:graphTypes,camera,filterScroll,angle:old.angle});
+  }
   graphCenter=id;
   mentionState=null;
-  const all=neighbours(center), counts=new Map();
-  for (const {type} of all) counts.set(type,(counts.get(type) || 0)+1);
+  const all=neighbours(center),counts=new Map();
+  for(const {type} of all) counts.set(type,(counts.get(type)||0)+1);
   graphTypes=types.filter(type=>counts.has(type));
-  if (graphTypes.length===counts.size) graphTypes=[];
-  const peers=graphTypes.length ? all.filter(item=>graphTypes.includes(item.type)) : all;
-  const pages=Math.ceil(peers.length/6);
-  page=Math.max(0,Math.min(page,pages-1));
-  const visible=peers.slice(page*6,page*6+6);
-  const coords=[[50,12],[83,31],[83,69],[50,88],[17,69],[17,31]];
-  const nodes=visible.map((item,i)=>({item,xy:coords[Math.floor(i*6/visible.length)]}));
-  const edge=([x,y],[u,v])=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}"/>`;
-  const edges=nodes.map(({item,xy},i)=>edge([50,50],xy)+nodes.slice(i+1).filter(n=>
-    connected(n.item,item)
-  ).map(n=>edge(n.xy,xy)).join('')).join('');
+  if(graphTypes.length===counts.size) graphTypes=[];
+  const previous=graphTrail.at(-1)?.id;
+  const peers=all.filter(item=>!graphTypes.length||graphTypes.includes(item.type));
+  const from=peers.findIndex(p=>p.id===previous);
+  if(from>0) peers.unshift(...peers.splice(from,1));
+  const target=old?.nodes.find(n=>n.item.id===id);
+  const angle=saved?.angle ?? (mode==='explore'&&target ? Math.atan2(-target.y,-target.x)
+    : old?.angle ?? -Math.PI/2);
+  const layout=layoutGraph(center,peers,entries,previous,angle);
+  layout.angle=angle;
+  graphLayout=layout;
+  const trail=graphTrail.map((n,i)=>`<button data-action="graph-back" data-index="${i}">${esc(n.name)}</button>${ico('chevron')}`).join('');
+  const controls=(action,label,icon)=>`<button class="icon-btn" data-action="graph-${action}" aria-label="${label}" title="${label}">${ico(icon)}</button>`;
   modal('Connections',`<div class="graph-view">
-    <div id="graph-tools"><button class="btn btn-wide" data-action="graph-add">${ico('plus')} Add connection</button></div>
+    <div class="graph-bar">
+      <button class="icon-btn graph-back" data-action="graph-back" aria-label="Back to previous node" ${graphTrail.length?'':'disabled'}>${ico('arrow')}</button>
+      <nav class="graph-trail" aria-label="Exploration history">${trail}<strong aria-current="location">${esc(center.name)}</strong></nav>
+      <div id="graph-tools"><button class="btn" aria-label="Add connection" data-action="graph-add">${ico('plus')} Add<span> connection</span></button></div>
+    </div>
     ${graphFilters(counts,all.length)}
-    <div class="graph-stage"><div class="node-map"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
-      ${[...nodes,{item:center,xy:[50,50]}].map(({item,xy})=>`<button class="graph-node" style="left:${xy[0]}%;top:${xy[1]}%" data-action="${item===center?'lore-go':'graph'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
-    </div><section id="node-preview" aria-live="polite" hidden></section></div>
-    ${pages>1?`<div class="link-pager"><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page-1}" ${page?'':'disabled'}>Previous</button><span>${page+1} / ${pages}</span><button class="btn" data-action="graph" data-id="${esc(id)}" data-page="${page+1}" ${page+1>=pages?'disabled':''}>Next</button></div>`:''}
-    <small class="muted">Hold to preview. Tap to explore. Tap the center to open.</small>
+    <div class="graph-stage">
+      <div class="graph-viewport" aria-label="Connection map" tabindex="0">
+        <div class="node-map"><svg aria-hidden="true" width="1" height="1">${layout.edges.map(({kind,a,b})=>
+          `<line class="${kind}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`).join('')}</svg>
+          ${layout.nodes.map(({item,x,y,role})=>`<button class="graph-node" data-role="${role}" style="left:${x}px;top:${y}px" data-action="${role==='center'?'lore-go':'graph-explore'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)} · ${esc(item.type)}${role==='center'?' · Open':role==='previous'?' · Back':''}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
+        </div>
+      </div>
+      <section id="node-preview" aria-live="polite" hidden></section>
+    </div>
+    <div class="graph-footer"><div class="graph-key"><span>Direct · ${peers.length}</span>${layout.nodes.length>peers.length+1?'<span>Secondary</span>':''}</div>
+      <div class="graph-controls">${controls('out','Zoom out','minus')}${controls('in','Zoom in','plus')}${controls('fit','Fit all nodes','fit')}${controls('center','Recenter','target')}</div>
+    </div>
+    <small class="graph-hint muted">Drag to pan · Pinch to zoom · Hold to preview<br>Tap to explore · Tap the center to open</small>
   </div>`,'connections');
+  const viewport=document.querySelector('.graph-viewport');
+  const direct=layout.nodes.filter(n=>n.role!=='secondary');
+  graphCamera=saved?.camera ?? (mode==='refresh'&&camera ? camera :
+    graphFit(direct,viewport?.clientWidth||390,viewport?.clientHeight||520));
+  if(viewport){
+    const filters=document.querySelector('.graph-filters');
+    if(filters) filters.scrollLeft=saved?.filterScroll ?? (id===old?.origin.item.id ? filterScroll : 0);
+    mountGraph(viewport,layout,old,camera);
+  }
+}
+function mountGraph(viewport,layout,old,oldCamera){
+  const trail=document.querySelector('.graph-trail');
+  if(trail) trail.scrollLeft=trail.scrollWidth;
+  const map=viewport.querySelector('.node-map');
+  viewport.focus({preventScroll:true});
+  const cards=[...map.querySelectorAll('.graph-node')],lines=[...map.querySelectorAll('line')];
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const paint=()=>{
+    const {x,y,z}=graphCamera;
+    map.style.transform=`translate(${x}px,${y}px) scale(${z})`;
+  };
+  paint();
+  let frame;
+  const pointers=new Map();
+  const finish=()=>{
+    if(!frame) return;
+    cancelAnimationFrame(frame);frame=null;
+    place(1);
+  };
+  const starts=new Map();
+  const leaving=[];
+  function place(t){
+    for(const card of leaving){
+      if(t===1) card.remove();
+      else card.style.opacity=String(.65*(1-t));
+    }
+    const coords=new Map();
+    layout.nodes.forEach((node,i)=>{
+      const start=starts.get(node);
+      const x=start.x+(node.x-start.x)*t,y=start.y+(node.y-start.y)*t;
+      coords.set(node,{x,y});
+      cards[i].style.left=x+'px';
+      cards[i].style.top=y+'px';
+      cards[i].style.opacity=t===1?'':String(start.opacity+((node.role==='secondary' ? .7 : 1)-start.opacity)*t);
+    });
+    layout.edges.forEach(({a,b},i)=>{
+      const line=lines[i],p=coords.get(a),q=coords.get(b);
+      line.setAttribute('x1',p.x);line.setAttribute('y1',p.y);
+      line.setAttribute('x2',q.x);line.setAttribute('y2',q.y);
+    });
+  }
+  if(old && !reduced){
+    const prior=new Map(old.nodes.map(n=>[n.item.id,n]));
+    for(const n of layout.nodes){
+      const same=prior.get(n.item.id);
+      const start=same || prior.get(n.parent) || prior.get(graphCenter) || old.origin;
+      starts.set(n,{x:(start.x*oldCamera.z+oldCamera.x-graphCamera.x)/graphCamera.z,
+        y:(start.y*oldCamera.z+oldCamera.y-graphCamera.y)/graphCamera.z,opacity:same?.role==='secondary' ? .7 : same ? 1 : 0});
+    }
+    for(const n of old.nodes){
+      if(layout.nodes.some(next=>next.item.id===n.item.id)) continue;
+      const card=document.createElement('div');
+      card.className='graph-node';
+      card.textContent=n.item.name;
+      card.setAttribute('aria-hidden','true');
+      card.style.cssText=`pointer-events:none;display:grid;place-items:center;text-align:center;transform:translate(-50%,-50%) scale(${oldCamera.z})`;
+      leaving.push(card);
+      viewport.insertBefore(card,map);
+      card.style.left='calc(50% + '+(n.x*oldCamera.z+oldCamera.x)+'px)';
+      card.style.top='calc(50% + '+(n.y*oldCamera.z+oldCamera.y)+'px)';
+    }
+    place(0);
+    const start=performance.now();
+    const tick=now=>{
+      if(!map.isConnected) return;
+      const t=Math.min(1,Math.max(0,(now-start)/320));
+      place(1-(1-t)**3);
+      frame=t<1?requestAnimationFrame(tick):null;
+    };
+    frame=requestAnimationFrame(tick);
+  }
+  layout.control=action=>{
+    finish();
+    if(action==='in'||action==='out') graphCamera=zoomGraph(graphCamera,graphCamera.z*(action==='in'?1.3:1/1.3));
+    else graphCamera=graphFit(action==='fit'?layout.nodes:layout.nodes.filter(n=>n.role!=='secondary'),
+      viewport.clientWidth,viewport.clientHeight,action==='fit');
+    paint();
+  };
+  const point=e=>{
+    const rect=viewport.getBoundingClientRect();
+    return {x:e.clientX-rect.left-rect.width/2,y:e.clientY-rect.top-rect.height/2};
+  };
+  const gesture=()=>{
+    const [a,b]=pointers.values();
+    if(!b) return {...a,d:1};
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+  };
+  let dragging=false,last;
+  viewport.addEventListener('pointerdown',e=>{
+    if(e.button!==0) return;
+    finish();
+    if(!pointers.size) dragging=false;
+    pointers.set(e.pointerId,point(e));
+    last=gesture();
+    if(pointers.size>1) {dragging=true;cancelPress()}
+    (e.target.closest('.graph-node')||viewport).setPointerCapture(e.pointerId);
+  });
+  viewport.addEventListener('pointermove',e=>{
+    if(!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId,point(e));
+    const next=gesture();
+    if(!dragging && Math.hypot(next.x-last.x,next.y-last.y)<7) return;
+    dragging=true;cancelPress();
+    const camera=zoomGraph(graphCamera,graphCamera.z*next.d/last.d,last.x,last.y);
+    graphCamera={x:camera.x+next.x-last.x,y:camera.y+next.y-last.y,z:camera.z};
+    last=next;paint();
+  });
+  const release=e=>{
+    if(e.type==='lostpointercapture' && e.target!==viewport && !e.target.matches('.graph-node')) return;
+    if(!pointers.delete(e.pointerId)) return;
+    if(pointers.size) last=gesture();
+  };
+  for(const type of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(type,release);
+  viewport.addEventListener('click',e=>{
+    if(dragging && e.detail){e.preventDefault();e.stopPropagation()}
+  },true);
+  viewport.addEventListener('wheel',e=>{
+    e.preventDefault();finish();
+    const {x,y}=point(e);
+    graphCamera=zoomGraph(graphCamera,graphCamera.z*Math.exp(-e.deltaY*.0025),x,y);
+    paint();
+  },{passive:false});
+  viewport.addEventListener('keydown',e=>{
+    const delta={ArrowLeft:[48,0],ArrowRight:[-48,0],ArrowUp:[0,48],ArrowDown:[0,-48]}[e.key];
+    if(!delta) return;
+    e.preventDefault();finish();
+    graphCamera={...graphCamera,x:graphCamera.x+delta[0],y:graphCamera.y+delta[1]};paint();
+  });
 }
 
 function entryComments(item) {
@@ -3290,6 +3547,7 @@ function showModalRollButton(action, id, label) {
 
 function closeModal() {
   cancelPress();
+  graphLayout=null;graphCamera=null;graphTrail=[];
   mentionState=null;
   if (document.fullscreenElement === document.getElementById('modal-scrim')) {
     document.exitFullscreen().catch(()=>{});
@@ -3972,16 +4230,20 @@ case 'relationship-bond': {
 }
 case 'mention': insertMention(Number(a.dataset.index)); break;
 case 'graph-add': graphSearch(); break;
-case 'graph-cancel': openGraph(graphCenter,0,graphTypes); break;
+case 'graph-cancel': openGraph(graphCenter,graphTypes,'refresh'); break;
 case 'preview-close': document.getElementById('node-preview').hidden=true; break;
 case 'graph-remove': changeEdge(a.dataset.id,true); break;
 case 'graph-filter': {
   const type=a.dataset.type;
   const next=!type ? [] : graphTypes.includes(type) ? graphTypes.filter(t=>t!==type) : [...graphTypes,type];
-  openGraph(graphCenter,0,next);
+  openGraph(graphCenter,next,'filter');
   break;
 }
-case 'graph': openGraph(a.dataset.id,Number(a.dataset.page || 0),a.dataset.page===undefined ? [] : graphTypes); break;
+case 'graph': openGraph(a.dataset.id); break;
+case 'graph-explore': openGraph(a.dataset.id,[],'explore'); break;
+case 'graph-back': graphBack(Number(a.dataset.index ?? graphTrail.length-1)); break;
+case 'graph-in': case 'graph-out': case 'graph-fit': case 'graph-center':
+  graphLayout?.control?.(kind.slice(6)); break;
 case 'jump-heading': {
   const section=document.getElementById('topic-'+a.dataset.index);
   section?.focus?.({preventScroll:true});
@@ -4382,6 +4644,9 @@ document.addEventListener('keydown', e => {
       items[m.index].scrollIntoView({block:'nearest'});
       return;
     }
+  }
+  if(e.key==='Escape' && document.querySelector('#graph-query')){
+    openGraph(graphCenter,graphTypes,'refresh');return;
   }
   const menu = e.key === 'Escape' && document.querySelector('#note-filter[open], #bond-picker[open]');
   if (menu) {
