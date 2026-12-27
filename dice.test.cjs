@@ -28,7 +28,7 @@ function overlay(probe,width=390){
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
   const angles=[];
-  const env={angles,progress,performance:{now:()=>now},innerWidth:width,innerHeight:844,devicePixelRatio:2,
+  const env={Math,angles,progress,performance:{now:()=>now},innerWidth:width,innerHeight:844,devicePixelRatio:2,
     getComputedStyle:()=>({getPropertyValue:()=>'#ffffff'}),
     window:{navigator:{vibrate},matchMedia:()=>({matches:reduced})},
     document:{addEventListener:(name,fn)=>events[name]=fn,createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
@@ -37,8 +37,8 @@ function overlay(probe,width=390){
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
   env.probe=probe;
   const script=probe ? source.replace('function drawDie(', 'const drawDie=probe; function unusedDrawDie(') : source;
-  vm.runInNewContext(script.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);if(t===1){const [x,y]=motion.rotate([1,0,0]);angles.push(Math.atan2(y,x))}').replace('window.animateDice=', 'window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {angles,patterns,progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>{
+  vm.runInNewContext(script.replace('const motion=pose(die,t,rebound,charge>0);','progress.push(t);const motion=pose(die,t,rebound,charge>0);if(t===1){const [x,y]=motion.rotate([1,0,0]);angles.push(Math.atan2(y,x))}').replace('window.animateDice=', 'window.resin=resin;window.throwPath=throwPath;window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {resin:env.window.resin,angles,patterns,progress,throwPath:env.window.throwPath,events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>{
       while(scheduled.length && scheduled[0].at<=ms) pulses.push(scheduled.shift().ms);
       frame(ms);
     },faces,
@@ -139,19 +139,36 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   app.reduce();
   assert.equal(app.roll(roll),undefined);
 });
-test('solid resin blocks the UI behind the entire d6 while keeping a brighter center',()=>{
-  const app=overlay();
-  app.roll({dice:[4],sides:6});
-  const tile=app.texture();
-  assert.equal(tile.length,160*160*4);
-  let middle=0,outer=0;
-  for(let i=0;i<tile.length;i+=4){
-    assert.equal(tile[i+3],255);
-    const pixel=i/4, x=pixel%160, y=Math.floor(pixel/160);
-    if(x<32 && y<32) outer+=tile[i+2];
-    if(x>=64 && x<96 && y>=64 && y<96) middle+=tile[i+2];
+test('resin is opaque, distinct per face and stable across rolls and results',()=>{
+  const app=overlay(),colors=app.finish();
+  const die=app.model(6,4,0),next=app.model(6,2,0);
+  const textures=new Set();
+  for(const face of die.faces){
+    const tile=app.resin(colors,die,face);
+    assert.ok(app.texture().every((v,i)=>i%4!==3 || v===255));
+    textures.add(Buffer.from(app.texture()).toString('base64'));
+    const same=next.faces.find(f=>f.label===face.label);
+    assert.equal(app.resin(colors,next,same),tile);
   }
-  assert.ok(middle>outer);
+  assert.equal(textures.size,6);
+});
+
+test('neighboring material planes reconstruct the same 3D points on each edge',()=>{
+  const app=overlay();
+  for(const sides of [4,6,8,10,12,20]){
+    const die=app.model(sides,3,1);
+    const {points}=app.mesh(sides);
+    for(const face of die.faces){
+      const {center,right,up,extent}=face.material;
+      for(const id of face.ids){
+        const offset=points[id].map((x,i)=>x-center[i]);
+        const project=axis=>axis.reduce((sum,x,i)=>sum+x*offset[i],0);
+        const u=project(right),v=project(up);
+        assert.ok(Math.max(Math.abs(u),Math.abs(v))<extent);
+        offset.forEach((x,i)=>assert.ok(Math.abs(x-u*right[i]-v*up[i])<1e-8));
+      }
+    }
+  }
 });
 
 test('light taps and capped holds roll once and reveal on landing',()=>{

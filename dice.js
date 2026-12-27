@@ -99,28 +99,44 @@
   function finish({palette}={}){
     return {...(finishes[palette] || finishes.Arcanum),ink:'#fff'};
   }
-  function resin({base,body,flash},random) {
-    const tile=document.createElement('canvas'),n=160;
+  // Sample one field in the solid's original coordinates, before orienting
+  // the rolled face. Neighbouring planes meet at the same points in this field.
+  function vein(x,y,z,phase) {
+    const swirl=Math.sin(6*x+3*z+phase+Math.sin(4*y-3*z))+Math.sin(6*y-4*x+4*z+phase);
+    const wisp=Math.sin(13*x+9*y-11*z+swirl*2+phase)+.45*Math.sin(29*y-25*x+21*z+swirl);
+    const depth=Math.max(0,1.19-1.04*(x*x+y*y+z*z)+.09*wisp);
+    return depth*Math.max(.09,.49+.245*swirl+.15*wisp);
+  }
+  const tiles=new Map();
+  function resin(colors,die,face) {
+    const {base,body,flash}=colors;
+    const key=[die.sides,die.slot,face.value,body].join('/');
+    if(tiles.has(key)) return tiles.get(key);
+    const {center,right,up,extent}=face.material;
+    const tile=document.createElement('canvas'),n=die.sides>=12 ? 72 : 96;
     tile.width=tile.height=n;
-    const g=tile.getContext('2d');
-    const image=g.createImageData(n,n),phase=random()*tau;
-    for(let y=0;y<n;y++) for(let x=0;x<n;x++){
-      const u=x/n-.5,v=y/n-.5;
-      const swirl=Math.sin(u*11+phase+Math.sin(9*v))+Math.sin(v*12-7*u+phase);
-      const wisp=Math.sin(26*u+17*v+swirl*2+phase)+.45*Math.sin(58*v-51*u+swirl);
-      const grain=random();
-      const depth=Math.max(0,1-6.8*(u*u+v*v)+.085*wisp);
-      const mist=Math.max(0,.34+.17*swirl+.13*wisp);
-      const dust=grain>.991 ? 1.65 : grain>.90 ? .73 : grain*.21;
-      const glow=depth*mist*(.5+grain*.42+dust*1.65);
-      const at=4*(y*n+x);
-      for(let j=0;j<3;j++){
-        image.data[at+j]=base[j]+(body[j]-base[j])*(.15+.62*depth)+
-          (flash[j]-body[j]*.65)*glow+depth*dust*60;
+    const g=tile.getContext('2d'),image=g.createImageData(n,n);
+    const phase=1.3+die.slot*2.39;
+    const random=variation(phase+face.value*13);
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+      const u=((i+.5)*2/n-1)*extent,v=((j+.5)*2/n-1)*extent;
+      const x=center[0]+u*right[0]+v*up[0];
+      const y=center[1]+u*right[1]+v*up[1];
+      const z=center[2]+u*right[2]+v*up[2];
+      // Blend the outer wisps with a sample along the same ray towards the core.
+      const mist=.64*vein(x,y,z,phase)+.36*vein(.54*x,.54*y,.54*z,phase);
+      const grain=random(),dust=grain>.991 ? 1.65 : grain>.93 ? .7 : grain*.18;
+      const glow=mist*(.44+grain*.38+dust*1.5);
+      const at=4*(j*n+i);
+      for(let k=0;k<3;k++){
+        image.data[at+k]=base[k]+(body[k]-base[k])*(.28+.57*mist)+
+          (flash[k]-body[k]*.65)*glow+mist*dust*87;
       }
       image.data[at+3]=255;
     }
     g.putImageData(image,0,0);
+    if(tiles.size>=128) tiles.delete(tiles.keys().next().value);
+    tiles.set(key,tile);
     return tile;
   }
   // A twisted ribbon of inclusions fixed in the acrylic, in die-local space.
@@ -143,10 +159,12 @@
     const axes=[right,cross(top.n,right),top.n];
     const orient=p=>project(p,axes);
     return {
-      points:points.map(orient),sides,
+      points:points.map(orient),sides,slot:i,
       faces:faces.map(f=>({...f,center:orient(f.center),n:orient(f.n),right:orient(orientFace(f)),up:orient(cross(f.n,orientFace(f))),
+        material:{center:f.center,right:orientFace(f),up:cross(f.n,orientFace(f)),
+          extent:1.1*Math.max(...f.ids.map(id=>Math.hypot(...sub(points[id],f.center))))},
         top:f===top,label:f===top?value:1+(f.value-1)%sides})),
-      glitter:sides===6 ? suspendedGlitter(start) : null,
+      glitter:sides===6 ? suspendedGlitter(1.3+i*2.39).map(f=>({...f,point:orient(f.point)})) : null,
       spin:Math.sin(start+i*5),direction:Math.cos(start+i*3)>0?1:-1
     };
   }
@@ -229,8 +247,6 @@
     const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
     const {base,body,flash,ink}=colors;
-    const drift=rotate([.08,-.06,.13]);
-    const coreRadius=r*1.08;
     const dark='rgb('+base.join(',')+')';
     const key=[-.48,-.63,.61];
     const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
@@ -247,6 +263,27 @@
     for(const face of die.faces) {
       path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
     }
+    // The longer view through the middle catches more suspended light.
+    const attenuation=ctx.createRadialGradient(0,0,r*.12,0,0,r*.95);
+    attenuation.addColorStop(0,'rgba('+base.join(',')+',0)');
+    attenuation.addColorStop(.54,'rgba('+base.join(',')+',.24)');
+    attenuation.addColorStop(1,'rgba('+base.join(',')+',.84)');
+    // Map the pattern through the same rotating basis as the engraved numeral.
+    for(const face of die.faces){
+      if(visible(rotate(face.n))<.046*dot(face.n,face.center)) continue;
+      const center=rotate(face.center),[cx,cy]=view(center);
+      const axis=v=>{
+        const [x,y,z]=rotate(v),d=1-.046*center[2];
+        return [(r*(x-camera[0]*z)+.046*cx*z)/d,(r*(y-camera[1]*z)+.046*cy*z)/d];
+      };
+      const u=axis(face.right),v=axis(face.up),e=face.material.extent;
+      path(face.rim.map(vertex=>view(rotate(vertex.p))));
+      ctx.save();ctx.clip();
+      ctx.transform(u[0],u[1],v[0],v[1],cx,cy);
+      ctx.drawImage(resin(colors,die,face),-e,-e,2*e,2*e);
+      ctx.restore();
+      ctx.fillStyle=attenuation;ctx.fill();
+    }
     if(die.glitter){
       // One continuous resin volume under the visible planes and bevels.
       ctx.save();
@@ -258,13 +295,6 @@
         ctx.closePath();
       }
       ctx.clip();
-      ctx.save();
-      const [dx,dy]=view(rotate([.035,-.03,.045]));
-      ctx.translate(dx,dy);
-      ctx.rotate(die.spin+drift[0]*2);
-      const radius=r*1.02;
-      ctx.drawImage(colors.tile,-radius,-radius,2*radius,2*radius);
-      ctx.restore();
       ctx.save();
       ctx.globalCompositeOperation='screen';
       const opacity=ctx.globalAlpha;
@@ -314,13 +344,6 @@
       const light=Math.max(0,dot(n,key));
       path(face.rim.map(vertex=>view(rotate(vertex.p))));
       ctx.save();ctx.clip();
-      if(!die.glitter){
-        ctx.save();
-        ctx.translate(r*(drift[0]+.12*n[0]),r*(drift[1]+.12*n[1]));
-        ctx.rotate(die.spin+drift[0]*2);
-        ctx.drawImage(colors.tile,-coreRadius,-coreRadius,2*coreRadius,2*coreRadius);
-        ctx.restore();
-      }
       ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
       ctx.strokeStyle='rgba('+flash.join(',')+','+(die.glitter ? .08+.14*light : .35)+')';ctx.lineWidth=.72;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
@@ -479,7 +502,6 @@
     const start=performance.now(),values=dice.concat(dropped);
     const random=variation(start);
     const {gap,centers,lane}=landing(values.length,width,height,random);
-    try { colors.tile=resin(colors,random); } catch { return; }
     const pieces=values.map((value,i)=>({
       die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
       x:centers[i][0],jitter:centers[i][2],...throwPath(centers[i][1],height,gap,charge)
