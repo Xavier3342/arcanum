@@ -703,7 +703,7 @@ function openAttributeRoll(button) {
   modal(stat + ' roll', `<form id="attribute-roll-form" data-stat="${stat}" class="reference-roll-form">
     ${diceResultPanel('attribute-result', diceResultContent(null, referenceRollCaption(spec), spec))}
     ${rollModifierSelect('name="extra"')}
-    <button class="btn primary btn-wide" type="submit" data-roll-charge title="Hold up to 1.5 seconds for more momentum">${ico('dice')} Roll ${stat}</button>
+    <button class="btn primary btn-wide" type="submit" data-roll-charge title="Hold for more momentum">${ico('dice')} Roll ${stat}</button>
   </form>`, 'attribute-roll');
   document.getElementById('modal-close').focus?.({preventScroll:true});
 }
@@ -813,7 +813,7 @@ function playRollCard(popup = false) {
       ${picker}
       <form id="${popup ? 'quick-dice-form' : 'play-custom-dice-form'}" class="quick-dice-form">
         ${dicePoolControls(customDice)}
-        <button type="submit" data-roll-charge title="Hold up to 1.5 seconds for more momentum" class="btn primary btn-wide">${ico('dice')} Roll dice</button>
+        <button type="submit" data-roll-charge title="Hold for more momentum" class="btn primary btn-wide">${ico('dice')} Roll dice</button>
       </form>
     </section>`;
   }
@@ -858,7 +858,7 @@ function openTrade(total) {
     ${rollSelect('Weapon', 'id="trade-weapon" name="weapon"', presets)}
     <div id="trade-custom" ${selected==='custom'?'':'hidden'}>${dicePoolControls({count:1,sides:6,modifier:0})}</div>
     <div class="trade-options">
-      <button type="submit" data-roll-charge title="Hold up to 1.5 seconds for more momentum" class="btn primary btn-wide" id="exchange-roll">${ico('dice')} Roll Damage</button>
+      <button type="submit" data-roll-charge title="Hold for more momentum" class="btn primary btn-wide" id="exchange-roll">${ico('dice')} Roll Damage</button>
       ${total >= 10 ? '<button type="submit" class="btn btn-wide" id="exchange-max" value="maximum">Max Damage</button>' : ''}
     </div>
   </form>`,'exchange');
@@ -1641,7 +1641,7 @@ function referenceRollForm(entry, {prefix = 'reference-roll', picker = '', field
       ${code === 'cast' ? `<div data-animist-answers ${source === 'animist' ? '' : 'hidden'}>${rollSelect('Yes answers', 'name="answers"', numberOptions(0, 3, answers))}</div>` : ''}
       ${rollModifierSelect('name="extra"', extra)}
     </div>` : ''}
-    <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" data-roll-charge title="Hold up to 1.5 seconds for more momentum" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button></div>
+    <div class="roll-actions"><button id="${prefix}-button" class="btn primary btn-wide" type="submit" data-roll-charge title="Hold for more momentum" ${spec.problem ? 'disabled' : ''}>${ico('dice')} ${esc(label)}</button></div>
     <div id="${prefix}-outcome" class="reference-body" aria-live="polite" ${outcome ? '' : 'hidden'}>${outcome}</div>
   </form>`;
 }
@@ -3409,7 +3409,7 @@ function damageRoller(id, {formula = '', mode = 'normal'} = {}, spellId = '') {
     ${spellId ? diceResultPanel(id + '-result', damageResultContent(null, formula || '1d6')) : ''}
     ${damageDiceControls('formula', formula)}
     ${rollSelect('Damage roll', 'name="mode"', damageModes.map(([value, label]) => diceOption(value, mode, label)).join(''))}
-    <button class="btn primary" type="submit" data-roll-charge title="Hold up to 1.5 seconds for more momentum">${ico('dice')} Roll damage</button>
+    <button class="btn primary" type="submit" data-roll-charge title="Hold for more momentum">${ico('dice')} Roll damage</button>
   </form>`;
 }
 
@@ -3544,7 +3544,7 @@ function openSpellRoller(id) {
       ${rollModifierSelect('name="extra"')}
     </div>
     <div id="cast-summary" role="status">${castSummary(check)}</div>
-    <button type="submit" data-roll-charge title="Hold up to 1.5 seconds for more momentum" class="btn primary btn-wide" id="cast-roll" ${check.problem ? 'disabled' : ''}>${ico('dice')} Roll cast</button>
+    <button type="submit" data-roll-charge title="Hold for more momentum" class="btn primary btn-wide" id="cast-roll" ${check.problem ? 'disabled' : ''}>${ico('dice')} Roll cast</button>
     <div id="cast-outcome" class="reference-body" aria-live="polite" hidden></div>
   </form></section>${hasDamage ? `<section id="spell-roll-panel-damage" hidden>
     ${canCastSpell(c, spell) ? damageRoller('spell-damage-form', {formula: spellDamageFormula(spell)}, spell.id)

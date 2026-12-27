@@ -125,29 +125,38 @@ test('the acrylic core stays opaque over interface text',()=>{
   assert.ok(alpha.length>0 && alpha.every(a=>a===255));
 });
 
-test('tap and hold use bounded momentum with impact pulses and synchronized reveal',()=>{
-  for(const hold of [90,830,1500,5000]){
+test('light taps and capped holds roll once and reveal on landing',()=>{
+  for(const hold of [90,480,800,5000]){
     const app=overlay(),button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}},
       getBoundingClientRect:()=>({left:0,right:50,top:0,bottom:50})};
     const event={target:{closest:()=>button},pointerId:1,isPrimary:true,button:0,clientX:20,clientY:20,detail:1};
+    let count=0,landed=false,prevented=false;
+    event.preventDefault=()=>{prevented=true};
+    button.form={requestSubmit(target){
+      assert.equal(target,button);
+      count++;
+      app.roll({dice:[5],sides:6},()=>{landed=true});
+    }};
     app.events.pointerdown(event);
     app.time(hold);
     app.paint(hold);
-    if(hold>=1500) assert.match(button.dataset.charge,/MAX/);
+    if(hold>=800) assert.equal(button.dataset.charge,'full');
     if(hold===90) assert.deepEqual(app.pulses,[]);
     app.events.pointerup(event);
     assert.equal(button.dataset.charge,undefined);
+    assert.equal(count,hold===90?0:1);
     app.events.click(event);
+    if(!prevented) button.form.requestSubmit(button);
+    assert.equal(count,1);
     app.pulses.length=0;
-    let landed=false;
-    app.roll({dice:[5],sides:6},()=>{landed=true});
-    const duration=hold===90?850:hold===830?935:1020;
+    const duration=hold===90?850:hold===480?935:1020;
     app.paint(hold+duration*.40);
     assert.deepEqual(app.pulses,[]);
     for(const hit of [.43,.68,.87]) app.paint(hold+Math.ceil(duration*hit));
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
+    if(hold===90) { assert.deepEqual(app.pulses,[7,4]); continue; }
     assert.equal(app.pulses.length,4);
     assert.ok(app.pulses[0]>app.pulses[1] && app.pulses[1]>app.pulses[2] && app.pulses[2]>app.pulses[3]);
     assert.equal(app.timer().delay,1500);

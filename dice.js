@@ -274,7 +274,7 @@
       ctx.restore();
     }
   }
-  const maxHold=1500, tapTime=160;
+  const maxHold=800, tapTime=160;
   const powerFor=ms=>Math.max(0,Math.min(1,(ms-tapTime)/(maxHold-tapTime)));
   function pulse(ms){
     try { window.navigator?.vibrate?.(ms); } catch { /* Device policy may disable haptics. */ }
@@ -284,7 +284,6 @@
     if(!held) return;
     cancelAnimationFrame(held.frame);
     delete held.button.dataset.charge;
-    held.button.style.removeProperty('--charge');
     held=null;
   }
   function chargeFrame(){
@@ -293,11 +292,10 @@
     const ms=performance.now()-h.start;
     const level=powerFor(ms);
     if(level>0){
-      h.button.style.setProperty('--charge',level*100+'%');
-      h.button.dataset.charge=level===1 ? 'MAX · 1.5 s' : (Math.floor(ms/100)/10).toFixed(1)+' / 1.5 s';
+      h.button.dataset.charge=level===1 ? 'full' : level>.48 ? 'fast' : 'start';
       if(ms>=h.next || level===1){
-        pulse(level===1 ? 32 : 9);
-        h.next=ms+260-155*level;
+        pulse(level===1 ? 25 : 9);
+        h.next=ms+220-110*level;
       }
     }
     if(level<1) h.frame=requestAnimationFrame(chargeFrame);
@@ -309,6 +307,7 @@
     released=null;
     const button=rollButton(e);
     if(!button || ['minimum','maximum'].includes(button.form?.elements?.mode?.value)) return;
+    button.setPointerCapture?.(e.pointerId);
     held={button,id:e.pointerId,start:performance.now(),next:tapTime};
     chargeFrame();
   },true);
@@ -318,17 +317,20 @@
     const {button,start}=held;
     const now=performance.now(),box=button.getBoundingClientRect();
     const inside=e.clientX>=box.left && e.clientX<=box.right && e.clientY>=box.top && e.clientY<=box.bottom;
-    released={button,now,inside,level:powerFor(now-start)};
     clearHold();
+    const level=powerFor(now-start);
+    if(inside && !level) return; // Normal taps use the native click.
+    released={button,now};
+    if(!inside || button.disabled || !button.isConnected || !button.form) return;
+    // Long presses can suppress the mobile click. Submit directly on release.
+    power=level;
+    try { button.form.requestSubmit(button); }
+    finally { power=0; }
   },true);
-  // Let native clicks handle keyboard activation, validation and a single submit.
   document.addEventListener?.('click',e=>{
-    const release=released;
+    if(!released || rollButton(e)!==released.button || (!e.detail && !e.pointerType)) return;
+    if(performance.now()-released.now<700) e.preventDefault();
     released=null;
-    if(!release || !e.detail || rollButton(e)!==release.button || performance.now()-release.now>500) return;
-    if(!release.inside){ e.preventDefault();return; }
-    power=release.level;
-    setTimeout(()=>{power=0},0);
   },true);
   function cancelCharge(){
     clearHold();
@@ -374,7 +376,7 @@
     const land=duration+delay(values.length-1);
     // Match the falls, final edge pivot and settling rock. Merge nearby
     // contacts into a single pulse on slow frames or large throws.
-    const impacts=pieces.slice(0,6).flatMap((_,i)=>
+    const impacts=charge===0 ? [{at:duration*.43,ms:7},{at:land,ms:4}] : pieces.slice(0,6).flatMap((_,i)=>
       [[.43,24],[.68,16],[.87,11],[1,7]].map(([at,ms])=>
         ({at:at*duration+delay(i),ms:Math.round(ms*(1+.45*charge))}))).sort((a,b)=>a.at-b.at);
     let lastPulse=-Infinity;
