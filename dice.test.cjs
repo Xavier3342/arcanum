@@ -4,11 +4,11 @@ const vm=require('node:vm');
 const source=require('node:fs').readFileSync(require.resolve('./dice.js'),'utf8');
 
 function overlay(){
-  let frame,timer,canvas,reduced=false;
+  let frame,timer,canvas,texture,reduced=false;
   const faces=[];
   const ctx=new Proxy({globalAlpha:1,createLinearGradient:()=>({addColorStop(){}}),
     createRadialGradient:()=>({addColorStop(){}}),getImageData:()=>({data:[255,180,130,255]}),
-    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData(image){texture=image.data},createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
   const env={performance:{now:()=>0},innerWidth:390,innerHeight:844,devicePixelRatio:2,
@@ -20,7 +20,7 @@ function overlay(){
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
   vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
   return {finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
-    timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
+    texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
   const app=overlay();
@@ -115,4 +115,13 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   assert.equal(reveals,1);
   app.reduce();
   assert.equal(app.roll(roll),undefined);
+});
+test('acrylic texture transmits the background and concentrates pigment at the center',()=>{
+  const app=overlay();
+  app.roll({dice:[4],sides:6});
+  const alpha=app.texture().filter((_,i)=>i%4===3);
+  const side=Math.sqrt(alpha.length);
+  assert.ok(alpha.every(a=>a>0 && a<255));
+  assert.ok(alpha[0]<70);
+  assert.ok(alpha[(side+1)*side/2]>alpha[0]+70);
 });
