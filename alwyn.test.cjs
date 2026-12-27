@@ -1437,6 +1437,49 @@ test('Vykk debts reuse people, link in both directions and preserve personal tex
   assert.doesNotMatch(other.element('modal-content').innerHTML,/debt-one/);
 });
 
+test('People use organization headings before places and keep regional links',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  const place='kingdom-of-aldermark',org='subject-house-lucente',id='entry-agent';
+  c.worldEntries=[{id,type:'Person',name:'Test agent',body:'A biography',links:[place,org]}];
+  const app=openApp(state);
+  const group=name=>app.allEntries().find(e=>e.name===name).group;
+  assert.equal(group('Test agent'),'House Lucente');
+  assert.equal(group('Aurelio Lucente'),'House Lucente');
+  assert.equal(group('Marshal Hadrian Crake'),'The Ironsworn');
+  assert.equal(group('Osric Vane'),'Kingdom of Aldermark');
+  app.click('graph',{id});
+  assert.ok(app.graphState().layout.nodes.some(n=>n.role==='direct' && n.item.id===place));
+  app.click('entry-edit',{id});
+  app.click('toggle-link',{id:org});
+  app.submit('world-entry-form',{type:'Person',name:'Test agent',body:'A biography'},{id});
+  assert.equal(group('Test agent'),'Kingdom of Aldermark');
+  const next=app.state();
+  next.characters[0].worldConnections=[[org,id]];
+  const restored=openApp(next);
+  assert.equal(restored.allEntries().find(e=>e.id===id).group,'House Lucente');
+});
+
+test('Info sections respect organization links in either direction, regional topics and overviews',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.worldEntries=[
+    {id:'entry-info',type:'Info',name:'Accounts',body:'Shared records',links:['kingdom-of-aldermark']},
+    {id:'entry-topic',type:'Info',name:'Customs',body:'Local rules',links:[]},
+    {id:'entry-org',type:'Organization',name:'A guild',body:'Members',links:['entry-topic']}
+  ];
+  c.worldConnections=[['subject-house-lucente','entry-info'],['the-five-powers','subject-house-lucente']];
+  const app=openApp(state);
+  const group=name=>app.allEntries().find(e=>e.name===name).group;
+  assert.equal(group('Accounts'),'House Lucente');
+  assert.equal(group('Customs'),'A guild');
+  assert.equal(group('Bread-Right'),'Kingdom of Aldermark');
+  assert.equal(group('The Five Powers'),'World overview');
+  assert.equal(group('The Clerics of the Six (draft)'),'The Order');
+  assert.equal(group('Shipping lanes and the Confederation'),'Trade Confederation');
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('world-type',{type:'Info'});
+  assert.match(app.screen(),/<h2>House Lucente<\/h2>.*Accounts/s);
+});
+
 test('opening a dense connection fits every direct card on a phone',()=>{
   const app=bardApp();
   app.click('graph',{id:'the-five-powers'});

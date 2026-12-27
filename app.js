@@ -1010,7 +1010,6 @@ function migrateCharacter(character) {
     });
   character.debts = (Array.isArray(character.debts) ? character.debts : [])
     .map(d => cleanRecord('debts', d, typeof d?.id === 'string' && d.id || uid())).filter(Boolean);
-  linkLedgerContacts(character);
   migrateInventory(character);
   const seen = new Set();
   character.relationships = (Array.isArray(character.relationships) ? character.relationships : [])
@@ -1032,6 +1031,7 @@ function migrateCharacter(character) {
       }
       return {...profile,id};
     });
+  linkLedgerContacts(character);
   // Move older journal records once, keeping their original date in the note.
   if (Array.isArray(character.journalEntries) && character.journalEntries.length) {
     const notes = character.worldNotes ||= [];
@@ -2324,28 +2324,75 @@ function renderLedger() {
 
 // The ledger owns amounts, direction and settlement. A contact is an ordinary
 // editable encyclopedia entry shared by all debts with the same person.
+// Match the existing ledger names locally without embedding a roster in the public app.
+const contactKey=name=>String(name).trim().replace(/\s+/g,' ').toLowerCase();
+function ledgerRole(name){
+  let key=2166136261;
+  for(const ch of contactKey(name)) key=Math.imul(key^ch.charCodeAt(0),16777619);
+  switch(key>>>0){
+    case 0xe3e6a18f: return 'Senior appraiser';
+    case 0x85794125: return 'Procurement agent';
+    case 0x9f0d6e45: case 0xae9bfab1: return 'Captain';
+  }
+}
+function addLedgerAffiliation(c,debt,person,contacts,byId){
+  if(!person || person.type!=='Person' || worldById.has(person.id)) return;
+  const role=ledgerRole(debt.name);
+  if(!role) return;
+  // Seed editable links once. A later unlink or deletion is intentional.
+  if(!Array.isArray(c.ledgerAffiliations)) c.ledgerAffiliations=[];
+  if(c.ledgerAffiliations.includes(person.id)) return;
+  const crew=role==='Captain';
+  let organization=byId.get('subject-house-lucente');
+  if(crew){
+    organization=contacts.get('the silver gull') || contacts.get('silver gull');
+    if(organization?.type!=='Organization'){
+      let id='entry-silver-gull';
+      while(byId.has(id)) id+='-1';
+      organization={id,type:'Organization',name:'The Silver Gull',
+        body:'The crew of the merchant ship where Vykk learned his trade.',links:[],refs:[]};
+      c.worldEntries.push(organization);
+      byId.set(id,organization);
+      contacts.set(contactKey(organization.name),organization);
+    }
+  }
+  let profile=c.relationships.find(r=>contactKey(r.name || '')===contactKey(person.name));
+  if(!profile){
+    let id='ledger-'+person.id;
+    while(c.relationships.some(r=>r.id===id)) id+='-1';
+    profile={id,name:person.name,description:debt.relationship || role,depth:0};
+    c.relationships.push(profile);
+  }
+  if(person.id.startsWith('entry-ledger-') && person.body===(debt.relationship || 'Ledger contact')){
+    person.body=[role,debt.relationship].filter(Boolean).join(' · ');
+  }
+  const links=person.links ||= [];
+  for(const id of [organization.id,'rel-'+profile.id]){
+    if(!links.includes(id) && !c.worldConnections?.some(pair=>pair.includes(id)&&pair.includes(person.id))) links.push(id);
+  }
+  c.ledgerAffiliations.push(person.id);
+}
 function linkLedgerContacts(c) {
   if (!isVykk(c) || !c.debts?.length) return;
-  const key=name=>name.trim().replace(/\s+/g,' ').toLowerCase();
   const contacts=new Map();
   const byId=new Map(worldIndex.map(item=>[item.id,item]));
   for(const entry of c.worldEntries || []) byId.set(entry.id,entry);
   for(const entry of byId.values()){
-    if(['Person','Organization'].includes(entry.type)) contacts.set(key(entry.name),entry);
+    if(['Person','Organization'].includes(entry.type)) contacts.set(contactKey(entry.name),entry);
   }
   for(const debt of c.debts){
     if(debt.personId===null) continue; // The player explicitly deleted the contact.
-    if(debt.personId && byId.has(debt.personId)) continue;
-    let person=contacts.get(key(debt.name));
+    let person=byId.get(debt.personId) || contacts.get(contactKey(debt.name));
     if(!person){
       let id='entry-ledger-'+debt.id.replace(/[^a-zA-Z0-9_-]/g,'-');
       while(byId.has(id)) id+='-1';
       person={id,type:'Person',name:debt.name,body:debt.relationship || 'Ledger contact',links:[],refs:[]};
       (c.worldEntries ||= []).push(person);
       byId.set(id,person);
-      contacts.set(key(person.name),person);
+      contacts.set(contactKey(person.name),person);
     }
     debt.personId=person.id;
+    addLedgerAffiliation(c,debt,person,contacts,byId);
   }
 }
 function debtDirection(debt){
@@ -2554,9 +2601,9 @@ connectCampaign(rush,'The Harrow','The Covenant of the One',unrest);
 connectCampaign(unrest,'The Northreach','The Carrow Republic','The Republic Under Pressure (draft)');
 connectCampaign('The Harrow','Greywatch','The Carrow Republic','Kingdom of Aldermark','The Northreach');
 connectCampaign('Osric Vane','Duke Baldric Ashgrove','The Ironsworn','Marshal Hadrian Crake','Law-Oaths');
-connectCampaign('The Ironsworn','Marshal Hadrian Crake','Greywatch','Law-Oaths');
+connectCampaign('The Ironsworn','Greywatch','Law-Oaths');
 connectCampaign('Greywatch','Marshal Hadrian Crake');
-connectCampaign('The Clerics of the Six (draft)','The Order','The six gods','Law-Oaths','Tournaments and Grand Balls');
+connectCampaign('The Clerics of the Six (draft)','The six gods','Law-Oaths','Tournaments and Grand Balls');
 connectCampaign('The Order','Law-Oaths');
 connectCampaign('Tournaments and Grand Balls','Bread-Right');
 connectCampaign('Horsemanship','Highlands','Lowlands');
@@ -2564,15 +2611,24 @@ connectCampaign('The Republic Under Pressure (draft)','The Northreach','The Conv
 connectCampaign('The Convocation','The Ironwrights',"The Cartographers' Union","The Mason's Guild");
 connectCampaign('Emergency Obsidional Warrant','The Carrow Republic','House Castellane');
 connectCampaign('Port Vendrel','The Exchange','Free Row','The Long Quay');
-connectCampaign('Shipping lanes and the Confederation','Trade Confederation','The Table');
+connectCampaign('Shipping lanes and the Confederation','The Table');
 connectCampaign('Trade Confederation','The Table');
 for(const house of ['Castellane','Orsolo','Dacosta','Lucente','Garrone','Delcanto','Alvarenga']){
   connectCampaign('House '+house,'Shipping lanes and the Confederation');
 }
-connectCampaign('House Lucente','Aurelio Lucente');
-connectCampaign('House Garrone','Ettore Garrone','The Carrow Republic');
-connectCampaign('House Delcanto','Lady Corinna Delcanto');
-connectCampaign('House Alvarenga','Admiral Dario Alvarenga','Cartolia (southwest)','The Tribes of Thessar (south, beyond Eolas)');
+const directoryOrganizations=new Map();
+for(const [subject,org] of [
+  ['Aurelio Lucente','House Lucente'],['Ettore Garrone','House Garrone'],
+  ['Lady Corinna Delcanto','House Delcanto'],['Admiral Dario Alvarenga','House Alvarenga'],
+  ['Marshal Hadrian Crake','The Ironsworn'],
+  ['The Clerics of the Six (draft)','The Order'],
+  ['Shipping lanes and the Confederation','Trade Confederation']
+]){
+  connectCampaign(org,subject);
+  directoryOrganizations.set(campaignIds.get(subject),campaignIds.get(org));
+}
+connectCampaign('House Garrone','The Carrow Republic');
+connectCampaign('House Alvarenga','Cartolia (southwest)','The Tribes of Thessar (south, beyond Eolas)');
 connectCampaign('Cartolia (southwest)','Free State of Vendrel');
 connectCampaign('The Tribes of Thessar (south, beyond Eolas)','The six gods','Isle of Eolass');
 connectCampaign('The Lectors','Adepts');
@@ -2618,10 +2674,28 @@ function allEntries() {
       guide:topics.length ? {...base.guide,topics} : undefined};
   });
   const index=new Map(entries.map(e=>[e.id,e]));
+  // An organization is more specific than a region. Only use
+  // explicit affiliations, never infer membership from an event or a debt.
+  const grouped=item=>(item?.type==='Person' || item?.type==='Info') && item.group!=='World overview';
+  const affiliations=new Map();
+  for(const source of entries){
+    if(!['Organization','Place'].includes(source.type)) continue;
+    for(const id of source.links || []){
+      if(!grouped(index.get(id))) continue;
+      if(!affiliations.has(id)) affiliations.set(id,[]);
+      affiliations.get(id).push(source);
+    }
+  }
   for (const e of entries) {
-    const place=[...(e.links || []),...(e.personal ? manualPeers(e.id) : [])].map(id=>index.get(id)).find(p=>p?.type==='Place');
+    if(e.group==='World overview') continue;
+    const linked=[...(e.links || []),...(e.personal || grouped(e) ? manualPeers(e.id) : [])].map(id=>index.get(id));
+    if(affiliations.has(e.id)) linked.push(...affiliations.get(e.id));
+    const place=linked.find(p=>p?.type==='Place');
     const parent=index.get(e.parent);
-    if (place) e.group=index.get(place.parent)?.type==='Place' ? index.get(place.parent).name : place.name;
+    const org=grouped(e) && (linked.find(p=>p?.type==='Organization') ||
+      index.get(directoryOrganizations.get(e.id)));
+    if (org?.type==='Organization') e.group=org.name;
+    else if (place) e.group=index.get(place.parent)?.type==='Place' ? index.get(place.parent).name : place.name;
     else if (parent?.type==='Place' && !e.map) e.group=parent.name;
     else if (!e.group) e.group='Other '+categoryNames[e.type].toLowerCase();
   }
@@ -4765,8 +4839,10 @@ if(e.target.id === 'character-record-form') {
     const previous=records[index];
     record.personId=previous.personId;
     const contact=current().worldEntries?.find(e=>e.id===record.personId);
-    if(contact?.id.startsWith('entry-ledger-') && contact.body===(previous.relationship || 'Ledger contact')){
-      contact.body=record.relationship || 'Ledger contact';
+    const role=ledgerRole(record.name);
+    const description=d=>[role,d.relationship].filter(Boolean).join(' · ') || 'Ledger contact';
+    if(contact?.id.startsWith('entry-ledger-') && contact.body===description(previous)){
+      contact.body=description(record);
     }
   }
   if (index < 0) records.unshift(record);
