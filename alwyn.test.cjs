@@ -2548,6 +2548,20 @@ test('removed map placeholders stay out of the directory and mentions',()=>{
   assert.match(options,/Northgate/);
 });
 
+test('The Five Powers connects to every realm in both directions, including edited Aldermark',()=>{
+  const saved=bardApp().state();
+  saved.characters[0].worldEntries=[{id:'kingdom-of-aldermark',name:'Aldermark',type:'Place',body:'Updated',links:[]}];
+  const app=openApp(saved),id='the-five-powers';
+  const direct=()=>Array.from(app.graphState().layout.nodes).filter(n=>n.role==='direct').map(n=>n.item.id);
+  app.click('graph',{id});
+  const realms=direct();
+  assert.deepEqual(realms.sort(),['free-state-of-vendrel','isle-of-eolass','kingdom-of-aldermark','the-carrow-republic','tsardom-of-kharvesk']);
+  for(const realm of realms){
+    app.click('graph',{id:realm});
+    assert.ok(direct().includes(id));
+  }
+});
+
 test('graph filters combine categories on one canvas and survive navigation',()=>{
   const app=bardApp(),id='kingdom-of-aldermark';
   const html=()=>app.element('modal-content').innerHTML;
@@ -2562,11 +2576,11 @@ test('graph filters combine categories on one canvas and survive navigation',()=
   filter('Info');
   assert.doesNotMatch(html(),/link-pager/);
   assert.ok(types().slice(0,-1).every(t=>['Person','Info'].includes(t)));
-  assert.equal(types().length,9);
+  assert.equal(types().length,10);
   filter('Person');
-  assert.deepEqual(types(),['Info','Info','Info','Info','Info','Place']);
+  assert.deepEqual(types(),['Info','Info','Info','Info','Info','Info','Place']);
   filter('');
-  assert.equal(types().length,15);
+  assert.equal(types().length,20);
   filter('Person');
   app.click('graph-explore',{id:'subject-osric-vane'});
   assert.match(html(),/data-role="previous"[^>]*data-id="kingdom-of-aldermark"/);
@@ -2580,7 +2594,7 @@ test('graph keeps context at a leaf, supports breadcrumb jumps and draws cross-l
   app.click('graph',{id});
   app.click('graph-explore',{id:'subject-greywatch'});
   const {nodes,edges}=app.graphState().layout;
-  assert.equal(nodes.filter(n=>n.role==='secondary').length,13);
+  assert.equal(nodes.filter(n=>n.role==='secondary').length,14);
   assert.equal(edges.filter(e=>e.kind==='return').length,1);
   assert.equal(new Set(nodes.map(n=>n.item.id)).size,nodes.length);
   app.click('graph-explore',{id:'subject-osric-vane'});

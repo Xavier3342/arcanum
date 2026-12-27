@@ -2416,6 +2416,14 @@ const worldIndex = chapters.flatMap(ch=>ch.entries.map((item,i)=>{
   if (ch.title === 'Faith') return {...entry,type:item.id === 'the-six-gods' ? 'Info' : 'Organization'};
   return {...entry,type:'Place'};
 }));
+// Build the shared node from chapter membership before adding regional subjects.
+const powers = worldIndex.filter(entry=>entry.group==='The Five Powers');
+if (powers.length) {
+  const id='the-five-powers';
+  for (const power of powers) power.parent=id;
+  worldIndex.push({id,name:'The Five Powers',type:'Info',group:'World overview',
+    body:powers.map(power=>power.name).join('\n')});
+}
 const sourceById = new Map(worldIndex.map(item=>[item.id,item]));
 const subjectId = name=>'subject-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const alder = 'kingdom-of-aldermark', carrow = 'the-carrow-republic', vendrel = 'free-state-of-vendrel';
