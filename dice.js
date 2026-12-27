@@ -153,7 +153,7 @@
   // Round the solid as a smaller polyhedron swept by a sphere. Shared edges
   // become cylindrical strips, and corners become spherical triangle fans.
   function roundMesh(die) {
-    const bevel=die.sides===6 ? .042 : .052;
+    const bevel=.013;
     const shrink=1-bevel/dot(die.faces[0].center,die.faces[0].n);
     const edges=new Map(), corners=die.points.map(()=>[]), patches=[];
     const vertex=(i,n)=>({p:die.points[i].map((x,k)=>x*shrink+n[k]*bevel),n});
@@ -228,7 +228,7 @@
     const {rotate}=pose;
     const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
-    const {base,body,flash,ink}=colors;
+    const {base,flash,ink}=colors;
     const drift=rotate([.08,-.06,.13]);
     const coreRadius=r*1.08;
     const dark='rgb('+base.join(',')+')';
@@ -240,31 +240,27 @@
       ctx.closePath();
     }
     ctx.lineJoin='round';
-    // Seal antialiasing seams between the rounded facets.
-    const outline=die.points.map(p=>view(rotate(p).map(x=>x*die.shrink)));
-    ctx.strokeStyle=dark;ctx.lineWidth=r*die.bevel*1.91;
-    ctx.fillStyle=dark;
-    for(const face of die.faces) {
-      path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
+    // A single resin layer crosses every facet, including the narrow bevels.
+    const outline=die.points.map(p=>view(rotate(p)));
+    ctx.save();
+    ctx.beginPath();
+    for(const face of die.faces){
+      if(visible(rotate(face.n))<.046*dot(face.n,face.center)) continue;
+      ctx.moveTo(...outline[face.ids[0]]);
+      for(const id of face.ids.slice(1)) ctx.lineTo(...outline[id]);
+      ctx.closePath();
     }
+    ctx.clip();
+    ctx.fillStyle=dark;
+    ctx.fill();
+    ctx.save();
+    const [dx,dy]=view(rotate([.035,-.03,.045]));
+    ctx.translate(dx,dy);
+    ctx.rotate(die.spin+drift[0]*2);
+    const radius=die.glitter ? r*1.02 : coreRadius;
+    ctx.drawImage(colors.tile,-radius,-radius,2*radius,2*radius);
+    ctx.restore();
     if(die.glitter){
-      // One continuous resin volume under the visible planes and bevels.
-      ctx.save();
-      ctx.beginPath();
-      for(const face of die.faces){
-        if(visible(rotate(face.n))<.046*dot(face.n,face.center)) continue;
-        ctx.moveTo(...outline[face.ids[0]]);
-        for(const id of face.ids.slice(1)) ctx.lineTo(...outline[id]);
-        ctx.closePath();
-      }
-      ctx.clip();
-      ctx.save();
-      const [dx,dy]=view(rotate([.035,-.03,.045]));
-      ctx.translate(dx,dy);
-      ctx.rotate(die.spin+drift[0]*2);
-      const radius=r*1.02;
-      ctx.drawImage(colors.tile,-radius,-radius,2*radius,2*radius);
-      ctx.restore();
       ctx.save();
       ctx.globalCompositeOperation='screen';
       const opacity=ctx.globalAlpha;
@@ -287,20 +283,21 @@
         ctx.fillRect(x,y,width,width);
       }
       ctx.restore();
-      ctx.restore();
     }
     for(const patch of die.patches){
       const n=rotate(patch.normal);
       if(visible(n)<0) continue;
-      const diffuse=Math.max(0,dot(n,key));
-      const light=Math.max(0,dot(n,half));
-      const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
-      const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
-      const col=die.glitter
-        ? 'rgb('+base.map((c,j)=>(1-dim)*(c+(body[j]-c)*(.23+.34*diffuse)+flash[j]*.045+glint*.68)).join(',')+')'
-        : 'rgb('+base.map((c,j)=>(1-dim)*(c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400))).join(',')+')';
+      // Only the part of a polished edge catching the studio light is visible.
+      const specular=Math.max(0,dot(n,half))**64;
+      const strip=Math.exp(-180*(n[0]+.49)**2)*Math.max(0,n[2])**3;
+      const glint=.68*specular+.24*strip;
+      if(glint<.015) continue;
       path(patch.vertices.map(v=>view(rotate(v.p))));
-      ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.6;ctx.fill();ctx.stroke();
+      ctx.fillStyle='rgba(240,249,255,'+glint+')';
+      ctx.fill();
+      ctx.strokeStyle='rgba(240,249,255,'+(glint*.36)+')';
+      ctx.lineWidth=.42;
+      ctx.stroke();
     }
     for(const face of die.faces){
       const n=rotate(face.n),facing=visible(n);
@@ -321,8 +318,15 @@
         ctx.drawImage(colors.tile,-coreRadius,-coreRadius,2*coreRadius,2*coreRadius);
         ctx.restore();
       }
-      ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
-      ctx.strokeStyle='rgba('+flash.join(',')+','+(die.glitter ? .08+.14*light : .35)+')';ctx.lineWidth=.95;ctx.stroke();
+      ctx.fillStyle='rgba('+base.join(',')+','+(.46-.27*light-.18*Math.max(0,facing))+')';ctx.fill();
+      // Grazing reflections pick out selected facets as the die turns.
+      const reflection=.32*Math.max(0,dot(n,half))**5+.1*light;
+      if(reflection>.025){
+        ctx.strokeStyle='rgba(229,247,255,'+reflection+')';
+        ctx.lineWidth=.82;
+        ctx.stroke();
+      }
+
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
@@ -363,12 +367,13 @@
         if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.66,size*.4,Math.max(1,size*.05));
         ctx.restore();
       }
-      if(dim) {
-        ctx.fillStyle='rgba(0,0,0,'+dim+')';
-        ctx.fill();
-      }
       ctx.restore();
     }
+    if(dim){
+      ctx.fillStyle='rgba(0,0,0,'+dim+')';
+      ctx.fillRect(-2*r,-2*r,4*r,4*r);
+    }
+    ctx.restore();
   }
   const maxHold=800, tapTime=160;
   const powerFor=ms=>Math.max(0,Math.min(1,(ms-tapTime)/(maxHold-tapTime)));
