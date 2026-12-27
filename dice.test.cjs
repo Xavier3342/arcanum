@@ -5,10 +5,10 @@ const source=require('node:fs').readFileSync(require.resolve('./dice.js'),'utf8'
 
 function overlay(){
   let now=0;
-  const events={},pulses=[];
+  const events={},pulses=[],positions=[];
   let frame,timer,canvas,texture,reduced=false;
   const faces=[];
-  const ctx=new Proxy({globalAlpha:1,createLinearGradient:()=>({addColorStop(){}}),
+  const ctx=new Proxy({globalAlpha:1,translate(x,y){positions.push([x,y])},createLinearGradient:()=>({addColorStop(){}}),
     createRadialGradient:()=>({addColorStop(){}}),getImageData:()=>({data:[255,180,130,255]}),
     putImageData(image){texture=image.data},createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
@@ -21,7 +21,7 @@ function overlay(){
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
   vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {events,pulses,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  return {events,pulses,positions,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -149,11 +149,12 @@ test('light taps and capped holds roll once and reveal on landing',()=>{
     if(!prevented) button.form.requestSubmit(button);
     assert.equal(count,1);
     app.pulses.length=0;
-    const duration=850, charge=hold===90?0:hold===480?.5:1;
-    const second=.68-.06*charge;
+    const charge=hold===90?0:hold===480?.5:1;
+    const duration=charge?1160-200*charge:850;
+    const second=charge?.75:.68;
     app.paint(hold+duration*.25);
     assert.deepEqual(app.pulses,[]);
-    for(const hit of [.43-.15*charge,second,second+(1-second)*(.19/.32)]) app.paint(hold+Math.ceil(duration*hit));
+    for(const hit of [.43-.09*charge,second,second+(1-second)*(.19/.32)]) app.paint(hold+Math.ceil(duration*hit));
     assert.equal(landed,false);
     app.paint(hold+duration);
     assert.equal(landed,true);
@@ -190,4 +191,22 @@ test('both dice make light contact on each bounce',()=>{
   app.roll({dice:[3,5],sides:6});
   for(let time=0;time<920;time+=16) app.paint(time);
   assert.deepEqual(app.pulses,[7,7,6,6,5,5,4,4]);
+});
+test('a full throw reaches the top edge and rebounds to the middle',()=>{
+  const app=overlay();
+  const button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}},
+    getBoundingClientRect:()=>({left:0,right:50,top:0,bottom:50}),
+    form:{requestSubmit(){app.roll({dice:[4],sides:6})}}};
+  const e={target:{closest:()=>button},pointerId:1,isPrimary:true,button:0,clientX:20,clientY:20};
+  app.events.pointerdown(e);
+  app.time(800);
+  app.events.pointerup(e);
+  const yAt=ms=>{
+    app.positions.length=0;
+    app.paint(800+ms);
+    return app.positions[0][1]+app.positions[1][1];
+  };
+  const launch=yAt(100),rail=yAt(330),back=yAt(510),rest=yAt(960);
+  assert.ok(launch>500 && rail>24 && rail<60);
+  assert.ok(rail<back && back<rest && rest>300 && rest<530);
 });

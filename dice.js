@@ -178,8 +178,13 @@
     const settle=Math.min(1,Math.max(0,(t-.68)/.19));
     const rock=Math.max(0,(t-.87)/.13);
     const tip=die.sides===6?tau/4:1.02;
-    const ax=-tip*(1-settle)-(tau*(1.1+1.85*charge)+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
-    const ay=die.direction*remaining**1.6*(4.3+4*charge);
+    // Reverse the roll at the top rail and pivot onto the result from above.
+    const outbound=Math.max(0,1-t/.43);
+    const rebound=Math.min(1,remaining*.68/.25);
+    const ax=charge
+      ? tip*(1-settle)+3.6*rebound-(tau+die.spin)*outbound-.13*4*rock*(1-rock)
+      : -tip*(1-settle)-(tau*1.1+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
+    const ay=die.direction*remaining**1.6*4.3;
     const az=yaw+die.direction*remaining**1.7*2.4;
     const [a,b,c,d,e,f]=[Math.cos(ax),Math.sin(ax),Math.cos(ay),Math.sin(ay),Math.cos(az),Math.sin(az)];
     function rotate([x,y,z]){
@@ -189,7 +194,7 @@
     const height=die.bevel-die.shrink*Math.min(...die.points.map(p=>rotate(p)[2]));
     const half=die.shrink/Math.sqrt(3);
     const pivot=half*(1-Math.cos(ax)+Math.abs(Math.sin(ax)));
-    const travel=t<.68?half*(1-Math.cos(tip)+Math.sin(tip)):Math.sign(-ax)*pivot;
+    const travel=t<.68?(charge?-1:1)*half*(1-Math.cos(tip)+Math.sin(tip)):Math.sign(-ax)*pivot;
     return {rotate,height,dx:-Math.sin(yaw)*travel,dy:Math.cos(yaw)*travel};
   }
   // A shared overhead camera and studio lights keep the table level.
@@ -379,9 +384,8 @@
       onLand?.();
     }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
-    const duration=850;
-    // Shorten the launch and spend the extra time on the rebound.
-    const first=.43-.15*charge, second=.68-.06*charge;
+    const duration=charge ? 1160-200*charge : 850;
+    const first=charge ? .43-.09*charge : .43, second=charge ? .75 : .68;
     function phase(u){
       if(!charge) return u;
       if(u<first) return .43*u/first;
@@ -398,6 +402,7 @@
       ms:Math.round([7,6,5,4][k]+charge*[28,17,11,6][k])
     }))).sort((a,b)=>a.at-b.at);
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
+    let previous=-Infinity;
     function paint(now) {
       try { drawFrame(now); }
       catch (error) { stop(); reveal(); console.warn('Dice animation stopped',error); }
@@ -414,17 +419,38 @@
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop},i)=>{
-        const t=phase(Math.max(0,Math.min(1,(elapsed-delay(i))/duration)));
+        const local=elapsed-delay(i);
+        // Show contact even if the rail falls between two display frames.
+        const contact=charge && previous-delay(i)<first*duration && local>=first*duration && local-first*duration<45;
+        const t=contact ? .43 : phase(Math.max(0,Math.min(1,local/duration)));
         const motion=pose(die,t,charge);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
-        const lift=(1+1.25*charge)*(t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*(5+4*charge):0);
-        const px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
-        const py=y+approach**(1+.85*charge)*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
-        const camera=[(width/2-px)*.046/r,.15+(height/2-py)*.046/r].map(v=>Math.max(-.29,Math.min(.29,v)));
+        const lift=t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*(5+4*charge):0;
+        let px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
+        let py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
+        const z=lift+motion.height;
+        const cameraY=v=>Math.max(-.29,Math.min(.29,.15+(height/2-v)*.046/r));
+        if(charge && t<.68){
+          // Account for the rotated silhouette and the camera's vertical offset.
+          const top=cameraY(r);
+          const edge=r*(die.bevel+Math.max(...die.points.map(p=>{
+            const [,v,w]=motion.rotate(p);
+            return die.shrink*(top*w-v)/(1-.046*w);
+          })))*(1+lift*.075)+2;
+          const start=height+gap;
+          const end=y+r*motion.dy;
+          const target=end-cameraY(end)*r*motion.height;
+          const center=t<=.43
+            ? edge+(start-edge)*(1-t/.43)*(1-.18*t/.43)
+            : edge+(target-edge)*(1-((.68-t)/.25)**1.45);
+          py=center+cameraY(center)*r*z;
+          py=center+cameraY(py)*r*z;
+        }
+        if(charge) px=Math.max(r*1.15,Math.min(width-r*1.15,px));
+        const camera=[Math.max(-.29,Math.min(.29,(width/2-px)*.046/r)),cameraY(py)];
         ctx.save();
         ctx.translate(px,py);
-        const z=lift+motion.height;
         for(const contact of [false,true]){
           const radius=r*(contact ? .84 : 1.04+lift*.38);
           const x=r*(contact?0:.29*z),y=r*(contact?0:.42*z);
@@ -441,6 +467,7 @@
         drawDie(ctx,die,r*(1+lift*.075),motion,colors,dim,camera);
         ctx.restore();
       });
+      previous=elapsed;
       if(elapsed>=land) reveal();
       if(elapsed>=land && elapsed<fadeStart) {
         pause=setTimeout(()=>{frame=requestAnimationFrame(paint)},fadeStart-elapsed);
