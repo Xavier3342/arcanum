@@ -18,8 +18,8 @@ function overlay(){
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -87,4 +87,15 @@ test('each settled die presents the rolled face parallel to the screen',()=>{
       assert.ok(Math.abs(bottom+height)<1e-8);
     }
   }
+});
+test('all four resins have distinct colors and contrasting inlays for light and dark modes',()=>{
+  const {finish}=overlay();
+  const colors=new Set();
+  for(const palette of ['Arcanum','Cobalt','Evergreen','Parchment']){
+    const day=finish({palette,theme:'light'}),night=finish({palette,theme:'dark'});
+    assert.deepEqual(day.body,night.body);
+    assert.notDeepEqual(day.metal,night.metal);
+    colors.add(day.body.join(','));
+  }
+  assert.equal(colors.size,4);
 });

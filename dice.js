@@ -85,24 +85,45 @@
     const y=Math.max(radius+10-scale*Math.min(...ys),Math.min(y0,height-radius-10-scale*Math.max(...ys)));
     return {gap,centers:centers.map(([x,dy])=>[x,y+scale*dy])};
   }
-  // A single small slab of marbled resin, sampled in each face's own coordinates.
-  function resin(accent,random) {
+  // Deep perimeter, suspended pigment and reflective flakes for each resin.
+  const finishes={
+    Arcanum:  {base:[23,4,59],body:[114,38,212],flash:[246,146,255]},
+    Cobalt:   {base:[2,7,57],body:[8,69,211],flash:[16,240,255]},
+    Evergreen:{base:[0,36,37],body:[0,143,95],flash:[116,255,198]},
+    Parchment:{base:[55,9,8],body:[202,61,6],flash:[255,197,61]}
+  };
+  const silver=['#a2b2ca','#ffffff','#ccd9ef','#f8ffff','#a7bad6'];
+  const copper=['#cd643d','#fff1cb','#f89d65','#ffdbac','#db7542'];
+  function finish({palette,theme}={}){
+    const material=finishes[palette] || finishes.Arcanum;
+    const copperInDark=palette==='Evergreen'||palette==='Arcanum';
+    return {...material,light:theme==='light',metal:copperInDark!==(theme==='light')?copper:silver};
+  }
+  function resin({base,body,flash,light},random) {
     const tile=document.createElement('canvas'),n=160;
     tile.width=tile.height=n;
     const g=tile.getContext('2d');
-    g.fillStyle=accent;g.fillRect(0,0,1,1);
-    const rgb=g.getImageData(0,0,1,1).data;
     const image=g.createImageData(n,n),phase=random()*tau;
+    // Keep texture detail independent of the motion sequence.
+    const flakes=variation(phase);
+    const facets=Array.from({length:512},()=>flakes()-.5);
     for(let y=0;y<n;y++) for(let x=0;x<n;x++){
       const u=x/n,v=y/n;
-      const twist=2*Math.sin(5*u+phase+Math.sin(v*9))+Math.sin(11*v+u*13);
-      const s=8*u+5*v+twist+.24*Math.sin(29*u+v*21+twist)+.09*Math.sin(y*.61+twist*3);
-      const vein=Math.pow(Math.abs(Math.sin(s)),32);
+      const swirl=Math.sin(9*u+phase+Math.sin(11*v))+Math.sin(14*v-7*u+phase);
+      const mist=Math.sin(15*u+11*v+swirl*2+phase)+.48*Math.sin(31*v-27*u+swirl);
+      const depth=Math.max(0,1-3.1*((u-.49)**2+(v-.51)**2));
       const grain=random();
-      const intensity=.09+.12*(1+Math.sin(s*1.5))+.24*vein+grain*.046;
-      const fleck=grain>.994 ? .6 : 0;
+      const a=u*16+v*4,b=v*17-u*5;
+      const shard=facets[(Math.floor(a)*31+Math.floor(b)*2+(a%1>b%1?1:0))&511];
+      const glow=depth*(.47+.18*swirl+.16*mist+.45*shard+grain*.22);
+      const tint=Math.min(.96,Math.max(.04,.14+.55*depth+.24*mist+.42*shard));
+      const fire=Math.max(0,glow-.47)*(light ? .84 : 1.04);
+      const dust=grain>.983?1.15:grain>.92 ? .37 : 0;
       const at=4*(y*n+x);
-      for(let j=0;j<3;j++) image.data[at+j]=[10,8,16][j]+rgb[j]*intensity+[255,221,150][j]*fleck;
+      for(let j=0;j<3;j++){
+        image.data[at+j]=base[j]+(body[j]-base[j])*tint+
+          (flash[j]-body[j]*.65)*fire+(flash[j]+90)*dust*(.31+glow);
+      }
       image.data[at+3]=255;
     }
     g.putImageData(image,0,0);
@@ -186,7 +207,8 @@
     const {rotate}=pose;
     const view=([x,y,z])=>[r*(x-camera[0]*z)/(1-z*.046),r*(y-camera[1]*z)/(1-z*.046)];
     const visible=n=>n[2]+n[0]*camera[0]+n[1]*camera[1];
-    const accent=dropped?colors.muted:colors.accent;
+    const {base,body,flash,metal}=colors;
+    const dark='rgb('+base.join(',')+')';
     const key=[-.48,-.63,.61];
     const half=unit([key[0]+camera[0],key[1]+camera[1],key[2]+1]);
     function path(points){
@@ -197,8 +219,8 @@
     ctx.lineJoin='round';
     // Seal antialiasing seams between the rounded facets.
     const outline=die.points.map(p=>view(rotate(p).map(x=>x*die.shrink)));
-    ctx.strokeStyle='#231314';ctx.lineWidth=r*die.bevel*1.91;
-    ctx.fillStyle='#231314';
+    ctx.strokeStyle=dark;ctx.lineWidth=r*die.bevel*1.91;
+    ctx.fillStyle=dark;
     for(const face of die.faces) {
       path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
     }
@@ -209,8 +231,7 @@
       const light=Math.max(0,dot(n,half));
       const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
       const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
-      const intensity=17+42*diffuse+glint;
-      const col='rgb('+[intensity*1.42,intensity*.71+glint*.33,intensity*.45+9+glint*.52].join(',')+')';
+      const col='rgb('+base.map((c,j)=>c+body[j]*(.12+.38*diffuse)+glint*(.54+flash[j]/400)).join(',')+')';
       path(patch.vertices.map(v=>view(rotate(v.p))));
       ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.6;ctx.fill();ctx.stroke();
     }
@@ -231,24 +252,25 @@
       ctx.scale(face.label%2?1:-1,face.label%3?1:-1);
       ctx.drawImage(colors.tile,-1,-1,2,2);
       ctx.restore();
-      ctx.fillStyle='rgba(8,3,10,'+(.68-.64*light)+')';ctx.fill();
+      ctx.fillStyle='rgba(8,3,10,'+(.50-.42*light-.08*Math.max(0,facing))+')';ctx.fill();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
-      sheen.addColorStop(0,'rgba(255,245,233,'+(.09+gloss*.64)+')');
-      sheen.addColorStop(.6,'rgba(241,206,179,'+(.02+gloss*.08)+')');
-      sheen.addColorStop(1,'rgba(12,1,3,.33)');
+      sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
+      sheen.addColorStop(.6,'rgba(220,241,255,'+(.01+gloss*.055)+')');
+      sheen.addColorStop(1,'rgba(2,0,10,.23)');
       ctx.fillStyle=sheen;ctx.fill();
       if(facing>.09){
         ctx.transform(u[0]/r,u[1]/r,v[0]/r,v[1]/r,cx,cy);
         const size=face.size*r*die.shrink;
         const label=String(face.label);
-        ctx.font='bold '+size*(face.label>=10?1.18:1.55)+'px Georgia,serif';
+        ctx.font='500 '+size*(face.label>=10?1.12:1.48)+'px Arial,sans-serif';
         ctx.textAlign='center';ctx.textBaseline='middle';
-        ctx.fillStyle='#12090a';ctx.fillText(label,0,size*.012);
-        const gold=ctx.createLinearGradient(0,-size*.55,0,size*.65);
-        gold.addColorStop(0,accent);gold.addColorStop(.47,'#fff3ce');gold.addColorStop(1,'#eaa05a');
-        ctx.globalAlpha*=.26+.74*Math.min(1,facing*.77+light*.45);
-        ctx.fillStyle=gold;ctx.fillText(label,0,size*.07);
+        ctx.strokeStyle='rgba(2,3,15,.82)';ctx.lineWidth=Math.max(.9,size*.07);
+        ctx.strokeText(label,0,size*.045);
+        const inlay=ctx.createLinearGradient(-size*.24,-size*.56,size*.25,size*.55);
+        (dropped?silver:metal).forEach((color,i)=>inlay.addColorStop(i/4,color));
+        ctx.globalAlpha*=.17+.83*Math.min(1,facing**2*.94+light*.19);
+        ctx.fillStyle=inlay;ctx.fillText(label,0,size*.06);
         if(die.sides>=9 && (face.label===6 || face.label===9)) ctx.fillRect(-size*.2,size*.66,size*.4,Math.max(1,size*.05));
       }
       ctx.restore();
@@ -263,14 +285,15 @@
     canvas.setAttribute('aria-hidden','true');
     canvas.style.cssText='position:fixed;inset:0;z-index:2147483646;pointer-events:none;width:100%;height:100%';
     const theme=getComputedStyle(document.documentElement);
-    const colors=Object.fromEntries(['accent','surface','bg','text','muted'].map(key=>[key,theme.getPropertyValue('--'+key).trim()]));
+    const colors=finish(document.documentElement?.dataset);
+    colors.muted=theme.getPropertyValue('--muted').trim();
     const width=innerWidth,height=innerHeight,dpr=Math.min(devicePixelRatio || 1,2);
     canvas.width=width*dpr;canvas.height=height*dpr;
     ctx.scale(dpr,dpr);
     const start=performance.now(),values=dice.concat(dropped);
     const random=variation(start);
     const {gap,centers}=landing(values.length,width,height,random);
-    try { colors.tile=resin(colors.accent,random); } catch { return; }
+    try { colors.tile=resin(colors,random); } catch { return; }
     const pieces=values.map((value,i)=>({
       die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
       x:centers[i][0],y:centers[i][1]
