@@ -4,6 +4,8 @@ const vm=require('node:vm');
 const source=require('node:fs').readFileSync(require.resolve('./dice.js'),'utf8');
 
 function overlay(){
+  let now=0;
+  const events={},pulses=[];
   let frame,timer,canvas,texture,reduced=false;
   const faces=[];
   const ctx=new Proxy({globalAlpha:1,createLinearGradient:()=>({addColorStop(){}}),
@@ -11,15 +13,15 @@ function overlay(){
     putImageData(image){texture=image.data},createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
-  const env={performance:{now:()=>0},innerWidth:390,innerHeight:844,devicePixelRatio:2,
+  const env={performance:{now:()=>now},innerWidth:390,innerHeight:844,devicePixelRatio:2,
     getComputedStyle:()=>({getPropertyValue:()=>'#ffffff'}),
-    window:{matchMedia:()=>({matches:reduced})},
-    document:{createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
+    window:{navigator:{vibrate:ms=>pulses.push(ms)},matchMedia:()=>({matches:reduced})},
+    document:{addEventListener:(name,fn)=>events[name]=fn,createElement:()=>({style:{},setAttribute(){},getContext:()=>ctx,remove(){canvas=null}}),
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
   vm.runInNewContext(source.replace('window.animateDice=', 'window.model=(s,v,i)=>roundMesh(makeDie(v,s,i,i*1.7));window.pose=pose;window.finish=finish;window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
-  return {finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
+  return {events,pulses,time:ms=>{now=ms},finish:env.window.finish,model:env.window.model,pose:env.window.pose,roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     texture:()=>texture,timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -121,4 +123,43 @@ test('the acrylic core stays opaque over interface text',()=>{
   app.roll({dice:[4],sides:6});
   const alpha=app.texture().filter((_,i)=>i%4===3);
   assert.ok(alpha.length>0 && alpha.every(a=>a===255));
+});
+
+test('tap and hold use bounded momentum with impact pulses and synchronized reveal',()=>{
+  for(const hold of [90,830,1500,5000]){
+    const app=overlay(),button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}},
+      getBoundingClientRect:()=>({left:0,right:50,top:0,bottom:50})};
+    const event={target:{closest:()=>button},pointerId:1,isPrimary:true,button:0,clientX:20,clientY:20,detail:1};
+    app.events.pointerdown(event);
+    app.time(hold);
+    app.paint(hold);
+    if(hold>=1500) assert.match(button.dataset.charge,/MAX/);
+    if(hold===90) assert.deepEqual(app.pulses,[]);
+    app.events.pointerup(event);
+    assert.equal(button.dataset.charge,undefined);
+    app.events.click(event);
+    app.pulses.length=0;
+    let landed=false;
+    app.roll({dice:[5],sides:6},()=>{landed=true});
+    const duration=hold===90?850:hold===830?935:1020;
+    app.paint(hold+duration*.40);
+    assert.deepEqual(app.pulses,[]);
+    for(const hit of [.43,.68,.87]) app.paint(hold+Math.ceil(duration*hit));
+    assert.equal(landed,false);
+    app.paint(hold+duration);
+    assert.equal(landed,true);
+    assert.equal(app.pulses.length,4);
+    assert.ok(app.pulses[0]>app.pulses[1] && app.pulses[1]>app.pulses[2] && app.pulses[2]>app.pulses[3]);
+    assert.equal(app.timer().delay,1500);
+  }
+});
+test('pointer cancellation clears the charge display and stops hold pulses',()=>{
+  const app=overlay(),button={isConnected:true,dataset:{},style:{setProperty(){},removeProperty(){}}};
+  app.events.pointerdown({target:{closest:()=>button},pointerId:1,isPrimary:true,button:0});
+  app.time(500);
+  app.paint(500);
+  assert.ok(button.dataset.charge);
+  app.events.pointercancel();
+  assert.equal(button.dataset.charge,undefined);
+  assert.equal(app.canvas(),undefined);
 });

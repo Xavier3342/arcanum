@@ -172,14 +172,14 @@
   }
   // Roll toward the far edge of the table. The last quarter turn pivots
   // around a bottom edge before rocking back onto the flat base.
-  function pose(die,t) {
+  function pose(die,t,charge=0) {
     const yaw=die.spin*.54;
     const remaining=Math.max(0,(.68-t)/.68);
     const settle=Math.min(1,Math.max(0,(t-.68)/.19));
     const rock=Math.max(0,(t-.87)/.13);
     const tip=die.sides===6?tau/4:1.02;
-    const ax=-tip*(1-settle)-(tau*1.1+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
-    const ay=die.direction*remaining**1.6*4.3;
+    const ax=-tip*(1-settle)-(tau*(1.1+.9*charge)+die.spin)*(.54*remaining+.46*remaining**1.72)+.13*4*rock*(1-rock);
+    const ay=die.direction*remaining**1.6*(4.3+2*charge);
     const az=yaw+die.direction*remaining**1.7*2.4;
     const [a,b,c,d,e,f]=[Math.cos(ax),Math.sin(ax),Math.cos(ay),Math.sin(ay),Math.cos(az),Math.sin(az)];
     function rotate([x,y,z]){
@@ -274,8 +274,75 @@
       ctx.restore();
     }
   }
+  const maxHold=1500, tapTime=160;
+  const powerFor=ms=>Math.max(0,Math.min(1,(ms-tapTime)/(maxHold-tapTime)));
+  function pulse(ms){
+    try { window.navigator?.vibrate?.(ms); } catch { /* Device policy may disable haptics. */ }
+  }
+  let held,released,power=0;
+  function clearHold(){
+    if(!held) return;
+    cancelAnimationFrame(held.frame);
+    delete held.button.dataset.charge;
+    held.button.style.removeProperty('--charge');
+    held=null;
+  }
+  function chargeFrame(){
+    const h=held;
+    if(!h || !h.button.isConnected) return clearHold();
+    const ms=performance.now()-h.start;
+    const level=powerFor(ms);
+    if(level>0){
+      h.button.style.setProperty('--charge',level*100+'%');
+      h.button.dataset.charge=level===1 ? 'MAX · 1.5 s' : (Math.floor(ms/100)/10).toFixed(1)+' / 1.5 s';
+      if(ms>=h.next || level===1){
+        pulse(level===1 ? 32 : 9);
+        h.next=ms+260-155*level;
+      }
+    }
+    if(level<1) h.frame=requestAnimationFrame(chargeFrame);
+  }
+  const rollButton=e=>e.target.closest?.('button[data-roll-charge]:enabled');
+  document.addEventListener?.('pointerdown',e=>{
+    if(!e.isPrimary || e.button!==0) return;
+    clearHold();
+    released=null;
+    const button=rollButton(e);
+    if(!button || ['minimum','maximum'].includes(button.form?.elements?.mode?.value)) return;
+    held={button,id:e.pointerId,start:performance.now(),next:tapTime};
+    chargeFrame();
+  },true);
+  document.addEventListener?.('contextmenu',e=>{if(rollButton(e)) e.preventDefault()},true);
+  document.addEventListener?.('pointerup',e=>{
+    if(held?.id!==e.pointerId) return;
+    const {button,start}=held;
+    const now=performance.now(),box=button.getBoundingClientRect();
+    const inside=e.clientX>=box.left && e.clientX<=box.right && e.clientY>=box.top && e.clientY<=box.bottom;
+    released={button,now,inside,level:powerFor(now-start)};
+    clearHold();
+  },true);
+  // Let native clicks handle keyboard activation, validation and a single submit.
+  document.addEventListener?.('click',e=>{
+    const release=released;
+    released=null;
+    if(!release || !e.detail || rollButton(e)!==release.button || performance.now()-release.now>500) return;
+    if(!release.inside){ e.preventDefault();return; }
+    power=release.level;
+    setTimeout(()=>{power=0},0);
+  },true);
+  function cancelCharge(){
+    clearHold();
+    released=null;
+    power=0;
+  }
+  document.addEventListener?.('pointercancel',cancelCharge,true);
+  document.addEventListener?.('visibilitychange',cancelCharge);
+  window.addEventListener?.('blur',cancelCharge);
+
   let stop;
   window.animateDice=({dice,sides,omitted=null,dropped=[]},onLand)=>{
+    const charge=power;
+    power=0;
     stop?.();
     if(!dice.length || typeof requestAnimationFrame!=='function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
@@ -302,7 +369,15 @@
       onLand?.();
     }
     stop=()=>{clearTimeout(pause);cancelAnimationFrame(frame);canvas.remove();stop=null};
-    const land=850+Math.min(values.length-1,5)*42;
+    const duration=850+charge*170;
+    const delay=i=>Math.min(i,5)*42;
+    const land=duration+delay(values.length-1);
+    // Match the falls, final edge pivot and settling rock. Merge nearby
+    // contacts into a single pulse on slow frames or large throws.
+    const impacts=pieces.slice(0,6).flatMap((_,i)=>
+      [[.43,24],[.68,16],[.87,11],[1,7]].map(([at,ms])=>
+        ({at:at*duration+delay(i),ms:Math.round(ms*(1+.45*charge))}))).sort((a,b)=>a.at-b.at);
+    let lastPulse=-Infinity;
     const fadeStart=land+1500, fadeDuration=320, fadeEnd=fadeStart+fadeDuration;
     function paint(now) {
       try { drawFrame(now); }
@@ -311,14 +386,23 @@
     function drawFrame(now) {
       const elapsed=now-start;
       if(elapsed>=fadeEnd || width!==innerWidth) { stop(); reveal(); return; }
+      let strength=0;
+      while(impacts.length && impacts[0].at<=elapsed){
+        const hit=impacts.shift();
+        if(elapsed-hit.at<65) strength=Math.max(strength,hit.ms);
+      }
+      if(strength && elapsed-lastPulse>=35 && !document.hidden){
+        pulse(strength);
+        lastPulse=elapsed;
+      }
       ctx.clearRect(0,0,width,height);
       ctx.globalAlpha=Math.min(1,(fadeEnd-elapsed)/fadeDuration);
       pieces.forEach(({die,x,y,drop},i)=>{
-        const t=Math.max(0,Math.min(1,(elapsed-Math.min(i,5)*42)/850));
-        const motion=pose(die,t);
+        const t=Math.max(0,Math.min(1,(elapsed-delay(i))/duration));
+        const motion=pose(die,t,charge);
         const r=gap*.44;
         const approach=Math.max(0,(.68-t)/.68);
-        const lift=t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*5:0;
+        const lift=(1+.5*charge)*(t<.43?4*t*(.43-t)*8:t<.68?4*(t-.43)*(.68-t)*5:0);
         const px=x+approach**1.5*(width*.18+die.spin*gap)+r*motion.dx;
         const py=y+approach*(.38+.62*approach)*(height-y+gap)+r*motion.dy;
         const camera=[(width/2-px)*.046/r,.15+(height/2-py)*.046/r].map(v=>Math.max(-.29,Math.min(.29,v)));

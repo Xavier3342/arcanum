@@ -1211,3 +1211,23 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 .modal[data-view="quick-roll"] .dice-result-panel:not(:has(.dice-result))::before {
   height: calc(clamp(52px, 13vw, 64px) + 31px + 10px);
 }
+
+button[data-roll-charge] {
+  position:relative;
+  touch-action:manipulation;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
+button[data-roll-charge][data-charge]::after {
+  content:attr(data-charge);
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  display:grid;
+  place-items:center;
+  color:var(--on-accent);
+  background:linear-gradient(to right,var(--fade) var(--charge),var(--accent) var(--charge));
+  font-variant-numeric:tabular-nums;
+  pointer-events:none;
+}
