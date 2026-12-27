@@ -99,7 +99,7 @@
   function finish({palette}={}){
     return {...(finishes[palette] || finishes.Arcanum),ink:'#fff'};
   }
-  function resin({base,body,flash},random,core=false) {
+  function resin({base,body,flash},random) {
     const tile=document.createElement('canvas'),n=160;
     tile.width=tile.height=n;
     const g=tile.getContext('2d');
@@ -118,9 +118,7 @@
         image.data[at+j]=base[j]+(body[j]-base[j])*(.15+.62*depth)+
           (flash[j]-body[j]*.65)*glow+depth*dust*60;
       }
-      // Fade the cloud out before the border of the cube's clear shell.
-      const density=Math.max(0,Math.min(1,(.45-Math.hypot(u,v)+.025*wisp)*5));
-      image.data[at+3]=core ? 255*density*density*(3-2*density) : 255;
+      image.data[at+3]=255;
     }
     g.putImageData(image,0,0);
     return tile;
@@ -246,22 +244,25 @@
     const outline=die.points.map(p=>view(rotate(p).map(x=>x*die.shrink)));
     ctx.strokeStyle=dark;ctx.lineWidth=r*die.bevel*1.91;
     ctx.fillStyle=dark;
+    for(const face of die.faces) {
+      path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
+    }
     if(die.glitter){
-      // The rear planes show through the rim. Draw the inclusion once, between
-      // the rear and front faces, so it stays continuous across moving edges.
+      // One continuous resin volume under the visible planes and bevels.
+      ctx.save();
+      ctx.beginPath();
       for(const face of die.faces){
-        if(visible(rotate(face.n))>=.046*dot(face.n,face.center)) continue;
-        path(face.ids.map(id=>outline[id]));
-        ctx.fillStyle='rgba('+base.join(',')+',.76)';
-        ctx.strokeStyle='rgba('+flash.join(',')+',.22)';
-        ctx.lineWidth=r*.025;
-        ctx.fill();ctx.stroke();
+        if(visible(rotate(face.n))<.046*dot(face.n,face.center)) continue;
+        ctx.moveTo(...outline[face.ids[0]]);
+        for(const id of face.ids.slice(1)) ctx.lineTo(...outline[id]);
+        ctx.closePath();
       }
+      ctx.clip();
       ctx.save();
       const [dx,dy]=view(rotate([.035,-.03,.045]));
       ctx.translate(dx,dy);
       ctx.rotate(die.spin+drift[0]*2);
-      const radius=r*.59;
+      const radius=r*1.02;
       ctx.drawImage(colors.tile,-radius,-radius,2*radius,2*radius);
       ctx.restore();
       ctx.save();
@@ -276,7 +277,7 @@
           const glow=ctx.createRadialGradient(x,y,0,x,y,r*.125);
           glow.addColorStop(0,ctx.fillStyle);
           glow.addColorStop(1,'transparent');
-          ctx.globalAlpha=opacity*depth*.48;
+          ctx.globalAlpha=opacity*depth*.27;
           ctx.save();
           ctx.fillStyle=glow;
           ctx.fillRect(x-r*.125,y-r*.125,r*.25,r*.25);
@@ -286,8 +287,7 @@
         ctx.fillRect(x,y,width,width);
       }
       ctx.restore();
-    } else for(const face of die.faces) {
-      path(face.ids.map(id=>outline[id]));ctx.fill();ctx.stroke();
+      ctx.restore();
     }
     for(const patch of die.patches){
       const n=rotate(patch.normal);
@@ -296,7 +296,9 @@
       const light=Math.max(0,dot(n,half));
       const strip=Math.exp(-110*(n[0]+.49)**2)*Math.max(0,n[2]);
       const glint=175*light**36+95*strip+62*Math.max(0,n[0]*.9+n[2]*.43)**20;
-      const col='rgb('+base.map((c,j)=>(1-dim)*(c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400))).join(',')+')';
+      const col=die.glitter
+        ? 'rgb('+base.map((c,j)=>(1-dim)*(c+(body[j]-c)*(.23+.34*diffuse)+flash[j]*.045+glint*.68)).join(',')+')'
+        : 'rgb('+base.map((c,j)=>(1-dim)*(c+flash[j]*.085+body[j]*(.14+.36*diffuse)+glint*(.54+flash[j]/400))).join(',')+')';
       path(patch.vertices.map(v=>view(rotate(v.p))));
       ctx.fillStyle=ctx.strokeStyle=col;ctx.lineWidth=.6;ctx.fill();ctx.stroke();
     }
@@ -312,13 +314,7 @@
       const light=Math.max(0,dot(n,key));
       path(face.rim.map(vertex=>view(rotate(vertex.p))));
       ctx.save();ctx.clip();
-      if(die.glitter){
-        const tint=ctx.createRadialGradient(0,0,r*.21,0,0,r*.82);
-        tint.addColorStop(0,'rgba('+body.join(',')+',.05)');
-        tint.addColorStop(.76,'rgba('+body.join(',')+',.38)');
-        tint.addColorStop(1,'rgba('+flash.join(',')+',.29)');
-        ctx.fillStyle=tint;ctx.fill();
-      } else {
+      if(!die.glitter){
         ctx.save();
         ctx.translate(r*(drift[0]+.12*n[0]),r*(drift[1]+.12*n[1]));
         ctx.rotate(die.spin+drift[0]*2);
@@ -326,7 +322,7 @@
         ctx.restore();
       }
       ctx.fillStyle='rgba('+base.join(',')+','+(.38-.22*light-.13*Math.max(0,facing))+')';ctx.fill();
-      ctx.strokeStyle='rgba('+flash.join(',')+',.35)';ctx.lineWidth=.95;ctx.stroke();
+      ctx.strokeStyle='rgba('+flash.join(',')+','+(die.glitter ? .08+.14*light : .35)+')';ctx.lineWidth=.95;ctx.stroke();
       const sheen=ctx.createLinearGradient(cx-r*.56,cy-r*.55,cx+r*.45,cy+r*.48);
       const gloss=Math.max(0,dot(n,half))**10;
       sheen.addColorStop(0,'rgba(248,253,255,'+(.05+gloss*.72)+')');
@@ -483,7 +479,7 @@
     const start=performance.now(),values=dice.concat(dropped);
     const random=variation(start);
     const {gap,centers,lane}=landing(values.length,width,height,random);
-    try { colors.tile=resin(colors,random,sides===6); } catch { return; }
+    try { colors.tile=resin(colors,random); } catch { return; }
     const pieces=values.map((value,i)=>({
       die:roundMesh(makeDie(value,sides,i,random()*tau)),drop:i===omitted||i>=dice.length,
       x:centers[i][0],jitter:centers[i][2],...throwPath(centers[i][1],height,gap,charge)

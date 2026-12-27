@@ -139,19 +139,19 @@ test('reveal fires once at the final landing, and never for a superseded roll',(
   app.reduce();
   assert.equal(app.roll(roll),undefined);
 });
-test('d6 resin has a solid center that fades out before the transparent rim',()=>{
+test('solid resin blocks the UI behind the entire d6 while keeping a brighter center',()=>{
   const app=overlay();
   app.roll({dice:[4],sides:6});
-  const alpha=app.texture().filter((_,i)=>i%4===3);
-  assert.equal(alpha.length,160*160);
-  for(let i=0;i<alpha.length;i++){
-    const radius=Math.hypot(i%160-80,Math.floor(i/160)-80);
-    if(radius<32) assert.equal(alpha[i],255);
-    if(radius>=79) assert.equal(alpha[i],0);
+  const tile=app.texture();
+  assert.equal(tile.length,160*160*4);
+  let middle=0,outer=0;
+  for(let i=0;i<tile.length;i+=4){
+    assert.equal(tile[i+3],255);
+    const pixel=i/4, x=pixel%160, y=Math.floor(pixel/160);
+    if(x<32 && y<32) outer+=tile[i+2];
+    if(x>=64 && x<96 && y>=64 && y<96) middle+=tile[i+2];
   }
-  assert.ok(alpha.some(a=>a>0 && a<255));
-  app.roll({dice:[4],sides:20});
-  assert.ok(app.texture().every((v,i)=>i%4!==3 || v===255));
+  assert.ok(middle>outer);
 });
 
 test('light taps and capped holds roll once and reveal on landing',()=>{
