@@ -2438,15 +2438,24 @@ const subjects = [
   [vendrel,'Person',['Aurelio Lucente','Ettore Garrone','Lady Corinna Delcanto','Admiral Dario Alvarenga']],
   [vendrel,'Organization',['House Castellane','House Orsolo','House Dacosta','House Lucente','House Garrone','House Delcanto','House Alvarenga','The Table',['Trade Confederation','Confederation']]],
   [carrow,'Organization',['The Ironwrights',"The Cartographers' Union","The Mason's Guild",['The Convocation','Convocation']]],
-  [alder,'Organization',[['The Ironsworn','Vane’s remnant'],['The Order','The Order.']]],
-  ['isle-of-eolass','Organization',['The Lectors',['Adepts','Adepts']]],
+  [alder,'Organization',['The Ironsworn',['The Order','The Order.']]],
+  ['isle-of-eolass','Organization',['The Lectors','Adepts']],
 ];
 for (const [parent,type,names] of subjects) {
   const source = sourceById.get(parent);
   const lines = [source.body,...(source.guide?.topics.flatMap(([,paragraphs])=>paragraphs) || [])];
   for (const spec of names) {
     const [name,keyword] = Array.isArray(spec) ? spec : [spec,spec];
-    const passages = lines.filter(line=>line.toLowerCase().includes(keyword.toLowerCase().replace('’',"'")));
+    // Limit excerpts to their section when the surrounding text uses pronouns.
+    const normalize=text=>text.toLowerCase().replace(/’/g,"'");
+    let passages = lines.filter(line=>normalize(line).includes(normalize(keyword)));
+    if(name==='The Ironsworn' || name==='The Order'){
+      const section=source.guide.topics.find(([,rows])=>rows.some(row=>row.startsWith(name+'.')))[1];
+      passages=section.slice(section.findIndex(row=>row.startsWith(name+'.'))+(name==='The Ironsworn'?1:0));
+    }
+    if(name==='Highlands'||name==='Lowlands') passages=passages.flatMap(line=>line.split('\n\n')).filter(line=>line.startsWith(name+' ·'));
+    if(parent===vendrel && type==='Place') passages=passages.flatMap(line=>line.split('\n')).filter(line=>normalize(line).includes(normalize(name)));
+    if(name==='The Northreach') passages.push(sourceById.get('this-year-3-ah').body);
     worldIndex.push({id:subjectId(name),name,parent,type,group:source.type === 'Event' ? 'Harrow region' : source.name,
       body:passages.join('\n\n') || source.body});
   }
@@ -2465,6 +2474,54 @@ for (const name of ['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']) 
 }
 const legacySubjects = {'subject-the-harrowfall':'three-years-ago-the-harrowfall-0-ah','subject-the-gold-rush':'last-year-2-ah'};
 const worldById = new Map(worldIndex.map(item=>[item.id,item]));
+
+// Resolve curated references once, before applying player edits. Keep these
+// separate from personal links so renaming a subject preserves both directions.
+const campaignEdges=new Map();
+const campaignIds=new Map(worldIndex.map(item=>[item.name,item.id]));
+function connectCampaign(name,...targets){
+  const id=campaignIds.get(name);
+  for(const target of targets){
+    const other=campaignIds.get(target);
+    if(!id || !other || id===other) throw new Error('Invalid campaign reference: '+name+' / '+target);
+    for(const [a,b] of [[id,other],[other,id]]){
+      if(!campaignEdges.has(a)) campaignEdges.set(a,new Set());
+      campaignEdges.get(a).add(b);
+    }
+  }
+}
+const [conquest,alliance,fall,ceasefire,rush,unrest]=eventNames;
+connectCampaign(conquest,'Kingdom of Aldermark','Osric Vane','Law-Oaths',alliance);
+connectCampaign(alliance,'Kingdom of Aldermark','Osric Vane','Duke Baldric Ashgrove','The Carrow Republic','Free State of Vendrel',fall);
+connectCampaign(fall,'Kingdom of Aldermark','The Carrow Republic','Osric Vane','The Covenant of the One','Prime Minister Edmund Hallam',ceasefire);
+connectCampaign(ceasefire,'The Harrow',rush);
+connectCampaign(rush,'The Harrow','The Covenant of the One',unrest);
+connectCampaign(unrest,'The Northreach','The Carrow Republic','The Republic Under Pressure (draft)');
+connectCampaign('The Harrow','Greywatch','The Carrow Republic','Kingdom of Aldermark','The Northreach');
+connectCampaign('Osric Vane','Duke Baldric Ashgrove','The Ironsworn','Marshal Hadrian Crake','Law-Oaths');
+connectCampaign('The Ironsworn','Marshal Hadrian Crake','Greywatch','Law-Oaths');
+connectCampaign('Greywatch','Marshal Hadrian Crake');
+connectCampaign('The Clerics of the Six (draft)','The Order','The six gods','Law-Oaths','Tournaments and Grand Balls');
+connectCampaign('The Order','Law-Oaths');
+connectCampaign('Tournaments and Grand Balls','Bread-Right');
+connectCampaign('Horsemanship','Highlands','Lowlands');
+connectCampaign('The Republic Under Pressure (draft)','The Northreach','The Convocation','The Covenant of the One','Trade Confederation','House Garrone','The six gods');
+connectCampaign('The Convocation','The Ironwrights',"The Cartographers' Union","The Mason's Guild");
+connectCampaign('Emergency Obsidional Warrant','The Carrow Republic','House Castellane');
+connectCampaign('Port Vendrel','The Exchange','Free Row','The Long Quay');
+connectCampaign('Shipping lanes and the Confederation','Trade Confederation','The Table');
+connectCampaign('Trade Confederation','The Table');
+for(const house of ['Castellane','Orsolo','Dacosta','Lucente','Garrone','Delcanto','Alvarenga']){
+  connectCampaign('House '+house,'Shipping lanes and the Confederation');
+}
+connectCampaign('House Lucente','Aurelio Lucente');
+connectCampaign('House Garrone','Ettore Garrone','The Carrow Republic');
+connectCampaign('House Delcanto','Lady Corinna Delcanto');
+connectCampaign('House Alvarenga','Admiral Dario Alvarenga','Cartolia (southwest)','The Tribes of Thessar (south, beyond Eolas)');
+connectCampaign('Cartolia (southwest)','Free State of Vendrel');
+connectCampaign('The Tribes of Thessar (south, beyond Eolas)','The six gods','Isle of Eolass');
+connectCampaign('The Lectors','Adepts');
+connectCampaign('Isle of Eolass','The six gods');
 
 // Store edits separately from the campaign and use the original IDs for backlinks.
 function playerEntries() { return (current().worldEntries || []).filter(e=>!worldById.has(e.id)); }
@@ -2653,10 +2710,16 @@ function removeEdges(id) {
   if (c.worldConnections) c.worldConnections=c.worldConnections.filter(pair=>!pair.includes(id));
 }
 function noteEdges(note) {
-  return [...(note.links || []),...manualPeers('note-'+note.id)];
+  const id='note-'+note.id;
+  const incoming=(current().worldEntries || []).filter(entry=>entry.links?.includes(id)).map(entry=>entry.id);
+  for(const other of worldNotes()) if(other.links?.includes(id)) incoming.push('note-'+other.id);
+  return [...new Set([...(note.links || []).map(link=>legacySubjects[link] || link),...manualPeers(id),...incoming])];
 }
 function connected(a,b) {
-  return a.parent===b.id || b.parent===a.id || a.links?.includes(b.id) || b.links?.includes(a.id) || manualPeers(a.id).includes(b.id);
+  if (a.id===b.id) return false;
+  const linksTo=(item,id)=>item.links?.some(link=>(legacySubjects[link] || link)===id);
+  return a.parent===b.id || b.parent===a.id || campaignEdges.get(a.id)?.has(b.id) ||
+    linksTo(a,b.id) || linksTo(b,a.id) || manualPeers(a.id).includes(b.id);
 }
 let graphCenter='', heldNode=null, press=null;
 function changeEdge(id,remove=false) {
@@ -2737,9 +2800,9 @@ function neighbours(entry) {
   const rank=t=>manual.includes(t.id) ? manual.indexOf(t.id) : manual.length + Number(!t.edited);
   return entries.filter(t=>connected(entry,t)).sort((a,b)=>rank(a)-rank(b) || a.name.localeCompare(b.name));
 }
-function entryConnections(entry) {
+function entryConnections(entry,showName=false) {
   const peers=neighbours(entry);
-  return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} Connections · ${peers.length}</button>`;
+  return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} ${showName ? esc(entry.name)+' · ' : ''}Connections · ${peers.length}</button>`;
 }
 let graphTypes=[];
 function graphFilters(counts,total) {
@@ -2826,6 +2889,7 @@ function layoutGraph(center,peers,entries,previous,angle){
   }
   nodes.forEach((a,i)=>{
     for(const b of nodes.slice(i+1)){
+      if(a.role==='secondary' && b.role==='secondary') continue;
       if(!connected(a.item,b.item)) continue;
       const kind=a.role==='secondary'||b.role==='secondary'?'indirect':
         b===origin ? (a.role==='previous'?'return':'spoke') : 'cross';
@@ -3182,7 +3246,11 @@ function worldArticle(entry) {
     marked = true;
     return `<mark class="place-match">${esc(name)}</mark>${shortcut}`;
   }
-  const item = placeRegion(entry) || entry;
+  const region = placeRegion(entry);
+  // Edited guides may no longer contain the passage for a local site.
+  const inGuide = region && (entry.map || lorePassages(region).some(([,line])=>
+    line.toLowerCase().includes(entry.name.toLowerCase())));
+  const item = inGuide ? region : entry;
   const sites = item.type === 'Place' ? allEntries().filter(site=>site.type==='Place' && site.parent===item.id && !site.edited) : [];
   const topics = item.guide?.topics || [];
   const mapped = sites.filter(site=>site.map);
@@ -3200,6 +3268,13 @@ function worldArticle(entry) {
     const end = start + entry.name.length;
     return esc(line.slice(0,start)) + highlight(line.slice(start,end)) + esc(line.slice(end));
   }
+  function topicLine(line,key) {
+    const text=passage(line,key);
+    if(item.edited) return '<p>'+text+'</p>';
+    if(['The conquest.','The end.','The Ironsworn.'].includes(line)) return '<h4>'+text+'</h4>';
+    const label=line.match(/^(?:[123]\. [^.]+\.|House [^:]+:|The [^:]{1,32}:|The Order\.|Naming\.|Places\.|Pressure:)/)?.[0];
+    return '<p>'+(label && text.startsWith(esc(label)) ? '<strong>'+esc(label)+'</strong>'+text.slice(esc(label).length) : text)+'</p>';
+  }
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
@@ -3213,13 +3288,13 @@ function worldArticle(entry) {
       ${topics.length ? `<nav class="place-jumps" aria-label="Jump to heading">
         ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
-      ${entryConnections(entry)}
+      ${entryConnections(entry,item!==entry)}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
         <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
       </article>` : ''}
       ${(item.guide?.topics || []).map(([name,lines],i)=>`<article class="region-topic" id="topic-${i}" tabindex="-1">
-        <h3>${passage(name,'topic-'+i)}</h3>${lines.map((line,j)=>`<p>${passage(line,i+'-'+j)}</p>`).join('')}</article>`).join('')}
+        <h3>${passage(name,'topic-'+i)}</h3>${lines.map((line,j)=>topicLine(line,i+'-'+j)).join('')}</article>`).join('')}
       ${item.map ? `<button class="btn" data-action="atlas-open" data-id="${item.map}">Open map ${ico('atlas')}</button>` : ''}
     </section>`;
 }

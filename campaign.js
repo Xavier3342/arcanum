@@ -7,7 +7,7 @@ window.ARCANUM_CAMPAIGN = [
         "Kingdom of Aldermark",
         "The continent’s bread-basket, a patchwork of feudal lords bound by oaths and old rivalries. Its power has no fixed center, and the seat of the crown moves with whoever is strongest. Its farms feed half the continent, and its lords are proud, practical, and quick to take offense.",
         {
-          "name": "Kingdoms of Aldermark",
+          "name": "Kingdom of Aldermark",
           "topics": [
             [
               "Government",
@@ -25,7 +25,7 @@ window.ARCANUM_CAMPAIGN = [
             [
               "Law-Oaths",
               [
-                "Aldermark nobles hold honour in the highest virtue. Oaths do the work of law. A lord's authority is whatever he has sworn and been sworn.",
+                "Aldermark nobles hold honour as their highest virtue. Oaths do the work of law. A lord's authority is whatever he has sworn and been sworn.",
                 "Oath-keeping is a legal and moral standard. A sworn word is binding, and breaking one is a crime against everyone who relied on it.",
                 "Oaths are spoken in public, witnessed, and often sworn over bread, iron, or soil.",
                 "Oathbreakers lose standing, not just property. They are \"unsworn\": no one is bound to them, and no one need honor an oath made to them.",
@@ -78,15 +78,15 @@ window.ARCANUM_CAMPAIGN = [
               "Recent History",
               [
                 "The conquest.",
-                "Osric Vane rose to prominence in Aldermark and forced the feudal lords under a single banner. Many joined willingly, but Lords who refused were broken.",
+                "Osric Vane rose to prominence in Aldermark and forced the feudal lords under a single banner. Many joined willingly, but lords who refused were broken.",
                 "Conquered lords were given a choice: swear an oath of fealty or die. In a land that runs on law-oaths, that gave his rule a legal form, and it is why those oaths are now disputed.",
                 "He took the title Lord Paramount and ruled most of the Kingdom. Only a handful of holdout dukes, led in spirit by Duke Baldric Ashgrove, never gave him their oath.",
                 "Carrow, Vendrel, and those holdout dukes formed an alliance against him, and the war grew bloody.",
                 "The end.",
-                "During the campaign pushing deep into the The Carrow Republic, the Harrowing struck the center of the continent and killed everyone in the region.",
+                "During the campaign pushing deep into the Carrow Republic, the Harrowing struck the center of the continent and killed everyone in the region.",
                 "Vane and everyone else who was in the Harrow when it appeared were never found. Whether he is dead, hiding, or still pulling strings is open.",
                 "The Ironsworn.",
-                "They are Vane's remnant: lords and officers who are still loyal to him or still hold the titles he gave them. They refuse to surrender those titles.",
+                "The Ironsworn are Vane's remnant: lords and officers who are still loyal to him or still hold the titles he gave them. They refuse to surrender those titles.",
                 "They hold many of the oaths Vane forced, but most lords consider those oaths void.",
                 "Marshal Hadrian Crake, Vane's old general, leads them from Greywatch, the northern border town nearest the Harrow."
               ]
@@ -115,7 +115,7 @@ window.ARCANUM_CAMPAIGN = [
               [
                 "Industrious, litigious, and loud. Competence and contracts matter more than birth. Pride in invention, and a habit of regulating everything. Public opinion matters, so scandal is a weapon.",
                 "Naming. Trade-and-Germanic English: Hallam, Tanner, Brooke, Corin, Elspeth, Marek. Many surnames are old guild trades (Cooper, Fuller, Wainwright). People are often introduced with their guild.",
-                "Places. Carrowgate, the capital and great foundry-city"
+                "Places. Carrowgate, the capital and great foundry-city."
               ]
             ],
             [
@@ -123,7 +123,7 @@ window.ARCANUM_CAMPAIGN = [
               [
                 "The Ironwrights: smiths and engineers.",
                 "The Cartographers' Union: surveyors and mapmakers; hold the best maps of the Marrow's edge.",
-                "The Mason's Guild: Stone work and infrastructure",
+                "The Mason's Guild: stonework and infrastructure.",
                 "Attitude to the Marrow. Eager. Marrow items are the exotic materials the Republic always lacked, and a way out of dependence on Vendrel's trade lanes. The government licenses expeditions and taxes returns, while the guilds fight over who gets licenses."
               ]
             ],
@@ -148,7 +148,7 @@ window.ARCANUM_CAMPAIGN = [
             [
               "The Leader",
               [
-                "The lost leader. The Republic's previous head of government was lost in the Harrowing. The new prime minister: Prime Minister Edmund Hallam, was appointed and considered a compromise choice."
+                "The Republic's previous head of government was lost in the Harrowing. Prime Minister Edmund Hallam was appointed as a compromise choice."
               ]
             ]
           ]
@@ -158,7 +158,7 @@ window.ARCANUM_CAMPAIGN = [
         "Free State of Vendrel",
         "The youngest of the great powers, a merchant state at the crossroads of every trade route. A handful of Major Houses sit on its ruling Table, while free merchants chase fortune beneath them. Vendrel’s rule is simple: everything has a price, and a contract kept is the highest virtue.",
         {
-          "name": "The Free States of Vendrel",
+          "name": "Free State of Vendrel",
           "topics": [
             [
               "Government",
@@ -169,16 +169,16 @@ window.ARCANUM_CAMPAIGN = [
             [
               "Culture",
               [
-                "Cosmopolitan, polished, and transactional. Everything has a price, and a reputation for honoring contracts is the highest virtue. along with the republic, Vendrel shook off the chains of monarchy and established its own identity. Public displays of wealth are expected; displays of loyalty are optional."
+                "Cosmopolitan, polished, and transactional. Everything has a price, and a reputation for honoring contracts is the highest virtue. Along with the republic, Vendrel shook off the chains of monarchy and established its own identity. Public displays of wealth are expected; displays of loyalty are optional."
               ]
             ],
             [
               "Major Houses (examples)",
               [
-                "House Castellane: banking and credit..",
+                "House Castellane: banking and credit.",
                 "House Orsolo: insurance and commodity futures.",
                 "House Dacosta: arms, supply, and mercenary contracting.",
-                "House Lucente, the Lamp House: led by Aurelio Lucente, a showman-inventor Water-wheel power, early power transmission, and workshop districts full of prototypes; his machines and imported parts travel on Lucente Lines. He leads the experiments on Marrow-touched items and is the House most likely to unleash something. Brilliant and bad with money, so the banking Houses fund him and quietly copy him.",
+                "House Lucente, the Lamp House: led by Aurelio Lucente, a showman-inventor. Water-wheel power, early power transmission, and workshop districts full of prototypes; his machines and imported parts travel on Lucente Lines. He leads the experiments on Marrow-touched items and is the House most likely to unleash something. Brilliant and bad with money, so the banking Houses fund him and quietly copy him.",
                 "House Garrone, the Foundry House: led by Ettore Garrone, with a focus on manufacturing. Mass-produced goods, standard parts, wagon and machine works, and company towns; Garrone Freight carries them. His cheap goods are what undercut Carrow's guilds, and he wants to manufacture Marrow items at scale.",
                 "House Delcanto, the Stage House: led by Lady Corinna Delcanto. Theaters, publishing, concert halls, and the bardic colleges, carried by Delcanto Packet Lines. She also controls much of the news and rumors, so she shapes fashion, opinion, and the stories people tell about the Marrow. The nations are culturally divided over music, and the details are still to be decided.",
                 "House Alvarenga, the Compass House: led by Admiral Dario Alvarenga, a shipbuilder and explorer. Shipyards and exploration charters; most of the fortune comes from exotic goods from Cartolia and Thessar, carried by Alvarenga Argosies. Marrow items are a new market for him."
@@ -196,7 +196,7 @@ window.ARCANUM_CAMPAIGN = [
             [
               "Places",
               [
-                "Port Vendrel, the capital and the Exchange. The Long Quay, the harbor district. Free Row, the street of independent merchants, where new ventures start."
+                "Port Vendrel, the capital and home of the Exchange.\nThe Long Quay, the harbor district.\nFree Row, the street of independent merchants, where new ventures start."
               ]
             ]
           ]
@@ -204,9 +204,9 @@ window.ARCANUM_CAMPAIGN = [
       ],
       [
         "Isle of Eolass",
-        "A small, neutral island ruled by an order of mages. It is believed they are the children of the Ishara and Selvane since only those born of this isle have magic in their blood. Their Adepts serve every court on the continent as advisors, physicians, and court mages. They take a neutral stance in conflicts on the mainland to avoid the disasters their ancestors caused when mages went to war.",
+        "A small, neutral island ruled by an order of mages. It is believed they are the children of Ishara and Selvane since only those born of this isle have magic in their blood. Their Adepts serve every court on the continent as advisors, physicians, and court mages. They take a neutral stance in conflicts on the mainland to avoid the disasters their ancestors caused when mages went to war.",
         {
-          "name": "Isle of Oelas",
+          "name": "Isle of Eolass",
           "topics": [
             [
               "Government",
@@ -227,15 +227,15 @@ window.ARCANUM_CAMPAIGN = [
   },
   {
     "title": "Lands Across the Sea",
-    "intro": "Two lands lie beyond the continent. While they trade the continent, both keep their distance and don't take part in continental politics.",
+    "intro": "Two lands lie beyond the continent. While they trade with the continent, both keep their distance and don't take part in continental politics.",
     "entries": [
       [
         "Cartolia (southwest)",
-        "A seafaring land to the southwest. Many Cartolians are traders, fishermen, and pirates, often in the same family. Cartolia trades with Vendrel and raids whoever is weak. they follow a clan system and are often at odds with deep familial rivalries. The clans usually go their own ways and have their own internal conflicts. Kings arise only occasionally, when the clans can unite. Cartolia tends not to involve itself on the continent beyond limited trade and piracy. While some consider them barbarians, they actually have a much deeper tradition and knowledge of Alchemy."
+        "A seafaring land to the southwest. Many Cartolians are traders, fishermen, and pirates, often in the same family. Cartolia trades with Vendrel and raids whoever is weak.\n\nThey follow a clan system and are often at odds with deep familial rivalries. The clans usually go their own ways and have their own internal conflicts. Kings arise only occasionally, when the clans can unite. Cartolia tends not to involve itself on the continent beyond limited trade and piracy. While some consider them barbarians, they actually have a much deeper tradition and knowledge of Alchemy."
       ],
       [
         "The Tribes of Thessar (south, beyond Eolas)",
-        "A collection of tribes to the south, beyond Eolas. Faith. The Thessar worship the six under their own names, which they consider much older than the continent's. Their interpretation of the gods is more human: they are divine, but they share human drives and behaviour. Many on the continent consider them entirely different gods. Passions are embraced in Thessar. They have a fierce local identity. Each tribe's main city, is its own small world. A league and shared festivals unite them. The tribes gather for games, a sacred truce, and a council with little power. They have sacred oracles and mystery cults."
+        "A collection of tribes to the south, beyond Eolas.\n\nThe Thessar worship the six under their own names, which they consider much older than the continent's. Their interpretation of the gods is more human: they are divine, but they share human drives and behaviour. Many on the continent consider them entirely different gods. Passions are embraced in Thessar.\n\nThey have a fierce local identity. Each tribe's main city is its own small world. A league and shared festivals unite them. The tribes gather for games, a sacred truce, and a council with little power. They have sacred oracles and mystery cults."
       ]
     ]
   },
@@ -269,7 +269,7 @@ window.ARCANUM_CAMPAIGN = [
       ],
       [
         "Two years ago (1 AH)",
-        "A fragile ceasefire holds. Rescue expeditions into the harrow revealed an alien landscape. The animals appear warped and aggressive and the plants are twisted and changed. There are no signs of any human remains. However, materials and items brought back from the Harrow appear to retain certain magical properties."
+        "A fragile ceasefire holds. Rescue expeditions into the Harrow revealed an alien landscape. The animals appear warped and aggressive and the plants are twisted and changed. There are no signs of any human remains. However, materials and items brought back from the Harrow appear to retain certain magical properties."
       ],
       [
         "Last year (2 AH)",

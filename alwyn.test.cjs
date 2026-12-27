@@ -34,7 +34,7 @@ function openApp(saved = null, random = Math.random) {
   for (const file of ['./rules-data.js', './reference-data.js', './campaign.js', './word2vec.js']) {
     vm.runInNewContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
   }
-  vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported, mountGraph, graphRing, graphState:()=>({layout:graphLayout,camera:graphCamera})}; })();'), context);
+  vm.runInNewContext(app.replace(/\}\)\(\);\s*$/, 'window.test = {fresh, normalizeImported, allEntries, mountGraph, graphRing, graphState:()=>({layout:graphLayout,camera:graphCamera})}; })();'), context);
   return {
     ...window.test,
     simulateFullscreen(lock) {
@@ -2548,6 +2548,60 @@ test('removed map placeholders stay out of the directory and mentions',()=>{
   assert.match(options,/Northgate/);
 });
 
+test('all campaign entries open with content and matching bidirectional graph edges',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  const entries=app.allEntries();
+  const ids=new Set(entries.map(e=>e.id));
+  assert.equal(ids.size,entries.length);
+  assert.equal(entries.filter(e=>e.heading).length,16);
+  const links=new Map();
+  for(const e of entries){
+    assert.ok(e.body.trim(),e.name);
+    if(e.parent) assert.ok(ids.has(e.parent),e.name);
+    app.click('lore-go',{id:e.id});
+    assert.ok(app.screen().includes('data-action="graph" data-id="'+e.id+'"'),e.name);
+    assert.doesNotMatch(app.screen(),/>undefined<|\[object Object\]|into the The Carrow|credit\.\./);
+    for(const [i] of (e.guide?.topics||[]).entries()){
+      assert.ok(app.screen().includes('id="topic-'+i+'"'),e.name);
+    }
+    app.click('graph',{id:e.id});
+    const {origin,nodes,edges}=app.graphState().layout;
+    assert.equal(origin.item.id,e.id);
+    assert.equal(new Set(nodes.map(n=>n.item.id)).size,nodes.length);
+    const direct=nodes.filter(n=>n.role==='direct');
+    assert.ok(direct.length,e.name);
+    assert.equal(edges.filter(edge=>edge.kind==='spoke').length,direct.length);
+    links.set(e.name,new Set(direct.map(n=>n.item.name)));
+    for(const [i,a] of nodes.entries())for(const b of nodes.slice(i+1)){
+      assert.ok(Math.abs(a.x-b.x)>=132 || Math.abs(a.y-b.y)>=78,e.name);
+    }
+  }
+  for(const [source,targets] of links)for(const target of targets){
+    assert.notEqual(source,target);
+    assert.ok(links.get(target)?.has(source),source+' / '+target);
+  }
+  for(const [source,target] of [['House Lucente','Aurelio Lucente'],['Greywatch','Marshal Hadrian Crake'],
+    ['Emergency Obsidional Warrant','House Castellane'],['The Harrowfall','Osric Vane'],
+    ['The gold rush','The Covenant of the One'],['The Northreach','Unrest in the Northreach']]){
+    assert.ok(links.get(source).has(target),source);
+  }
+});
+
+test('subject excerpts stay focused and older note links survive in the graph',()=>{
+  const state=bardApp().state();
+  state.characters[0].worldNotes=[{id:'old',title:'Report',body:'',links:['subject-the-harrowfall']}];
+  const app=openApp(state);
+  const body=name=>app.allEntries().find(e=>e.name===name).body;
+  assert.match(body('The Ironsworn'),/Marshal Hadrian Crake/);
+  assert.doesNotMatch(body('The Ironsworn'),/rose to prominence/);
+  assert.match(body('The Order'),/registry of oaths/);
+  assert.doesNotMatch(body('Lowlands'),/Heavy cavalry/);
+  assert.doesNotMatch(body('Free Row'),/Long Quay/);
+  app.click('graph',{id:'note-old'});
+  assert.ok(app.graphState().layout.nodes.some(n=>n.role==='direct' && n.item.name==='The Harrowfall'));
+});
+
 test('The Five Powers connects to every realm in both directions, including edited Aldermark',()=>{
   const saved=bardApp().state();
   saved.characters[0].worldEntries=[{id:'kingdom-of-aldermark',name:'Aldermark',type:'Place',body:'Updated',links:[]}];
@@ -2580,21 +2634,22 @@ test('graph filters combine categories on one canvas and survive navigation',()=
   filter('Person');
   assert.deepEqual(types(),['Info','Info','Info','Info','Info','Info','Place']);
   filter('');
-  assert.equal(types().length,20);
+  assert.equal(app.graphState().layout.nodes.filter(n=>n.role==='direct').length,19);
   filter('Person');
   app.click('graph-explore',{id:'subject-osric-vane'});
   assert.match(html(),/data-role="previous"[^>]*data-id="kingdom-of-aldermark"/);
-  assert.doesNotMatch(html(),/graph-filters/);
+  assert.match(html(),/graph-filters/);
   app.click('graph-back');
   assert.deepEqual(types(),['Person','Person','Person','Place']);
 });
 
-test('graph keeps context at a leaf, supports breadcrumb jumps and draws cross-links',()=>{
+test('graph keeps context at a border town, supports breadcrumb jumps and draws cross-links',()=>{
   const app=bardApp(),id='kingdom-of-aldermark';
   app.click('graph',{id});
   app.click('graph-explore',{id:'subject-greywatch'});
   const {nodes,edges}=app.graphState().layout;
-  assert.equal(nodes.filter(n=>n.role==='secondary').length,14);
+  assert.ok(nodes.some(n=>n.role==='secondary' && n.item.id==='subject-osric-vane'));
+  assert.ok(nodes.some(n=>n.role==='direct' && n.item.name==='The Ironsworn'));
   assert.equal(edges.filter(e=>e.kind==='return').length,1);
   assert.equal(new Set(nodes.map(n=>n.item.id)).size,nodes.length);
   app.click('graph-explore',{id:'subject-osric-vane'});

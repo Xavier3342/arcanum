@@ -1018,7 +1018,7 @@ html { -webkit-tap-highlight-color: transparent; }
 @media(max-width:355px) { .world-types { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
 .place-jumps { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
-.place-jumps .btn { min-height:36px; color:var(--accent); }
+.place-jumps .btn { max-width:100%;white-space:normal;overflow-wrap:anywhere;min-height:36px; color:var(--accent); }
 .place-match { color:var(--accent); background:var(--accent-glow); border-radius:4px; font-weight:700; }
 .region-topic p + [data-action="atlas-open"] { margin-top:12px; }
 
@@ -1297,3 +1297,8 @@ button[data-roll-charge][data-beat] {
   button[data-roll-charge][data-charge] { transform:none; filter:none; box-shadow:0 0 8px var(--accent); }
   button[data-roll-charge][data-charge="full"] { outline:2px solid var(--fade); }
 }
+
+.region-guide .region-topic h4 {margin:16px 0 5px;font-size:15px;color:var(--text)}
+.region-guide .region-topic h3 + h4 {margin-top:6px}
+.region-guide :is(h2,h3,h4,p,.graph-open) {overflow-wrap:anywhere}
+.region-guide .graph-open {max-width:100%;white-space:normal}
