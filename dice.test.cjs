@@ -7,6 +7,8 @@ function overlay(){
   let frame,timer,canvas,reduced=false;
   const faces=[];
   const ctx=new Proxy({globalAlpha:1,createLinearGradient:()=>({addColorStop(){}}),
+    createRadialGradient:()=>({addColorStop(){}}),getImageData:()=>({data:[255,180,130,255]}),
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     measureText:()=>({width:100}),fillText(text){faces.push(text)}},
     {get:(obj,key)=>obj[key]??(()=>{})});
   const env={performance:{now:()=>0},innerWidth:390,innerHeight:844,devicePixelRatio:2,
@@ -16,8 +18,8 @@ function overlay(){
       body:{append(el){canvas=el}}},
     requestAnimationFrame(fn){frame=fn},cancelAnimationFrame(){frame=null},
     setTimeout(fn,delay){timer={fn,delay}},clearTimeout(){timer=null}};
-  vm.runInNewContext(source.replace('window.animateDice=', 'window.mesh=polyhedron;window.animateDice='),env);
-  return {roll:env.window.animateDice,mesh:env.window.mesh,paint:ms=>frame(ms),faces,
+  vm.runInNewContext(source.replace('window.animateDice=', 'window.mesh=polyhedron;window.layout=(count,w,h,seed)=>landing(count,w,h,variation(seed));window.animateDice='),env);
+  return {roll:env.window.animateDice,mesh:env.window.mesh,layout:env.window.layout,paint:ms=>frame(ms),faces,
     timer:()=>timer,canvas:()=>canvas,reduce:()=>{reduced=true}};
 }
 test('standard dice have a distinct face for each possible value',()=>{
@@ -34,7 +36,8 @@ test('overlay passes through taps, holds, fades, cleans up and respects reduced 
   assert.match(app.canvas().style.cssText,/pointer-events:none/);
   app.paint(150);
   app.paint(900);
-  assert.ok(app.faces.includes('2d6 + 2  =  9'));
+  assert.ok(app.faces.includes('3') && app.faces.includes('4'));
+  assert.ok(app.faces.every(label=>/^\d+$/.test(label)));
   assert.equal(app.timer().delay,1992);
   app.timer().fn();
   app.paint(3050);
@@ -50,4 +53,22 @@ test('overlay passes through taps, holds, fades, cleans up and respects reduced 
   app.reduce();
   app.roll(roll);
   assert.equal(app.canvas(),null);
+});
+test('landings vary without overlapping or leaving the viewport',()=>{
+  const {layout}=overlay();
+  for(const [w,h] of [[320,640],[390,844],[844,390],[1280,800]]){
+    const positions=new Set();
+    for(let seed=0;seed<50;seed++){
+      for(const count of [1,2,3,5,10,20,40]){
+        const {centers,gap}=layout(count,w,h,seed);
+        const r=gap*.44;
+        if(count===2) positions.add(centers[0].map(Math.round).join(','));
+        centers.forEach(([x,y],i)=>{
+          assert.ok(x>=r && x<=w-r && y>=r && y<=h-r);
+          for(const [a,b] of centers.slice(0,i)) assert.ok(Math.hypot(a-x,b-y)>=2*r);
+        });
+      }
+    }
+    assert.ok(positions.size>40);
+  }
 });
