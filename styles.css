@@ -1201,21 +1201,9 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 .graph-filters button[aria-pressed="true"] {color:var(--accent);background:var(--accent-glow);border-color:var(--accent)}
 .graph-view:has(.graph-filters) .node-map {height:clamp(315px,41dvh,410px)}
 
-/* Anchor both rollers and keep move descriptions inside the available space. */
+/* Let both rollers grow downward from the same top edge. */
 .modal:is([data-view="quick-roll"],[data-view="reference-roll"]) { align-self: flex-start; }
-.modal[data-view="reference-roll"] { height: min(680px, 88dvh, 100%); }
-.modal[data-view="reference-roll"] #modal-content { flex: 1; scrollbar-gutter: stable; }
-.modal[data-view="reference-roll"] .reference-roll-form {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-.modal[data-view="reference-roll"] .reference-roll-form > * { flex: none; }
-.modal[data-view="reference-roll"] #reference-roll-outcome {
-  flex: 0 1 auto;
-  min-height: min(110px, 25%);
-  overflow-y: auto;
-}
+.modal[data-view="reference-roll"] #modal-content { scrollbar-gutter: stable; }
 /* Reserve the same total and dice rows before the first roll. */
 .play-roll-card .dice-result-panel:not(:has(.dice-result))::before {
   content: "";
