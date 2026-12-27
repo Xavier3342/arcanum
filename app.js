@@ -2946,7 +2946,7 @@ function openGraph(id,types=[],mode='start',saved=null){
   const controls=(action,label,icon)=>`<button class="icon-btn" data-action="graph-${action}" aria-label="${label}" title="${label}">${ico(icon)}</button>`;
   modal('Connections',`<div class="graph-view">
     <div class="graph-bar">
-      <button class="icon-btn graph-back" data-action="graph-back" aria-label="Back to previous node" ${graphTrail.length?'':'disabled'}>${ico('arrow')}</button>
+      <button class="icon-btn graph-back" data-action="graph-back" aria-label="${previous ? 'Back to '+esc(graphTrail.at(-1).name) : 'Back to previous node'}" ${graphTrail.length?'':'disabled'}>${ico('arrow')}</button>
       <nav class="graph-trail" aria-label="Exploration history">${trail}<strong aria-current="location">${esc(center.name)}</strong></nav>
       <div id="graph-tools"><button class="btn" aria-label="Add connection" data-action="graph-add">${ico('plus')} Add<span> connection</span></button></div>
     </div>
@@ -2955,7 +2955,7 @@ function openGraph(id,types=[],mode='start',saved=null){
       <div class="graph-viewport" aria-label="Connection map" tabindex="0">
         <div class="node-map"><svg aria-hidden="true" width="1" height="1">${layout.edges.map(({kind,a,b})=>
           `<line class="${kind}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`).join('')}</svg>
-          ${layout.nodes.map(({item,x,y,role})=>`<button class="graph-node" data-role="${role}" style="left:${x}px;top:${y}px" data-action="${role==='center'?'lore-go':'graph-explore'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)} · ${esc(item.type)}${role==='center'?' · Open':role==='previous'?' · Back':''}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span></button>`).join('')}
+          ${layout.nodes.map(({item,x,y,role})=>`<button class="graph-node" data-role="${role}" style="left:${x}px;top:${y}px" data-action="${role==='center'?'lore-go':'graph-explore'}" data-id="${esc(item.id)}" aria-label="${esc(item.name)} · ${esc(item.type)}${role==='center'?' · Open':item.id===previous?' · Back':''}"><small>${esc(item.type)}</small><span>${esc(item.name)}</span>${item.id===previous ? ico('arrow','graph-return-badge') : ''}</button>`).join('')}
         </div>
       </div>
       <section id="node-preview" aria-live="polite" hidden></section>

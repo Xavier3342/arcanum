@@ -2616,6 +2616,19 @@ test('The Five Powers connects to every realm in both directions, including edit
   }
 });
 
+test('the return arrow marks only the previous node and follows Back',()=>{
+  const app=bardApp(), html=()=>app.element('modal-content').innerHTML;
+  app.click('graph',{id:'subject-the-harrow'});
+  assert.doesNotMatch(html(),/graph-return-badge/);
+  app.click('graph-explore',{id:'kingdom-of-aldermark'});
+  assert.match(html(),/aria-label="Back to The Harrow"/);
+  assert.equal(html().match(/graph-return-badge/g).length,1);
+  assert.match(html(),/<span>The Harrow<\/span><svg class="graph-return-badge"/);
+  app.click('graph-explore',{id:'subject-the-harrow'});
+  assert.doesNotMatch(html(),/graph-return-badge/);
+  assert.equal(app.graphState().layout.origin.item.name,'The Harrow');
+});
+
 test('graph filters combine categories on one canvas and survive navigation',()=>{
   const app=bardApp(),id='kingdom-of-aldermark';
   const html=()=>app.element('modal-content').innerHTML;
