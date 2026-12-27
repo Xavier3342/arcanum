@@ -1702,6 +1702,7 @@ function updateReferenceRoll(form, roll = false) {
     const outcome = document.getElementById(`${prefix}-outcome`);
     outcome.innerHTML = result ? moveOutcome(referenceById.get(form.dataset.id), result.total) : '';
     outcome.hidden = !outcome.innerHTML;
+    outcome.scrollTop = 0;
     const quickPopup = document.getElementById('modal').dataset.view === 'quick-roll';
     if (onPage || quickPopup) {
       sharedRollFields = Object.fromEntries(data);

@@ -793,22 +793,22 @@ html { -webkit-tap-highlight-color: transparent; }
 .palette-sample i:nth-child(2) { background:var(--accent); }
 .palette-sample i:last-child { background:var(--fade); }
 
-.modal[data-view="quick-roll"], .modal[data-view="attribute-roll"] {
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"],[data-view="attribute-roll"]) {
   width: min(100%, 470px); padding: clamp(18px, 5vw, 26px);
 }
-.modal[data-view="quick-roll"] .modal-head, .modal[data-view="attribute-roll"] .modal-head { margin-bottom: 18px; }
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"]) .modal-head, .modal[data-view="attribute-roll"] .modal-head { margin-bottom: 18px; }
 .modal[data-view="quick-roll"] .roller-nav { margin-bottom: 18px; }
-.modal:is([data-view="quick-roll"],[data-view="attribute-roll"]) :is(.reference-roll-form,.play-roll-card,.damage-roller,.quick-dice-form) { gap: 16px; }
-.modal:is([data-view="quick-roll"],[data-view="attribute-roll"]) .dice-result-panel {
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"],[data-view="attribute-roll"]) :is(.reference-roll-form,.play-roll-card,.damage-roller,.quick-dice-form) { gap: 16px; }
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"],[data-view="attribute-roll"]) .dice-result-panel {
   padding: 18px 12px; gap: 10px; min-height: 64px; align-content: center;
 }
-.modal[data-view="quick-roll"] :is(.dice-controls,.reference-roll-form .field-grid) { gap: 12px; }
-.modal[data-view="quick-roll"] .field-label { margin-bottom: 8px; }
-.modal:is([data-view="quick-roll"],[data-view="attribute-roll"]) button[type="submit"] { min-height: 48px; }
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"]) :is(.dice-controls,.reference-roll-form .field-grid) { gap: 12px; }
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"]) .field-label { margin-bottom: 8px; }
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"],[data-view="attribute-roll"]) button[type="submit"] { min-height: 48px; }
 @media (max-width: 360px), (max-height: 620px) {
-  .modal[data-view="quick-roll"] { padding: 16px; }
-  .modal[data-view="quick-roll"] :is(.dice-controls,.reference-roll-form .field-grid) { gap: 8px; }
-  .modal[data-view="quick-roll"] :is(.reference-roll-form,.play-roll-card,.damage-roller,.quick-dice-form) { gap: 12px; }
+  .modal:is([data-view="quick-roll"],[data-view="reference-roll"]) { padding: 16px; }
+  .modal:is([data-view="quick-roll"],[data-view="reference-roll"]) :is(.dice-controls,.reference-roll-form .field-grid) { gap: 8px; }
+  .modal:is([data-view="quick-roll"],[data-view="reference-roll"]) :is(.reference-roll-form,.play-roll-card,.damage-roller,.quick-dice-form) { gap: 12px; }
 }
 
 /* Journal · Struggle */
@@ -1201,15 +1201,29 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 .graph-filters button[aria-pressed="true"] {color:var(--accent);background:var(--accent-glow);border-color:var(--accent)}
 .graph-view:has(.graph-filters) .node-map {height:clamp(315px,41dvh,410px)}
 
-/* Keep the quick roller anchored as the outcome text changes height. */
-.modal[data-view="quick-roll"] { align-self: flex-start; }
+/* Anchor both rollers and keep move descriptions inside the available space. */
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"]) { align-self: flex-start; }
+.modal[data-view="reference-roll"] { height: min(680px, 88dvh, 100%); }
+.modal[data-view="reference-roll"] #modal-content { flex: 1; scrollbar-gutter: stable; }
+.modal[data-view="reference-roll"] .reference-roll-form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.modal[data-view="reference-roll"] .reference-roll-form > * { flex: none; }
+.modal[data-view="reference-roll"] #reference-roll-outcome {
+  flex: 0 1 auto;
+  min-height: min(110px, 25%);
+  overflow-y: auto;
+}
 /* Reserve the same total and dice rows before the first roll. */
 .play-roll-card .dice-result-panel:not(:has(.dice-result))::before {
   content: "";
   height: calc(clamp(52px, 13vw, 64px) + 31px + 6px);
 }
-.modal[data-view="quick-roll"] .dice-result-panel:not(:has(.dice-result))::before {
+.modal:is([data-view="quick-roll"],[data-view="reference-roll"]) .dice-result-panel:not(:has(.dice-result))::before {
   height: calc(clamp(52px, 13vw, 64px) + 31px + 10px);
+  content: "";
 }
 
 button[data-roll-charge] {
