@@ -2688,7 +2688,7 @@ test('connection-only lines and parent cards stay out of articles, with edges in
   app.click('entry-edit');
   app.submit('world-entry-form',{type:'Person',name:'Test01',body:'A local.\n\n@[Kingdom of Aldermark]'});
   assert.doesNotMatch(app.screen(),/inline-mention|Regional guide/);
-  assert.match(app.screen(),/A local.*Connections · 1/s);
+  assert.match(app.screen(),/aria-label="Connections · 1".*A local/s);
   const entry=app.state().characters[0].worldEntries[0];
   app.click('graph',{id:entry.id});
   assert.match(app.element('modal-content').innerHTML,/Kingdom of Aldermark/);
@@ -2940,7 +2940,7 @@ test('legacy leading links become removable editor connections without prefixing
     refs:[{label:'Kingdom of Aldermark',id:place}],links:[place]}];
   const app=openApp(state);
   app.click('lore-go',{id});
-  assert.match(app.screen(),/this is a test.*Connections · 1/s);
+  assert.match(app.screen(),/aria-label="Connections · 1".*this is a test/s);
   assert.doesNotMatch(app.screen(),/inline-mention|Kingdom of Aldermark this is a test/);
   app.click('entry-edit',{id});
   const editor=app.element('modal-content').innerHTML;
@@ -2958,6 +2958,7 @@ test('Ledger people seed once from debts, search by affiliation and stay separat
   const app=openApp(state);
   app.click('nav',{screen:'ledger'});
   app.click('workspace-section',{section:'people'});
+  assert.match(app.screen(),/data-section="people".*data-section="debts"/s);
   assert.match(app.screen(),/House Lucente.*Celia Marr.*1 debt/s);
   assert.match(app.screen(),/Old contact/);
   assert.doesNotMatch(app.screen(),/Osric Vane/);
@@ -2993,7 +2994,7 @@ test('Ledger adds existing and new People and tracks encyclopedia edits by ID',(
   assert.match(app.screen(),/Mira.*Merchant/s);
   const key=app.allEntries().find(p=>p.name==='Mira').id;
   app.click('lore-go',{id:key});
-  assert.match(app.screen(),/Remove from Ledger/);
+  assert.match(app.screen(),/aria-label="Remove from Ledger"[^>]*aria-pressed="true"><svg/);
   app.click('entry-edit',{id:key});
   app.submit('world-entry-form',{name:'Mira Dawn',type:'Person',body:'First mate'},{id:key});
   const next=openApp(app.state());
@@ -3020,6 +3021,15 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   }
   app.click('ledger-person',{id});
   const html=app.element('modal-content').innerHTML;
+  const checkIcons=markup=>{
+    for(const action of ['graph','lore-go']){
+      const button=markup.split('data-action="'+action+'"')[1].split('</button>')[0];
+      assert.match(button,/aria-label="[^"]+"[^>]*><svg.*<\/svg>$/s);
+    }
+  };
+  checkIcons(html);
+  app.click('debt-open',{id:'test'});
+  checkIcons(app.element('modal-content').innerHTML);
   assert.match(html,/Background.*With Vykk.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
   assert.equal(html.split('Red wax seal').length,2);
   app.click('lore-go',{id});
@@ -3027,4 +3037,44 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   const edited=app.state();
   edited.characters[0].worldEntries[0].body='Procurement agent · Friend';
   assert.equal(openApp(edited).allEntries().find(e=>e.id===id).body,'Procurement agent · Friend');
+});
+
+test('Ledger bookmarks retain live entries and notes independently of the people list',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'ledger'});
+  assert.match(app.screen(),/data-section="people".*data-section="debts".*data-section="bookmarks"/s);
+  const id='subject-osric-vane';
+  app.click('lore-go',{id});
+  assert.match(app.screen(),/data-action="bookmark-toggle"/);
+  app.click('bookmark-toggle',{id});
+  app.click('quick-note',{link:id});
+  app.submit('world-note-form',{title:'Reminder',body:'At noon',['link-'+id]:'on'},{id:''});
+  const note=app.state().characters[0].worldNotes[0];
+  app.click('world-note-open',{id:note.id});
+  assert.match(app.element('modal-content').innerHTML,/data-action="bookmark-toggle"/);
+  app.click('bookmark-toggle',{id:'note-'+note.id});
+  const next=openApp(app.state());
+  next.click('nav',{screen:'ledger'});
+  next.click('workspace-section',{section:'bookmarks'});
+  assert.match(next.screen(),/Reminder.*At noon.*Osric Vane/s);
+  next.click('bookmark-toggle',{id});
+  assert.doesNotMatch(next.screen(),/Osric Vane/);
+  assert.ok(next.allEntries().some(e=>e.id===id));
+  next.click('workspace-section',{section:'people'});
+  assert.doesNotMatch(next.screen(),/Osric Vane/);
+});
+
+test('Ledger comments link to the selected debt and appear in the person history',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.debts=[{id:'cargo',name:'Mira',size:'Big',direction:'owed'}];
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  assert.match(app.screen(),/data-action="quick-note" data-link="debt-cargo"/);
+  app.click('quick-note',{link:'debt-cargo'});
+  assert.match(app.element('modal-content').innerHTML,/name="link-debt-cargo"/);
+  app.submit('world-note-form',{body:'Payment on Friday','link-debt-cargo':'on'},{id:''});
+  app.click('debt-open',{id:'cargo'});
+  assert.match(app.element('modal-content').innerHTML,/Comments · 1.*Payment on Friday/s);
+  app.click('ledger-person',{id:app.state().characters[0].debts[0].personId});
+  assert.match(app.element('modal-content').innerHTML,/Linked notes.*Payment on Friday/s);
 });

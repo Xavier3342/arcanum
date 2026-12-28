@@ -113,6 +113,10 @@ const SYMBOLS={
 'flame':'<path d="M12 22c5 0 8-3.6 8-8 0-3-1-5-4-8-.5 3-2 4-3 5 0-4-1-6-4-9 0 4-4 7-4 12 0 4.4 3 8 7 8Z"/>',
 'arrow':'<path d="M5 12h14m-6-6 6 6-6 6"/>',
 'warning':'<path d="m12 2 10 18H2L12 2Z"/><path d="M12 9v4m0 4h.01"/>',
+'contact-add':'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M17 9h6m-3-3v6"/>',
+'contact-check':'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 9l2 2 5-5"/>',
+'bookmark':'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/>',
+'view-person':'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
 'network':'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M11 8l-5 7m7-7 5 7M8 18h8"/>',
 'comment-add':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-3.5-3.5v7"/>',
 'edit':'<path d="m16 5 3 3M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/>',
@@ -735,7 +739,7 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
-  ledger:[['debts','Debts'],['people','People']],
+  ledger:[['people','People'],['debts','Debts'],['bookmarks','Bookmarks']],
   encyclopedia: [['world','World'],['maps','Maps'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Rules']],
@@ -2326,7 +2330,7 @@ let ledgerQuery='', ledgerBrowsing=false;
 function renderLedger() {
   const section=selectedSection.ledger;
   return '<div class="journal-layout">'+workspacePanel('ledger',section,
-    section==='people' ? ledgerPeople() : ledgerDebts())+'</div>'+workspaceNav('ledger');
+    section==='people' ? ledgerPeople() : section==='bookmarks' ? ledgerBookmarks() : ledgerDebts())+'</div>'+workspaceNav('ledger');
 }
 
 function setKnownPerson(c,id,known) {
@@ -2337,10 +2341,40 @@ function setKnownPerson(c,id,known) {
   c.knownPeople=[...ids];
 }
 
+function contactIcon(action,id,icon,label,pressed){
+  return `<button type="button" class="icon-btn" data-action="${action}" data-id="${esc(id)}"
+    aria-label="${esc(label)}" title="${esc(label)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}>${ico(icon)}</button>`;
+}
 function ledgerMembership(person) {
-  const known=current().knownPeople?.includes(person.id);
-  return `<button class="btn tiny" data-action="ledger-toggle" data-id="${esc(person.id)}"
-    aria-pressed="${!!known}">${known ? 'Remove from Ledger' : ico('plus')+' Add to Ledger'}</button>`;
+  const known=!!current().knownPeople?.includes(person.id);
+  return contactIcon('ledger-toggle',person.id,known?'contact-check':'contact-add',known?'Remove from Ledger':'Add to Ledger',known);
+}
+function viewPerson(person){
+  return contactIcon('lore-go',person.id,'view-person','View '+person.name+' in Encyclopedia');
+}
+
+function bookmarkIds(c=current()){
+  return isVykk(c) && Array.isArray(c.ledgerBookmarks) ? c.ledgerBookmarks : [];
+}
+function bookmarkButton(id){
+  if(!isVykk(current())) return '';
+  const saved=bookmarkIds().includes(id);
+  return contactIcon('bookmark-toggle',id,'bookmark',saved?'Remove bookmark':'Bookmark in Ledger',saved);
+}
+function ledgerBookmarks(){
+  const items=new Map(allEntries().map(item=>[item.id,item]));
+  for(const n of worldNotes()) items.set('note-'+n.id,{type:'Note',name:n.title,body:n.body});
+  const rows=bookmarkIds().filter(id=>items.has(id)).map(id=>{
+    const item=items.get(id);
+    const preview=item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,96);
+    return `<div class="bookmark-row">
+      <button class="ledger-row" data-action="lore-go" data-id="${esc(id)}">
+        <span class="ledger-person"><small class="muted">${esc(item.type)}${item.group?' · '+esc(item.group):''}</small>
+        <strong>${esc(item.name)}</strong>${preview && preview!==item.name ? `<span class="small muted">${esc(preview)}</span>` : ''}</span>
+        ${ico('chevron')}</button>${bookmarkButton(id)}</div>`;
+  });
+  return rows.length ? `<div class="group-list">${rows.join('')}</div>` :
+    '<p class="muted">Tap the bookmark icon on a note or Encyclopedia entry to keep it here.</p>';
 }
 
 function ledgerPeople() {
@@ -2400,8 +2434,8 @@ function ledgerPerson(person) {
   const notes=personNotes(person,debts);
   const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
   modal(person.name,`<div class="block-stack person-history">
-    <div class="person-tools"><strong class="muted">${esc(person.group)}</strong>
-      ${entryConnections(person)} ${linkedNoteButton(person)}</div>
+    <strong class="muted">${esc(person.group)}</strong>
+    <div class="person-tools">${viewPerson(person)}${entryConnections(person)}${linkedNoteButton(person)}${bookmarkButton(person.id)}${ledgerMembership(person)}</div>
     ${person.body ? paragraph(person.body,person) : ''}
     ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
       ${lines.map(line=>paragraph(line,person)).join('')}</section>`).join('')}
@@ -2411,8 +2445,6 @@ function ledgerPerson(person) {
     ${notes.length ? `<section><h3>Linked notes</h3>${notes.map(n=>`<article>
       <button class="person-link" data-action="world-note-open" data-id="${esc(n.id)}">${esc(n.title)} ${ico('chevron')}</button>
       ${paragraph(n.body,n)}</article>`).join('')}</section>` : ''}
-    <div class="person-tools"><button class="btn tiny" data-action="lore-go" data-id="${esc(person.id)}">Open encyclopedia ${ico('chevron')}</button>
-    ${ledgerMembership(person)}</div>
   </div>`);
 }
 
@@ -2563,10 +2595,10 @@ function debtSummary(debt) {
 }
 
 function ledgerRow(debt) {
-  return `<button type="button" class="ledger-row" data-action="debt-open" data-id="${esc(debt.id)}" aria-haspopup="dialog">
+  return `<div class="debt-actions"><button type="button" class="ledger-row" data-action="debt-open" data-id="${esc(debt.id)}" aria-haspopup="dialog">
     ${debtSummary(debt)}${ico('chevron')}
     ${debt.settled ? `<span class="small muted">${debt.direction === 'owe' ? 'I owed' : 'Owed to me'}</span>` : ''}
-  </button>`;
+  </button>${linkedNoteButton(debtNode(debt))}</div>`;
 }
 
 function debtDetails(button) {
@@ -2574,12 +2606,18 @@ function debtDetails(button) {
   if (!debt || !isVykk(current())) return;
   castTrigger = button;
   const person=debt.personId && lookupWorld(debt.personId);
+  const node=debtNode(debt);
+  const comments=worldNotes().filter(note=>noteEdges(note).includes(node.id));
   modal(debtDirection(debt), `<div class="block-stack">
     <div class="ledger-summary">${debtSummary(debt)}</div>
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
-    ${person ? `<button class="btn" data-action="lore-go" data-id="${esc(person.id)}">View ${esc(person.name)} ${ico('chevron')}</button>` : ''}
-    ${entryConnections(debtNode(debt))}
-    <button class="btn btn-wide" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')} Edit debt</button>
+    <div class="person-tools">
+      ${person ? viewPerson(person) : ''}
+      ${entryConnections(node)}
+      ${linkedNoteButton(node)}
+      <button class="btn" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')} Edit debt</button>
+    </div>
+    ${comments.length ? `<section class="group-list"><strong>Comments · ${comments.length}</strong>${comments.map(noteRow).join('')}</section>` : ''}
   </div>`);
   document.getElementById('modal-close').focus?.({preventScroll:true});
 }
@@ -3100,6 +3138,8 @@ function neighbours(entry) {
 }
 function entryConnections(entry,showName=false) {
   const peers=neighbours(entry);
+  if(entry.type==='Person' || entry.type==='Debt')
+    return contactIcon('graph',entry.id,'network','Connections · '+peers.length);
   return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} ${showName ? esc(entry.name)+' · ' : ''}Connections · ${peers.length}</button>`;
 }
 let graphTypes=[];
@@ -3468,7 +3508,7 @@ function worldCard(item, matchedPlace) {
     ${caption ? `<span class="small muted">${esc(caption)}</span>` : ''}</span><span></span>${ico('chevron')}</button>`;
 }
 function linkedNoteButton(item) {
-  const label = 'Create note for ' + esc(item.name);
+  const label = (item.type==='Debt'?'Add comment to debt with ':'Create note for ') + esc(item.name);
   return `<button type="button" class="icon-btn linked-note" aria-label="${label}" title="${label}" aria-haspopup="dialog" data-action="quick-note" data-link="${esc(item.id)}">${ico('comment-add')}</button>`;
 }
 // Passage keys follow the article structure, independent of search ranking.
@@ -3574,13 +3614,18 @@ function worldArticle(entry) {
     const label=line.match(/^(?:[123]\. [^.]+\.|House [^:]+:|The [^:]{1,32}:|The Order\.|Naming\.|Places\.|Pressure:)/)?.[0];
     return '<p>'+(label && text.startsWith(esc(label)) ? '<strong>'+esc(label)+'</strong>'+text.slice(esc(label).length) : text)+'</p>';
   }
+  const person=item.type==='Person';
+  const toolbar=person || isVykk(current());
+  const actions=`${person ? entryConnections(item) : ''}
+    <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
+    ${linkedNoteButton(item)}
+    ${bookmarkButton(entry.id)}
+    ${person && isVykk(current()) ? ledgerMembership(item) : ''}`;
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
-      <div class="world-title"><h2>${esc(item.name)}</h2>
-        <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
-        ${linkedNoteButton(item)}</div>
-      ${isVykk(current()) && item.type==='Person' ? ledgerMembership(item) : ''}
+      <div class="world-title"><h2>${esc(item.name)}</h2>${toolbar ? '' : actions}</div>
+      ${toolbar ? `<div class="person-tools">${actions}</div>` : ''}
       ${item!==entry ? `<button class="btn tiny" data-action="entry-edit" data-id="${esc(entry.id)}">${ico('edit')} Edit ${esc(entry.name)}</button>` : ''}
       <div id="entry-comments">${entryComments(entry)}</div>
       ${item.heading && ['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
@@ -3589,7 +3634,7 @@ function worldArticle(entry) {
         ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
       ${isVykk(current()) ? current().debts.filter(d=>d.personId===entry.id).map(debtLink).join('') : ''}
-      ${entryConnections(entry,item!==entry)}
+      ${entry.type==='Person' ? '' : entryConnections(entry,item!==entry)}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
         <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
@@ -3730,7 +3775,7 @@ function worldNoteDialog(button) {
   if (button.closest && !button.closest('#modal')) castTrigger = button;
   if (action === 'world-note-open') {
     modal(note.title,`<div class="block-stack">
-      <div class="note-edit-action"><button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
+      <div class="note-edit-action">${bookmarkButton('note-'+id)}<button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
       <div class="record-details">${inlineMentions(note.body,note)}</div>
       ${entryConnections({...note,id:'note-'+note.id})}
       <div class="group-list">${noteLinks(note).filter(t=>!note.refs?.some(r=>r.id===t.id)).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
@@ -3768,6 +3813,7 @@ function storeWorldNotes(notes) {
   current().worldNotes = notes;
   save();
   closeModal();
+  if(screen==='ledger') render();
   if (screen !== 'encyclopedia') return;
   if (selectedSection.encyclopedia !== 'notes') {
     const item = lookupWorld(worldEntry);
@@ -4398,6 +4444,20 @@ case 'limit-use': {
   if (controls) controls.innerHTML = limitsFor(entry,c).map(l => limitRow(l)).join('');
   break;
 }
+case 'bookmark-toggle': {
+  if(!isVykk(c)) break;
+  const id=a.dataset.id;
+  const ids=bookmarkIds(c);
+  const adding=!ids.includes(id);
+  c.ledgerBookmarks=adding ? [id,...ids] : ids.filter(key=>key!==id);
+  save();
+  if(screen==='ledger' && selectedSection.ledger==='bookmarks') render();
+  a.setAttribute?.('aria-pressed',String(adding));
+  a.title=adding?'Remove bookmark':'Bookmark in Ledger';
+  a.setAttribute?.('aria-label',a.title);
+  toast(adding?'Bookmarked in Ledger':'Bookmark removed');
+  break;
+}
 case 'ledger-browse':
   ledgerBrowsing=!ledgerBrowsing;
   ledgerQuery='';
@@ -4686,6 +4746,7 @@ case 'entry-delete': {
   removeEdges(id);
   if(isVykk(c)) for(const debt of c.debts) if(debt.personId===id) debt.personId=null;
   setKnownPerson(c,id,false);
+  if(isVykk(c)) c.ledgerBookmarks=bookmarkIds(c).filter(key=>key!==id);
   c.worldEntries = c.worldEntries.filter(entry=>entry.id!==id);
   for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
   if (subjectFilter === id) subjectFilter = '';
@@ -4730,6 +4791,7 @@ case 'world-note-edit': worldNoteDialog(a); break;
 case 'world-note-delete':
   if (confirm('Delete this note?')) {
     removeEdges('note-'+a.dataset.id);
+    if(isVykk(c)) c.ledgerBookmarks=bookmarkIds(c).filter(key=>key!=='note-'+a.dataset.id);
     const remaining = worldNotes().filter(note=>note.id !== a.dataset.id);
     for (const note of [...remaining,...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(id=>id !== 'note-'+a.dataset.id);
     storeWorldNotes(remaining);
