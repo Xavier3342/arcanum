@@ -3057,8 +3057,14 @@ test('Ledger bookmarks retain live entries and notes independently of the people
   next.click('nav',{screen:'ledger'});
   next.click('workspace-section',{section:'bookmarks'});
   assert.match(next.screen(),/Reminder.*At noon.*Osric Vane/s);
+  assert.doesNotMatch(next.screen(),/data-action="bookmark-toggle"/);
+  next.click('lore-go',{id});
+  assert.match(next.screen(),/aria-label="Remove bookmark"/);
   next.click('bookmark-toggle',{id});
+  next.click('nav',{screen:'ledger'});
+  next.click('workspace-section',{section:'bookmarks'});
   assert.doesNotMatch(next.screen(),/Osric Vane/);
+  assert.match(next.screen(),/Reminder/);
   assert.ok(next.allEntries().some(e=>e.id===id));
   next.click('workspace-section',{section:'people'});
   assert.doesNotMatch(next.screen(),/Osric Vane/);

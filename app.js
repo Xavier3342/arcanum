@@ -2367,11 +2367,10 @@ function ledgerBookmarks(){
   const rows=bookmarkIds().filter(id=>items.has(id)).map(id=>{
     const item=items.get(id);
     const preview=item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,96);
-    return `<div class="bookmark-row">
-      <button class="ledger-row" data-action="lore-go" data-id="${esc(id)}">
+    return `<button class="ledger-row bookmark-row" data-action="lore-go" data-id="${esc(id)}">
         <span class="ledger-person"><small class="muted">${esc(item.type)}${item.group?' · '+esc(item.group):''}</small>
         <strong>${esc(item.name)}</strong>${preview && preview!==item.name ? `<span class="small muted">${esc(preview)}</span>` : ''}</span>
-        ${ico('chevron')}</button>${bookmarkButton(id)}</div>`;
+        ${ico('chevron')}</button>`;
   });
   return rows.length ? `<div class="group-list">${rows.join('')}</div>` :
     '<p class="muted">Tap the bookmark icon on a note or Encyclopedia entry to keep it here.</p>';
