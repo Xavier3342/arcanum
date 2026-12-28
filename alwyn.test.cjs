@@ -3003,3 +3003,28 @@ test('Ledger adds existing and new People and tracks encyclopedia edits by ID',(
   assert.match(next.screen(),/Osric Vane/);
   assert.doesNotMatch(next.screen(),/Merchant/);
 });
+
+test('Ledger searches the full profile, settled favors and linked notes without duplicating notes',()=>{
+  const state=bardApp().state(), c=state.characters[0], id='entry-ledger-test';
+  c.knownPeople=[id];
+  c.ledgerAffiliations=[id];
+  c.worldEntries=[{id,name:'Celia Marr',type:'Person',body:'Procurement agent · Friend'}];
+  c.debts=[{id:'test',personId:id,name:'Celia Marr',relationship:'Friend',direction:'owed',size:'Small',settled:true,details:'Recovered <cargo>'}];
+  c.worldNotes=[{id:'n',title:'Delivery',body:'Red wax seal',links:[id,'debt-test']}];
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  for(const value of ['porters','cargo','wax seal']){
+    app.input('',{id:'ledger-search',value});
+    assert.match(app.element('ledger-results').innerHTML,/Celia Marr/);
+  }
+  app.click('ledger-person',{id});
+  const html=app.element('modal-content').innerHTML;
+  assert.match(html,/Background.*With Vykk.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
+  assert.equal(html.split('Red wax seal').length,2);
+  app.click('lore-go',{id});
+  assert.match(app.screen(),/class="person-link" data-action="debt-open"/);
+  const edited=app.state();
+  edited.characters[0].worldEntries[0].body='Procurement agent · Friend';
+  assert.equal(openApp(edited).allEntries().find(e=>e.id===id).body,'Procurement agent · Friend');
+});

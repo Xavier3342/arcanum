@@ -2345,7 +2345,7 @@ function ledgerMembership(person) {
 
 function ledgerPeople() {
   return `<div><div class="lore-search-row">
-    <input class="input" type="search" id="ledger-search" value="${esc(ledgerQuery)}" aria-label="Search people, roles or places" placeholder="Search people">
+    <input class="input" type="search" id="ledger-search" value="${esc(ledgerQuery)}" aria-label="Search people, biographies, debts and notes" placeholder="People, debts, notes…">
     <button class="btn" data-action="ledger-browse">${ledgerBrowsing ? 'Done' : ico('plus')+' Add person'}</button>
   </div>
   ${ledgerBrowsing ? '<div class="group-list"><strong>Choose from the encyclopedia</strong><button class="btn" data-action="ledger-create">'+ico('plus')+' Create new person</button></div>' : ''}
@@ -2360,12 +2360,24 @@ function ledgerResults() {
     .sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name));
   for(const p of people){
     const role=(!p.edited && subjectDescriptions[p.name]) || p.body || '';
-    if(![p.name,p.group,role,p.body].join(' ').toLowerCase().includes(query)) continue;
-    const count=c.debts.filter(d=>d.personId===p.id && !d.settled).length;
+    const debts=c.debts.filter(d=>d.personId===p.id);
+    let preview=role;
+    if(query){
+      const fields=[p.name,p.group,role,p.raw || p.body,
+        ...debts.map(d=>{const node=debtNode(d);return node.name+' '+node.body;}),
+        ...personNotes(p,debts).map(n=>n.title+' '+n.body)];
+      const match=fields.find(line=>line?.toLowerCase().includes(query));
+      if(!match) continue;
+      if(match!==p.name && match!==p.group){
+        const start=Math.max(0,match.toLowerCase().indexOf(query)-30);
+        preview=(start?'…':'')+match.slice(start).replace(/^## /gm,'');
+      }
+    }
+    const count=debts.filter(d=>!d.settled).length;
     if(!groups.has(p.group)) groups.set(p.group,[]);
     groups.get(p.group).push(`<button class="ledger-row" data-action="${ledgerBrowsing?'ledger-toggle':'ledger-person'}" data-id="${esc(p.id)}">
       <span class="ledger-person"><strong>${esc(p.name)}</strong>
-      <span class="small muted">${esc(role.slice(0,95))}${role.length>95?'…':''}</span></span>
+      <span class="small muted">${esc(preview.slice(0,95))}${preview.length>95?'…':''}</span></span>
       ${count ? pill(count===1?'1 debt':count+' debts','accent') : '<span></span>'}
       ${ico(ledgerBrowsing?'plus':'chevron')}</button>`);
   }
@@ -2373,16 +2385,34 @@ function ledgerResults() {
     || '<p class="muted">'+(query?'No people match your search.':ledgerBrowsing?'Everyone in the encyclopedia is already listed.':'Add someone Vykk has met to see them here.')+'</p>';
 }
 
+function personNotes(person,debts){
+  const ids=new Set([person.id,...debts.map(d=>'debt-'+d.id)]);
+  return worldNotes().filter(n=>noteEdges(n).some(id=>ids.has(id)));
+}
+
+function debtLink(d){
+  return `<button class="person-link" data-action="debt-open" data-id="${esc(d.id)}" aria-haspopup="dialog">
+    <span>${debtDirection(d)} · ${esc(d.size ? d.size+' favor' : d.amount || 'Favor')}</span>${ico('chevron')}</button>`;
+}
+
 function ledgerPerson(person) {
   const debts=current().debts.filter(d=>d.personId===person.id);
-  modal(person.name,`<div class="block-stack">
-    <strong class="muted">${esc(person.group)}</strong>
-    <div>${entryConnections(person)} ${entryComments(person)} ${linkedNoteButton(person)}</div>
-    <button class="btn" data-action="lore-go" data-id="${esc(person.id)}">Open encyclopedia ${ico('chevron')}</button>
-    ${debts.map(d=>`<button class="ledger-row" data-action="debt-open" data-id="${esc(d.id)}"><strong>${debtDirection(d)}</strong>
-      ${pill(d.size ? d.size+' favor' : d.amount || 'Favor','accent')}${ico('chevron')}</button>`).join('')}
-    <p class="ledger-bio">${esc(person.body)}</p>
-    ${ledgerMembership(person)}
+  const notes=personNotes(person,debts);
+  const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
+  modal(person.name,`<div class="block-stack person-history">
+    <div class="person-tools"><strong class="muted">${esc(person.group)}</strong>
+      ${entryConnections(person)} ${linkedNoteButton(person)}</div>
+    ${person.body ? paragraph(person.body,person) : ''}
+    ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
+      ${lines.map(line=>paragraph(line,person)).join('')}</section>`).join('')}
+    ${debts.length ? `<section><h3>Debt history</h3>${debts.map(d=>`<article>${debtLink(d)}
+      ${d.relationship ? `<div class="small muted">${esc(d.relationship)}</div>` : ''}
+      ${d.details ? `<p class="ledger-bio">${esc(d.details)}</p>` : ''}</article>`).join('')}</section>` : ''}
+    ${notes.length ? `<section><h3>Linked notes</h3>${notes.map(n=>`<article>
+      <button class="person-link" data-action="world-note-open" data-id="${esc(n.id)}">${esc(n.title)} ${ico('chevron')}</button>
+      ${paragraph(n.body,n)}</article>`).join('')}</section>` : ''}
+    <div class="person-tools"><button class="btn tiny" data-action="lore-go" data-id="${esc(person.id)}">Open encyclopedia ${ico('chevron')}</button>
+    ${ledgerMembership(person)}</div>
   </div>`);
 }
 
@@ -2462,6 +2492,31 @@ function retireLedgerProfiles(c){
   }
   if(c.worldConnections) c.worldConnections=c.worldConnections.map(pair=>pair.map(redirect)).filter(([a,b])=>a!==b);
 }
+// Expand only untouched starter descriptions, once per contact. Keep the
+// player's roster, favor text and custom biographies in the character save.
+const contactStories={
+  'Procurement agent': `Before she bought equipment for House Lucente, she worked the receiving docks in Vendrel. She learned to ask the porters which crates came back unopened. These days she can usually tell Vykk which workshop is desperate for a part before its master places an order.
+
+## With Vykk
+Their friendship began over a contract neither of them liked. They still meet for breakfast on delivery days and compete to spot the worst clause in the morning’s paperwork. The loser buys. She’s one of the few people who can get Vykk to leave his ledger shut for an hour.`,
+  'Senior appraiser': `He spent years sorting the contents of sailors’ sea chests for auction before House Lucente hired him to assess Harrow-touched relics. He keeps a shelf of convincing fakes in the appraisal room. The most impressive one still bears his own signature of approval.
+
+## With Vykk
+On Vykk’s first day, he gave him a sealed case and asked what it was worth. Vykk turned to the seller and asked why he was selling. That earned him a seat at the table. His mentor still reads every report twice, once for what Vykk saw and once for what he assumed.`,
+  'Captain': `He worked his way up from tally clerk to captain of the Silver Gull, a merchant ship out of Vendrel. At every port he keeps a list of households willing to give a stranded sailor a bed. He can recall most of their names without looking.
+
+## With Vykk
+He taught Vykk navigation on the night watch and bargaining at the fish market. When Vykk left for House Lucente, the captain kept his old bunk free for the voyage home. His letters still end with the same line. “There’s a place for you at my table.”`
+};
+function seedContactStory(c,person,debt){
+  const role=ledgerRole(person.name);
+  if(!role || person.type!=='Person' || !person.id.startsWith('entry-ledger-')) return;
+  if(!Array.isArray(c.ledgerStories)) c.ledgerStories=[];
+  if(c.ledgerStories.includes(person.id)) return;
+  c.ledgerStories.push(person.id);
+  const intro=[role,debt.relationship].filter(Boolean).join(' · ');
+  if(person.body===intro) person.body+= '\n\n## Background\n'+contactStories[role];
+}
 function linkLedgerContacts(c) {
   if (!isVykk(c) || !c.debts?.length) return;
   const contacts=new Map();
@@ -2483,6 +2538,7 @@ function linkLedgerContacts(c) {
     }
     debt.personId=person.id;
     addLedgerAffiliation(c,debt,person,contacts,byId);
+    seedContactStory(c,person,debt);
   }
 }
 function debtDirection(debt){
@@ -3532,10 +3588,7 @@ function worldArticle(entry) {
       ${topics.length ? `<nav class="place-jumps" aria-label="Jump to heading">
         ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
-      ${isVykk(current()) ? current().debts.filter(d=>d.personId===entry.id).map(d=>
-        `<button class="ledger-row" data-action="debt-open" data-id="${esc(d.id)}" aria-haspopup="dialog">
-          <span class="ledger-person"><strong>${debtDirection(d)}</strong><span class="small muted">${esc(d.size ? d.size+' favor' : d.amount || 'Favor')}</span></span>
-          <span class="pill accent">Debt</span>${ico('chevron')}</button>`).join('') : ''}
+      ${isVykk(current()) ? current().debts.filter(d=>d.personId===entry.id).map(debtLink).join('') : ''}
       ${entryConnections(entry,item!==entry)}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
         <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
@@ -5006,8 +5059,9 @@ if(e.target.id === 'character-record-form') {
     const contact=current().worldEntries?.find(e=>e.id===record.personId);
     const role=ledgerRole(record.name);
     const description=d=>[role,d.relationship].filter(Boolean).join(' · ') || 'Ledger contact';
-    if(record.personId===previous.personId && contact?.id.startsWith('entry-ledger-') && contact.body===description(previous)){
-      contact.body=description(record);
+    if(record.personId===previous.personId && contact?.id.startsWith('entry-ledger-') && (contact.body===description(previous) ||
+        (role && contact.body===description(previous)+'\n\n## Background\n'+contactStories[role]))){
+      contact.body=description(record)+contact.body.slice(description(previous).length);
     }
   }
   if (index < 0) records.unshift(record);

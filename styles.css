@@ -1318,3 +1318,17 @@ button[data-roll-charge][data-beat] {
 #ledger-results h3 { margin:10px 0 3px; }
 #ledger-results .ledger-person .muted { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .ledger-bio { white-space:pre-line; overflow-wrap:anywhere; }
+
+.person-link {
+  display:flex; align-items:center; gap:4px; width:fit-content; max-width:100%; min-height:36px;
+  padding:4px 0; border:0; background:none; color:var(--accent); font:inherit; font-size:14px;
+  font-weight:600; text-align:left; overflow-wrap:anywhere; cursor:pointer;
+}
+.person-link svg { width:15px; height:15px; flex:none; }
+.person-link:hover { text-decoration:underline; }
+.person-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.person-history { gap:16px; overflow-wrap:anywhere; }
+.person-history h3, .person-history p { margin:0; }
+.person-history p { line-height:1.55; }
+.person-history section p { margin-top:6px; }
+.person-history article + article { border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
