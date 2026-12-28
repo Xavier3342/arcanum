@@ -2595,10 +2595,10 @@ function debtSummary(debt) {
 }
 
 function ledgerRow(debt) {
-  return `<div class="debt-actions"><button type="button" class="ledger-row" data-action="debt-open" data-id="${esc(debt.id)}" aria-haspopup="dialog">
+  return `<button type="button" class="ledger-row" data-action="debt-open" data-id="${esc(debt.id)}" aria-haspopup="dialog">
     ${debtSummary(debt)}${ico('chevron')}
     ${debt.settled ? `<span class="small muted">${debt.direction === 'owe' ? 'I owed' : 'Owed to me'}</span>` : ''}
-  </button>${linkedNoteButton(debtNode(debt))}</div>`;
+  </button>`;
 }
 
 function debtDetails(button) {
@@ -2609,14 +2609,14 @@ function debtDetails(button) {
   const node=debtNode(debt);
   const comments=worldNotes().filter(note=>noteEdges(note).includes(node.id));
   modal(debtDirection(debt), `<div class="block-stack">
-    <div class="ledger-summary">${debtSummary(debt)}</div>
-    <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
     <div class="person-tools">
       ${person ? viewPerson(person) : ''}
       ${entryConnections(node)}
       ${linkedNoteButton(node)}
-      <button class="btn" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')} Edit debt</button>
+      <button class="icon-btn" aria-label="Edit debt" title="Edit debt" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')}</button>
     </div>
+    <div class="ledger-summary">${debtSummary(debt)}</div>
+    <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
     ${comments.length ? `<section class="group-list"><strong>Comments · ${comments.length}</strong>${comments.map(noteRow).join('')}</section>` : ''}
   </div>`);
   document.getElementById('modal-close').focus?.({preventScroll:true});

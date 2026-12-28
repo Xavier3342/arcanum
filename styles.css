@@ -1342,7 +1342,7 @@ button[data-roll-charge][data-beat] {
 .person-tools [data-action="ledger-toggle"] { margin-left:auto; }
 .person-tools .btn { flex:1; min-height:44px; }
 .region-guide .person-tools { margin:4px 0 10px; }
-.debt-actions, .bookmark-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:6px; }
+.bookmark-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:6px; }
 .bookmark-row .ledger-row { grid-template-columns:minmax(0,1fr) 16px; }
 .note-edit-action { gap:8px; align-items:center; }
 .icon-btn[data-action="bookmark-toggle"] { width:44px; height:44px; border-color:transparent; background:transparent; }

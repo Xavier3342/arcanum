@@ -1574,7 +1574,7 @@ test('Vykk ledger cards keep descriptions in the detail dialog', () => {
   assert.match(app.screen(),/debt-open.*Marla.*Former captain.*Big favor/s);
   assert.doesNotMatch(app.screen(),/Secret/);
   app.click('debt-open',{id});
-  assert.match(app.element('modal-content').innerHTML,/Secret &lt;passage&gt;.*Edit debt/s);
+  assert.match(app.element('modal-content').innerHTML,/Edit debt.*Secret &lt;passage&gt;/s);
   app.click('record-edit',{key:'debts',id});
   assert.match(app.element('modal-content').innerHTML,/Former captain.*Secret &lt;passage&gt;/s);
   app.submit('character-record-form',{...fields,size:'',amount:'10 silver',settled:'yes'}, {key:'debts',id});
@@ -3069,7 +3069,9 @@ test('Ledger comments link to the selected debt and appear in the person history
   c.debts=[{id:'cargo',name:'Mira',size:'Big',direction:'owed'}];
   const app=openApp(state);
   app.click('nav',{screen:'ledger'});
-  assert.match(app.screen(),/data-action="quick-note" data-link="debt-cargo"/);
+  assert.doesNotMatch(app.screen(),/data-link="debt-cargo"/);
+  app.click('debt-open',{id:'cargo'});
+  assert.match(app.element('modal-content').innerHTML,/data-action="quick-note" data-link="debt-cargo".*ledger-summary/s);
   app.click('quick-note',{link:'debt-cargo'});
   assert.match(app.element('modal-content').innerHTML,/name="link-debt-cargo"/);
   app.submit('world-note-form',{body:'Payment on Friday','link-debt-cargo':'on'},{id:''});
