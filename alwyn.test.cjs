@@ -2949,7 +2949,7 @@ test('legacy leading links become removable editor connections without prefixing
   assert.doesNotMatch(editor,/@\[Kingdom/);
 });
 
-test('Ledger people seed once from debts, search by affiliation and stay separate from PC relationships',()=>{
+test('Ledger people stay through settlement, search by affiliation and stay separate from PC relationships',()=>{
   const state=bardApp().state(), c=state.characters[0];
   delete c.knownPeople;
   c.debts=[{id:'one',name:'Celia Marr',direction:'owed',size:'Big'},
@@ -2968,6 +2968,13 @@ test('Ledger people seed once from debts, search by affiliation and stay separat
   const id=app.allEntries().find(p=>p.name==='Celia Marr').id;
   app.click('ledger-person',{id});
   assert.match(app.element('modal-content').innerHTML,/Owed to me.*Big favor.*Settled/s);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/Remove from Ledger/);
+  app.click('ledger-toggle',{id});
+  assert.ok(app.state().characters[0].knownPeople.includes(id));
+  app.submit('character-record-form',{...c.debts[0],settled:'yes'},{key:'debts',id:'one'});
+  assert.ok(app.state().characters[0].knownPeople.includes(id));
+  app.click('ledger-person',{id});
+  assert.match(app.element('modal-content').innerHTML,/Remove from Ledger/);
   app.click('ledger-toggle',{id});
   const restored=openApp(app.state());
   restored.click('nav',{screen:'ledger'});
@@ -3085,4 +3092,33 @@ test('Ledger comments link to the selected debt and appear in the person history
   assert.match(app.element('modal-content').innerHTML,/Comments · 1.*Payment on Friday/s);
   app.click('ledger-person',{id:app.state().characters[0].debts[0].personId});
   assert.match(app.element('modal-content').innerHTML,/Linked notes.*Payment on Friday/s);
+});
+
+test('Vykk restores hidden active contacts, protects both directions and preserves manual choices',()=>{
+  const state=bardApp().state(), c=state.characters[0], id='entry-existing';
+  c.knownPeople=['subject-osric-vane'];
+  c.worldEntries=[{id,type:'Person',name:'Celia Marr',body:'My edited history'}];
+  c.debts=[{id:'a',personId:id,name:'Celia Marr',size:'Big',direction:'owe'},
+    {id:'b',personId:id,name:'Celia Marr',size:'Average',direction:'owed'},
+    {id:'c',personId:null,name:'Missing sailor',size:'Small',direction:'owe'}];
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  assert.match(app.screen(),/Celia Marr.*My edited history.*2 debts/s);
+  assert.match(app.screen(),/Missing sailor/);
+  assert.match(app.screen(),/Osric Vane/);
+  app.submit('character-record-form',{...c.debts[0],settled:'yes'},{key:'debts',id:'a'});
+  app.click('entry-edit',{id});
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/data-action="entry-delete"/);
+  app.click('entry-delete',{id});
+  app.submit('world-entry-form',{name:'Celia Marr',body:'Changed',type:'Place'},{id});
+  app.click('ledger-toggle',{id});
+  assert.equal(app.allEntries().find(p=>p.id===id).type,'Person');
+  assert.ok(app.state().characters[0].knownPeople.includes(id));
+  app.submit('character-record-form',{...c.debts[1],settled:'yes'},{key:'debts',id:'b'});
+  app.click('ledger-toggle',{id});
+  assert.ok(!app.state().characters[0].knownPeople.includes(id));
+  app.submit('character-record-form',c.debts[1],{key:'debts',id:'b'});
+  assert.ok(app.state().characters[0].knownPeople.includes(id));
+  assert.equal(app.allEntries().filter(p=>p.name==='Celia Marr').length,1);
 });

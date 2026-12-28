@@ -1039,7 +1039,7 @@ function migrateCharacter(character) {
     });
   retireLedgerProfiles(character);
   linkLedgerContacts(character);
-  // Seed once so removing someone from the list survives reloads and debt edits.
+  // Older saves also start with settled contacts. Later removals persist.
   if(isVykk(character) && !Array.isArray(character.knownPeople)){
     character.knownPeople=[];
     for(const debt of character.debts || []){
@@ -2333,6 +2333,10 @@ function renderLedger() {
     section==='people' ? ledgerPeople() : section==='bookmarks' ? ledgerBookmarks() : ledgerDebts())+'</div>'+workspaceNav('ledger');
 }
 
+function activeContact(c,id){
+  return !!id && isVykk(c) && c.debts?.some(d=>d.personId===id && !d.settled)
+    && (c.worldEntries?.find(e=>e.id===id) || worldById.get(id))?.type==='Person';
+}
 function setKnownPerson(c,id,known) {
   if(!isVykk(c)) return;
   const ids=new Set(c.knownPeople || []);
@@ -2346,6 +2350,7 @@ function contactIcon(action,id,icon,label,pressed){
     aria-label="${esc(label)}" title="${esc(label)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}>${ico(icon)}</button>`;
 }
 function ledgerMembership(person) {
+  if(activeContact(current(),person.id)) return '';
   const known=!!current().knownPeople?.includes(person.id);
   return contactIcon('ledger-toggle',person.id,known?'contact-check':'contact-add',known?'Remove from Ledger':'Add to Ledger',known);
 }
@@ -2557,7 +2562,7 @@ function linkLedgerContacts(c) {
     if(['Person','Organization'].includes(entry.type)) contacts.set(contactKey(entry.name),entry);
   }
   for(const debt of c.debts){
-    if(debt.personId===null) continue; // The player explicitly deleted the contact.
+    if(debt.personId===null && debt.settled) continue;
     let person=byId.get(debt.personId) || contacts.get(contactKey(debt.name));
     if(!person){
       let id='entry-ledger-'+debt.id.replace(/[^a-zA-Z0-9_-]/g,'-');
@@ -2568,6 +2573,9 @@ function linkLedgerContacts(c) {
       contacts.set(contactKey(person.name),person);
     }
     debt.personId=person.id;
+    // Persist active contacts so settling the last debt keeps their history visible.
+    if(!debt.settled && person.type==='Person' && Array.isArray(c.knownPeople))
+      setKnownPerson(c,person.id,true);
     addLedgerAffiliation(c,debt,person,contacts,byId);
     seedContactStory(c,person,debt);
   }
@@ -2898,6 +2906,7 @@ function entryDialog(id,fromLedger=false) {
   const entry=id && lookupWorld(id);
   if (id && !entry) return;
   const original=worldById.get(id);
+  const locked=activeContact(current(),id);
   editingTarget=id;
   mentionState=null;
   mentionRefs=new Map();
@@ -2906,7 +2915,8 @@ function entryDialog(id,fromLedger=false) {
   for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
   modal(entry?'Edit entry':'Add entry',`<form id="world-entry-form" data-id="${esc(id)}" ${fromLedger?'data-ledger="true"':''}>
     <div class="block-stack">
-      ${fromLedger ? '<input type="hidden" name="type" value="Person">' : `<label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>`}
+      ${locked ? '<small class="muted">This person stays in the Ledger until all their debts are settled.</small>' : ''}
+      ${fromLedger || locked ? '<input type="hidden" name="type" value="Person">' : `<label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>`}
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
       <div><label for="entry-body" class="field-label">Description</label>
         <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
@@ -2917,7 +2927,7 @@ function entryDialog(id,fromLedger=false) {
     </div>
     <div class="modal-actions">
       ${original ? entry.edited ? `<button type="button" class="btn" data-action="entry-reset" data-id="${esc(id)}">Restore original</button>` : '' :
-        entry ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
+        entry && !locked ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
       <button type="button" class="btn" data-action="close-modal">Cancel</button>
       <button type="submit" class="btn primary">Save entry</button>
     </div>
@@ -4470,6 +4480,7 @@ case 'ledger-toggle': {
   const person=isVykk(c) && lookupWorld(a.dataset.id);
   if(person?.type!=='Person') break;
   if(a.dataset.action==='ledger-person'){ledgerPerson(person);break;}
+  if(activeContact(c,person.id)){toast('Settle all active debts before removing this person.');break;}
   const adding=!c.knownPeople?.includes(person.id);
   setKnownPerson(c,person.id,adding);
   if(screen==='ledger'){
@@ -4732,6 +4743,7 @@ case 'jump-heading': {
 }
 case 'entry-reset': {
   const id=a.dataset.id;
+  if(activeContact(c,id) && worldById.get(id)?.type!=='Person'){toast('Settle active debts before changing category.');break;}
   if (worldById.has(id) && confirm('Restore the original campaign text and links? Your notes will remain.')) {
     c.worldEntries=c.worldEntries.filter(entry=>entry.id!==id);
     save(); visitLore(id);
@@ -4741,6 +4753,7 @@ case 'entry-reset': {
 case 'entry-edit': entryDialog(a.dataset.id); break;
 case 'entry-delete': {
   const id = a.dataset.id;
+  if(activeContact(c,id)){toast('Settle active debts before deleting this person.');break;}
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
   removeEdges(id);
   if(isVykk(c)) for(const debt of c.debts) if(debt.personId===id) debt.personId=null;
@@ -5034,6 +5047,7 @@ if (e.target.id === 'world-entry-form') {
   const body = String(data.get('body') || '').trim().slice(0,64000);
   const type = data.get('type');
   if (!name || (!body && !draftLinks.size) || !loreTypes.includes(type)) { toast('Enter a name and add a description or connection.'); return; }
+  if(type!=='Person' && activeContact(current(),id)){toast('Settle active debts before changing category.');return;}
   const entries = current().worldEntries ||= [];
   const index = entries.findIndex(item=>item.id===id);
   if (id && index < 0 && !worldById.has(id)) return;
@@ -5051,6 +5065,7 @@ if (e.target.id === 'world-entry-form') {
   if (index>=0) entries[index] = entry;
   else entries.unshift(entry);
   if(type!=='Person' && id) setKnownPerson(current(),id,false);
+  if(activeContact(current(),key)) setKnownPerson(current(),key,true);
   if(!id && type==='Person' && e.target.dataset.ledger==='true' && isVykk(current())){
     setKnownPerson(current(),key,true);
     ledgerBrowsing=false; ledgerQuery='';
