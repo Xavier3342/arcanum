@@ -3017,20 +3017,11 @@ function insertMention(index) {
     return;
   }
   if (field.id==='graph-query') return changeEdge(target.id);
-  if (field.id==='entry-body') {
-    draftLinks.add(target.id);
-    document.getElementById('lore-selection').innerHTML=selectedLinks();
-    const space=start>0 && field.value[start-1]===' ' && field.value[end]===' ';
-    field.setRangeText('',start,end+Number(space),'end');
-    hideMentions();
-    field.focus();
-    return;
-  }
-  let label=mentionLabel(target.name);
-  const base=label;
-  for (let i=2;mentionRefs.has(label) && mentionRefs.get(label)!==target.id;i++) label=base+' '+i;
-  mentionRefs.set(label,target.id);
-  field.setRangeText('@['+label+'] ',start,end,'end');
+  // Entries and notes share the same removable connections.
+  draftLinks.add(target.id);
+  document.getElementById('lore-selection').innerHTML=selectedLinks();
+  const space=start>0 && field.value[start-1]===' ' && field.value[end]===' ';
+  field.setRangeText('',start,end+Number(space),'end');
   hideMentions();
   field.focus();
 }
@@ -3157,7 +3148,7 @@ function neighbours(entry) {
 }
 function entryConnections(entry,showName=false) {
   const peers=neighbours(entry);
-  if(loreTypes.includes(entry.type) || entry.type==='Debt')
+  if(loreTypes.includes(entry.type) || entry.type==='Debt' || entry.type==='Note')
     return contactIcon('graph',entry.id,'network',(showName ? entry.name+' · ' : '')+'Connections · '+peers.length);
   return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} ${showName ? esc(entry.name)+' · ' : ''}Connections · ${peers.length}</button>`;
 }
@@ -3792,9 +3783,12 @@ function worldNoteDialog(button) {
   if (button.closest && !button.closest('#modal')) castTrigger = button;
   if (action === 'world-note-open') {
     modal(note.title,`<div class="block-stack">
-      <div class="note-edit-action">${bookmarkButton('note-'+id)}<button class="icon-btn" aria-label="Edit note" title="Edit note" data-action="world-note-edit" data-id="${esc(id)}">${ico('edit')}</button></div>
+      <div class="person-tools">
+        ${entryConnections({...note,type:'Note',id:'note-'+id})}
+        ${contactIcon('world-note-edit',id,'edit','Edit note')}
+        ${bookmarkButton('note-'+id)}
+      </div>
       <div class="record-details">${inlineMentions(note.body,note)}</div>
-      ${entryConnections({...note,id:'note-'+note.id})}
       <div class="group-list">${noteLinks(note).filter(t=>!note.refs?.some(r=>r.id===t.id)).map(item=>`<button class="btn lore-target" data-action="lore-go" data-id="${esc(item.id)}">${esc(item.name)} ${ico('chevron')}</button>`).join('')}</div>
     </div>`);
     return;
@@ -3807,16 +3801,23 @@ function worldNoteDialog(button) {
   draftLinks = new Set(note ? noteLinks(note).map(item=>legacySubjects[item.id] || item.id) : person ? [person.id] : []);
   const target = button.dataset.link && noteTargets().find(item=>item.id === button.dataset.link);
   if (target && !note) draftLinks.add(target.id);
-  for (const ref of note?.refs || []) draftLinks.delete(ref.id);
+  // Older notes stored selected connections as inline tokens. Keep prose names
+  // and show standalone tags only in the connection controls.
+  const body=(note?.body || '').split('\n').map(line=>{
+    const token=/@\[([^\]\n]+)\]/g;
+    const rest=line.replace(token,(tag,label)=>mentionRefs.has(label) ? '' : tag);
+    if(rest!==line && !rest.trim()) return '';
+    return line.replace(token,(tag,label)=>mentionRefs.has(label) ? label : tag);
+  }).join('\n');
   const commenting = !note && (target || person);
   modal(note ? 'Edit note' : commenting ? 'Add comment' : 'Add note',`<form id="world-note-form" data-id="${esc(id)}">
     <div class="block-stack">
       <label><span class="field-label">${commenting ? 'Title (optional)' : 'Name or title'}</span><input class="input" ${commenting ? '' : 'required'} name="title" maxlength="120" value="${esc(note?.title)}"></label>
       <div><label for="note-body" class="field-label">${commenting ? 'Comment' : 'Notes'}</label>
-        <div id="lore-selection">${selectedLinks()}</div>
-        <textarea id="note-body" rows="7" name="body" maxlength="12000" aria-autocomplete="list" aria-controls="mentions" placeholder="Type @ to link a name or topic">${esc(note?.body)}</textarea>
+        <div id="lore-selection" aria-live="polite">${selectedLinks()}</div>
+        <textarea id="note-body" rows="7" name="body" maxlength="12000" aria-autocomplete="list" aria-controls="mentions" placeholder="Type @ to link a name or topic">${esc(body)}</textarea>
         <div id="mentions" role="listbox" aria-label="Link suggestions" hidden></div>
-        <small class="muted">Type @ to search, @person for people or @rel for relationships.</small>
+        <small class="muted">Type @ to connect without adding text, @person for people or @rel for relationships.</small>
       </div>
     </div>
     <div class="modal-actions">

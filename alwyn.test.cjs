@@ -2042,7 +2042,7 @@ test('character world notes link to multiple entries, survive import and support
     assert.doesNotMatch(restored.screen(),/Check the pier/);
   }
   restored.click('world-note-open',{id:note.id});
-  assert.match(restored.element('modal-content').innerHTML,/class="icon-btn" aria-label="Edit note"/);
+  assert.match(restored.element('modal-content').innerHTML,/class="icon-btn" data-action="world-note-edit"[^>]*aria-label="Edit note"/);
   assert.doesNotMatch(restored.element('modal-content').innerHTML,/>Edit note</);
   assert.match(restored.element('modal-content').innerHTML,/Check the pier[\s\S]*Free State of Vendrel[\s\S]*Town plan/);
   restored.click('lore-go',{id:'free-state-of-vendrel'});
@@ -2600,15 +2600,19 @@ test('note mentions replace the picker, survive reload and unlink when removed',
   let body='';
   app.input('',{id:'note-body',value:'Ask @person osric',focus(){},setRangeText(t,a,b){body=this.value.slice(0,a)+t+this.value.slice(b)}});
   app.click('mention',{index:'0'});
-  assert.equal(body.trim(),'Ask @[Osric Vane]');
-  app.submit('world-note-form',{title:'Question',body});
+  assert.equal(body.trim(),'Ask');
+  assert.match(app.element('lore-selection').innerHTML,/Remove Osric Vane/);
+  app.submit('world-note-form',{title:'Question',body,'link-subject-osric-vane':'on'});
   const restored=openApp(app.state());
   const note=restored.state().characters[0].worldNotes[0];
   assert.deepEqual(note.links,['subject-osric-vane']);
   restored.click('world-note-open',{id:note.id});
-  assert.match(restored.element('modal-content').innerHTML,/inline-mention.*Osric Vane/);
+  assert.match(restored.element('modal-content').innerHTML,/person-tools.*class="icon-btn" data-action="graph" data-id="note-.*Connections · 1.*world-note-edit.*record-details/s);
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/inline-mention|graph-open/);
   restored.click('world-note-edit',{id:note.id});
-  assert.doesNotMatch(restored.element('modal-content').innerHTML,/name="link-subject-osric-vane"/);
+  assert.match(restored.element('modal-content').innerHTML,/name="link-subject-osric-vane"/);
+  restored.click('toggle-link',{id:'subject-osric-vane'});
+  assert.doesNotMatch(restored.element('lore-selection').innerHTML,/Osric Vane/);
   restored.submit('world-note-form',{title:'Question',body:'Ask later'},{id:note.id});
   assert.deepEqual(restored.state().characters[0].worldNotes[0].links,[]);
 });
@@ -3216,4 +3220,15 @@ test('Every Encyclopedia entry type has one Connections icon before Edit targeti
     assert.ok(html.includes('class="icon-btn" data-action="graph" data-id="'+entry.id+'"'),type);
     assert.match(html,/person-tools.*data-action="graph"[^>]*><svg.*?<\/svg><\/button>\s*<button[^>]*data-action="entry-edit"/s);
   }
+});
+
+test('Legacy note tokens become removable connections while preserving sentences',()=>{
+  const state=bardApp().state(),id='subject-osric-vane';
+  state.characters[0].worldNotes=[{id:'old',title:'Meeting',body:'@[Osric Vane]\nAsk @[Osric Vane] tomorrow.',links:[id],refs:[{id,label:'Osric Vane'}]}];
+  const app=openApp(state);
+  app.click('world-note-edit',{id:'old'});
+  const html=app.element('modal-content').innerHTML;
+  assert.match(html,/Remove Osric Vane/);
+  assert.match(html,/>\s*Ask Osric Vane tomorrow\.<\/textarea>/);
+  assert.doesNotMatch(html,/@\[/);
 });

@@ -1139,7 +1139,6 @@ body:has(.choice-menu[open]) { overflow:hidden; }
 }
 .roll-disadvantage svg { width:17px; height:17px; flex:none; }
 #cast-summary:empty { display:none; }
-.note-edit-action { display:flex; justify-content:flex-end; }
 .ledger-row[data-action="world-note-open"] {grid-template-columns:minmax(0,1fr) 16px}
 #world-entry-form .modal-actions {flex-wrap:wrap}
 .world-title h2 {flex:1}
@@ -1344,7 +1343,6 @@ button[data-roll-charge][data-beat] {
 .person-tools .btn { flex:1; min-height:44px; }
 .region-guide .person-tools { margin:4px 0 10px; }
 .ledger-row.bookmark-row { grid-template-columns:minmax(0,1fr) 16px; }
-.note-edit-action { gap:8px; align-items:center; }
 .icon-btn[data-action="bookmark-toggle"] { width:44px; height:44px; border-color:transparent; background:transparent; }
 .icon-btn[data-action="bookmark-toggle"][aria-pressed="true"] { color:var(--accent); }
 .journal-nav[aria-label="Ledger sections"] button { padding-inline:3px; }
