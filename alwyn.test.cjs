@@ -1355,9 +1355,9 @@ test('Untrusting is only available to Vykk', () => {
     state.characters[0].name = name;
     const app = openApp(state);
     app.click('record-edit',{key:'debts'});
-    const form = app.element('modal-content').innerHTML;
+    const form = app.element('modal-content').innerHTML || '';
     assert.equal(form.includes('Outstanding favor'),name !== 'Other');
-    assert.equal(form.includes('textarea required name="details"'),name === 'Other');
+    assert.equal(form.includes('data-key="debts"'),name !== 'Other');
     app.click('close-modal');
     app.click('journal-struggles');
     assert.equal(app.screen().includes('Untrusting'),name !== 'Other');
@@ -3121,4 +3121,55 @@ test('Vykk restores hidden active contacts, protects both directions and preserv
   app.submit('character-record-form',c.debts[1],{key:'debts',id:'b'});
   assert.ok(app.state().characters[0].knownPeople.includes(id));
   assert.equal(app.allEntries().filter(p=>p.name==='Celia Marr').length,1);
+});
+
+test('New characters of every class keep shared Encyclopedia actions without Vykk tools',()=>{
+  const source={window:{}};
+  vm.runInNewContext(fs.readFileSync(require.resolve('./rules-data.js'),'utf8'),source);
+  const classes=Object.keys(source.window.ARCANUM_RULES.RULES);
+  assert.ok(classes.includes('Bard'));
+  for(const className of classes){
+    const app=openApp();
+    app.submit('new-character-form',{name:'Traveler',className});
+    const c=app.state().characters.find(p=>p.name==='Traveler');
+    assert.equal(c.className,className);
+    assert.equal(c.debts,undefined);
+    for(const nav of ['nav-mobile','nav-desktop']) assert.doesNotMatch(app.element(nav).innerHTML,/Ledger/);
+    app.click('nav',{screen:'notes'});
+    app.click('workspace-section',{section:'relationships'});
+    assert.match(app.screen(),/Add relationship/);
+    assert.doesNotMatch(app.screen(),/Add debt|data-key="debts"|Owed to me/);
+    for(const id of ['subject-osric-vane','subject-house-lucente']){
+      app.click('lore-go',{id});
+      assert.match(app.screen(),/person-tools.*entry-edit.*quick-note/s);
+      assert.doesNotMatch(app.screen(),/bookmark-toggle|ledger-toggle|debt-open/);
+      if(id==='subject-osric-vane') assert.match(app.screen(),/class="icon-btn" data-action="graph"/);
+    }
+  }
+});
+
+test('Legacy non-Vykk records stay private and cannot be opened, edited or deleted through Ledger actions',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  c.name='Another bard';
+  c.debts=[{id:'old',name:'Old creditor',size:'Big',direction:'owe'}];
+  const app=openApp(state);
+  app.click('nav',{screen:'notes'});
+  assert.doesNotMatch(app.screen(),/Old creditor|Add debt/);
+  app.click('record-edit',{key:'debts',id:'old'});
+  assert.doesNotMatch(app.element('modal-content').innerHTML || '',/Edit debt|Old creditor/);
+  app.submit('character-record-form',{name:'Changed',size:'Small',direction:'owe'},{key:'debts',id:'old'});
+  app.click('record-delete',{key:'debts',id:'old'});
+  assert.equal(app.state().characters[0].debts[0].name,'Old creditor');
+});
+
+test('Renaming into and out of Vykk updates Ledger access immediately',()=>{
+  const app=openApp();
+  app.submit('rename-character-form',{name:'Vykk-draygo'});
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  assert.match(app.screen(),/Add person/);
+  app.submit('rename-character-form',{name:'Other'});
+  app.click('nav',{screen:'notes'});
+  assert.doesNotMatch(app.screen(),/Add debt|ledger-toggle/);
+  assert.doesNotMatch(app.element('nav-mobile').innerHTML,/Ledger/);
 });
