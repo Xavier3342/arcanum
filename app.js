@@ -114,7 +114,6 @@ const SYMBOLS={
 'arrow':'<path d="M5 12h14m-6-6 6 6-6 6"/>',
 'warning':'<path d="m12 2 10 18H2L12 2Z"/><path d="M12 9v4m0 4h.01"/>',
 'bookmark':'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/>',
-'view-person':'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
 'network':'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M11 8l-5 7m7-7 5 7M8 18h8"/>',
 'comment-add':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-3.5-3.5v7"/>',
 'edit':'<path d="m16 5 3 3M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/>',
@@ -2347,10 +2346,6 @@ function contactIcon(action,id,icon,label,pressed){
   return `<button type="button" class="icon-btn" data-action="${action}" data-id="${esc(id)}"
     aria-label="${esc(label)}" title="${esc(label)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}>${ico(icon)}</button>`;
 }
-function viewPerson(person){
-  return contactIcon('lore-go',person.id,'view-person','View '+person.name+' in Encyclopedia');
-}
-
 function bookmarkIds(c=current()){
   return isVykk(c) && Array.isArray(c.ledgerBookmarks) ? c.ledgerBookmarks : [];
 }
@@ -2359,17 +2354,21 @@ function bookmarkButton(id){
   const saved=bookmarkIds().includes(id);
   return contactIcon('bookmark-toggle',id,'bookmark',saved?'Remove bookmark':'Bookmark in Ledger',saved);
 }
-function ledgerBookmarks(){
-  const items=new Map(allEntries().map(item=>[item.id,item]));
+function bookmarkItems(entries){
+  const items=new Map(entries.map(item=>[item.id,item]));
   for(const n of worldNotes()) items.set('note-'+n.id,{type:'Note',name:n.title,body:n.body});
-  const rows=bookmarkIds().filter(id=>items.has(id)).map(id=>{
-    const item=items.get(id);
-    const preview=item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,96);
-    return `<button class="ledger-row bookmark-row" data-action="lore-go" data-id="${esc(id)}">
+  return items;
+}
+function bookmarkRow(id,item){
+  const preview=item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,96);
+  return `<button class="ledger-row bookmark-row" data-action="lore-go" data-id="${esc(id)}">
         <span class="ledger-person"><small class="muted">${esc(item.type)}${item.group?' · '+esc(item.group):''}</small>
         <strong>${esc(item.name)}</strong>${preview && preview!==item.name ? `<span class="small muted">${esc(preview)}</span>` : ''}</span>
         ${ico('chevron')}</button>`;
-  });
+}
+function ledgerBookmarks(){
+  const items=bookmarkItems(allEntries());
+  const rows=bookmarkIds().filter(id=>items.has(id)).map(id=>bookmarkRow(id,items.get(id)));
   return rows.length ? `<div class="group-list">${rows.join('')}</div>` :
     '<p class="muted">Tap the bookmark icon on a note or Encyclopedia entry to keep it here.</p>';
 }
@@ -2385,7 +2384,7 @@ function ledgerDirectory(){
   for(const type of Object.keys(ledgerFilters)){
     if(!choices.some(e=>e.type===type && e.id===ledgerFilters[type])) ledgerFilters[type]='';
   }
-  return {people,memberships,choices};
+  return {people,memberships,choices,entries};
 }
 
 function ledgerFilter(type,label,choices){
@@ -2398,7 +2397,7 @@ function ledgerFilter(type,label,choices){
 function ledgerPeople() {
   const directory=ledgerDirectory();
   return `<div><div class="lore-search-row">
-    <input class="input" type="search" id="ledger-search" value="${esc(ledgerQuery)}" aria-label="Search people, biographies, debts and notes" placeholder="People, debts, notes…">
+    <input class="input" type="search" id="ledger-search" value="${esc(ledgerQuery)}" aria-label="Search the entire Ledger" placeholder="Search Ledger…">
     <button class="btn" data-action="ledger-create">${ico('plus')} Add person</button>
   </div>
   <div class="ledger-filters">
@@ -2408,9 +2407,46 @@ function ledgerPeople() {
   <div class="block-stack" id="ledger-results">${ledgerResults(directory)}</div></div>`;
 }
 
-function ledgerResults({people,memberships}=ledgerDirectory()) {
+function ledgerSection(name,rows){
+  return rows.length ? `<section class="group-list"><h3>${esc(name)} · ${rows.length}</h3>${rows.join('')}</section>` : '';
+}
+
+// Resolve note links once per search, including notes reached through a debt.
+function ledgerMatches(query,entries,people){
+  const debts=current().debts;
+  const targets=new Set([...people.map(p=>p.id),...debts.map(d=>'debt-'+d.id)]);
+  const saved=new Set(bookmarkIds());
+  const notesByTarget=new Map();
+  const notes=[],bookmarks=[];
+  const matches=text=>text.toLowerCase().includes(query);
+  for(const note of worldNotes()){
+    const links=noteEdges(note).filter(id=>targets.has(id));
+    for(const id of links){
+      if(!notesByTarget.has(id)) notesByTarget.set(id,[]);
+      notesByTarget.get(id).push(note.title+' '+note.body);
+    }
+    if(links.length && !saved.has('note-'+note.id) && matches(note.title+' '+note.body))
+      notes.push(noteRow(note));
+  }
+  const debtRows=debts.filter(d=>{
+    const node=debtNode(d);
+    return matches(node.name+' '+node.body);
+  }).map(d=>ledgerRow(d,true));
+  const items=bookmarkItems(entries);
+  for(const id of saved){
+    const item=items.get(id);
+    if(!item || item.type==='Person') continue;
+    const topics=(item.guide?.topics || []).flat(3);
+    if(matches([item.name,item.type,item.group,item.body,...topics].join(' '))) bookmarks.push(bookmarkRow(id,item));
+  }
+  return {notesByTarget,html:ledgerSection('Debts',debtRows)+ledgerSection('Bookmarks',bookmarks)+
+    ledgerSection('Linked notes',notes)+ledgerSection('Abilities',ledgerAbilities(query))};
+}
+
+function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
   const c=current();
   const query=ledgerQuery.trim().toLowerCase();
+  const matches=query && ledgerMatches(query,entries,people);
   const groups=new Map();
   const filters=Object.values(ledgerFilters).filter(Boolean);
   for(const p of people){
@@ -2421,7 +2457,7 @@ function ledgerResults({people,memberships}=ledgerDirectory()) {
     if(query){
       const fields=[p.name,p.group,role,p.raw || p.body,
         ...debts.map(d=>{const node=debtNode(d);return node.name+' '+node.body;}),
-        ...personNotes(p,debts).map(n=>n.title+' '+n.body)];
+        ...[p.id,...debts.map(d=>'debt-'+d.id)].flatMap(id=>matches.notesByTarget.get(id) || [])];
       const match=fields.find(line=>line?.toLowerCase().includes(query));
       if(!match) continue;
       if(match!==p.name && match!==p.group){
@@ -2430,15 +2466,18 @@ function ledgerResults({people,memberships}=ledgerDirectory()) {
       }
     }
     const count=debts.filter(d=>!d.settled).length;
-    if(!groups.has(p.group)) groups.set(p.group,[]);
-    groups.get(p.group).push(`<button class="ledger-row" data-action="ledger-person" data-id="${esc(p.id)}">
+    const heading=query ? 'People' : p.group;
+    if(!groups.has(heading)) groups.set(heading,[]);
+    groups.get(heading).push(`<button class="ledger-row" data-action="ledger-person" data-id="${esc(p.id)}">
       <span class="ledger-person"><strong>${esc(p.name)}</strong>
+      ${query ? `<small class="muted">${esc(p.group)}${bookmarkIds().includes(p.id)?' · Bookmarked':''}</small>` : ''}
       <span class="small muted">${esc(preview.slice(0,95))}${preview.length>95?'…':''}</span></span>
       ${count ? pill(count===1?'1 debt':count+' debts','accent') : '<span></span>'}
       ${ico('chevron')}</button>`);
   }
-  return [...groups].map(([name,rows])=>`<section class="group-list"><h3>${esc(name)} · ${rows.length}</h3>${rows.join('')}</section>`).join('')
-    || '<p class="muted">'+(query || filters.length?'No people match your search or filters.':'Add a person to the Encyclopedia to see them here.')+'</p>';
+  const rows=[...groups].map(([name,items])=>ledgerSection(name,items)).join('');
+  if(query) return matches.html+rows || '<p class="muted">No Ledger matches.</p>';
+  return rows || '<p class="muted">'+(filters.length?'No people match your filters.':'Add a person to the Encyclopedia to see them here.')+'</p>';
 }
 
 function personNotes(person,debts){
@@ -2477,23 +2516,31 @@ function ledgerPerson(person) {
   </div>`);
 }
 
-function ledgerDebts() {
+function ledgerAbilities(query='') {
   const c = current();
   const cards = new Map();
+  function add(entry,name,detail){
+    if(!query || [name,detail,entry.name,entry.group,entry.body].join(' ').toLowerCase().includes(query))
+      cards.set(entry.id,referenceButton(entry,name,detail));
+  }
   const base = referenceById.get('class-' + c.className.toLowerCase());
-  if (base) cards.set(base.id, referenceButton(base, base.group, CLASS_RULES[c.className]?.startingDescription || c.className));
+  if (base) add(base,base.group,CLASS_RULES[c.className]?.startingDescription || c.className);
   for (const {ability,name,group,hint} of characterAbilities(c)) {
     const preview = (hint || ability.body || '').split(/[✴✷\n]/)[0].trim();
     const detail = ledgerEffects[ability.id] || (preview.length > 120 ? preview.slice(0,117).trimEnd()+'…' : preview) || group;
-    cards.set(ability.id, referenceButton(ability,name,detail));
+    add(ability,name,detail);
   }
   const struggle = currentStruggle(c);
   if (struggle && !struggle.resolved && ledgerEffects[struggle.id]) {
     const entry = referenceById.get(struggle.id);
-    if (entry) cards.set(entry.id,referenceButton(entry,entry.name,ledgerEffects[entry.id]));
+    if (entry) add(entry,entry.name,ledgerEffects[entry.id]);
   }
-  return '<div class="block-stack">' + debtCard(c) + infoCard('Abilities',
-    '<div class="reference-grid">' + [...cards.values()].join('') + '</div>') + '</div>';
+  return [...cards.values()];
+}
+
+function ledgerDebts(){
+  return '<div class="block-stack">' + debtCard(current()) + infoCard('Abilities',
+    '<div class="reference-grid">' + ledgerAbilities().join('') + '</div>') + '</div>';
 }
 
 // The ledger owns amounts, direction and settlement. A contact is an ordinary
@@ -2630,10 +2677,10 @@ function debtSummary(debt) {
     ${pill(amount, 'accent')}`;
 }
 
-function ledgerRow(debt) {
+function ledgerRow(debt,showDirection=false) {
   return `<button type="button" class="ledger-row" data-action="debt-open" data-id="${esc(debt.id)}" aria-haspopup="dialog">
     ${debtSummary(debt)}${ico('chevron')}
-    ${debt.settled ? `<span class="small muted">${debt.direction === 'owe' ? 'I owed' : 'Owed to me'}</span>` : ''}
+    ${showDirection || debt.settled ? `<span class="small muted">${showDirection ? debtDirection(debt) : debt.direction==="owe" ? "I owed" : "Owed to me"}</span>` : ''}
   </button>`;
 }
 
@@ -2641,12 +2688,10 @@ function debtDetails(button) {
   const debt = current().debts?.find(d => d.id === button.dataset.id);
   if (!debt || !isVykk(current())) return;
   castTrigger = button;
-  const person=debt.personId && lookupWorld(debt.personId);
   const node=debtNode(debt);
   const comments=worldNotes().filter(note=>noteEdges(note).includes(node.id));
   modal(debtDirection(debt), `<div class="block-stack">
     <div class="person-tools">
-      ${person ? viewPerson(person) : ''}
       ${entryConnections(node)}
       ${linkedNoteButton(node)}
       <button class="icon-btn" aria-label="Edit debt" title="Edit debt" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')}</button>
@@ -2662,7 +2707,7 @@ function debtCard(c) {
   if(!isVykk(c)) return '';
   const debts = c.debts || [];
   function group(title, entries) {
-    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(ledgerRow).join('')}</div>`;
+    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(d=>ledgerRow(d)).join('')}</div>`;
   }
   const settled = debts.filter(d => d.settled);
   return infoCard('Debt', `<div class="block-stack">
@@ -4044,6 +4089,7 @@ function modal(title, content, view = '') {
   const dialog = document.getElementById('modal');
   dialog.dataset.view = view;
   document.getElementById('modal-roll-open').hidden = true;
+  document.getElementById('modal-relationship-edit').hidden = true;
   document.getElementById('modal-title').textContent = title;
   cancelPress();
   document.getElementById('modal-content').innerHTML = content;
@@ -4426,10 +4472,7 @@ function relationshipDetails(button) {
   const target = relationshipTarget(rel);
   const count = worldNotes().filter(note=>noteEdges(note).includes(target.id)).length;
   modal(rel.name,`<div class="block-stack">
-    <div class="flex-spread">
-      <div class="record-details">${esc(rel.description || 'Add a short description')}</div>
-      <button class="icon-btn" aria-label="Edit relationship" data-action="relationship-edit" data-index="${index}">${ico('edit')}</button>
-    </div>
+    <div class="record-details">${esc(rel.description || 'Add a short description')}</div>
     <div><span class="field-label">Depth</span><div id="profile-depth">${depthPicker(rel,index)}</div></div>
     ${bond ? `<button class="ledger-row" data-action="relationship-bond" data-id="${esc(bond.id)}" aria-haspopup="dialog">
       <strong>Bond · ${esc(bond.name)}</strong><span></span>${ico('chevron')}
@@ -4439,6 +4482,9 @@ function relationshipDetails(button) {
       <strong>View notes</strong>${pill(count,'accent')}${ico('chevron')}
     </button>
   </div>`,'reference');
+  const edit=document.getElementById('modal-relationship-edit');
+  edit.dataset.index=String(index);
+  edit.hidden=false;
 }
 
 function bondPicker(id) {

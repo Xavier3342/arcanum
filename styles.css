@@ -190,7 +190,7 @@ html { -webkit-tap-highlight-color: transparent; }
 .reference-roll-form [hidden] { display: none; }
 .modal-head-actions { display: flex; align-items: center; gap: 8px; margin-left: 12px; }
 #modal-roll-open { min-height: 44px; padding-inline: 10px; background: var(--accent-glow); color: var(--accent); }
-#modal-roll-open[hidden] { display: none; }
+#modal-relationship-edit[hidden], #modal-roll-open[hidden] { display: none; }
 .modal[data-view="reference-roll"] { width: min(100%, 480px); }
 .reference-body p, .reference-dialog > p { margin: 0; }
 .reference-body { display: grid; gap: 10px; overflow-wrap: anywhere; }

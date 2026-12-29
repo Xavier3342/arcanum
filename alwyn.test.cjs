@@ -1483,7 +1483,9 @@ test('Vykk debts reuse people, link in both directions and preserve personal tex
   assert.equal(saved.debts[0].personId,'entry-existing');
   const person=saved.debts[1].personId;
   app.click('debt-open',{id:'two'});
-  assert.ok(app.element('modal-content').innerHTML.includes('data-action="lore-go" data-id="'+person+'"'));
+  assert.doesNotMatch(app.element("modal-content").innerHTML,/data-action="lore-go"/);
+  app.click("graph",{id:"debt-two"});
+  assert.ok(app.graphState().layout.nodes.some(n=>n.item.id===person));
   app.click('lore-go',{id:person});
   assert.match(app.screen(),/data-action="debt-open" data-id="two".*Outstanding favor/s);
   app.click('graph',{id:person});
@@ -1811,7 +1813,10 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   assert.match(profile,/Old friend[\s\S]*Bond · Rivals/);
   assert.doesNotMatch(profile,/history-form|What happened|<details|Always a Competition/);
   assert.match(profile,/data-action="relationship-bond" data-id="bond-rivals"/);
-  assert.match(profile,/aria-label="Edit relationship"/);
+  assert.doesNotMatch(profile,/data-action="relationship-edit"/);
+  assert.equal(app.element('modal-relationship-edit').hidden,false);
+  assert.equal(app.element('modal-relationship-edit').dataset.index,'0');
+  assert.match(fs.readFileSync(require.resolve('./index.html'),'utf8'),/id="modal-relationship-edit"[^>]*data-action="relationship-edit".*?<\/button><button id="modal-close"/);
   assert.equal(profile.match(/data-action="relationship-depth"/g).length,4);
   app.click('relationship-depth',{index:'0',depth:'3'});
   assert.equal(app.state().characters[0].relationships[0].depth,3);
@@ -1820,6 +1825,7 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   app.click('relationship-bond',{id:'bond-rivals'});
   assert.match(app.screen(),/Rivals[\s\S]*Kai/);
   assert.equal(app.element('modal-title').textContent,'Rivals');
+  assert.equal(app.element('modal-relationship-edit').hidden,true);
   assert.match(app.element('modal-content').innerHTML,/Always a Competition/);
   const saved = app.state();
   assert.equal(app.normalizeImported(saved.characters[0]).relationships[0].bondId,'bond-rivals');
@@ -3039,7 +3045,8 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   assert.doesNotMatch(html,/data-action="lore-go"/);
   assert.equal(html.match(/Friend/g).length,1);
   app.click('debt-open',{id:'test'});
-  checkIcons(app.element('modal-content').innerHTML,['graph','lore-go']);
+  checkIcons(app.element('modal-content').innerHTML,['graph']);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/data-action="lore-go"/);
   assert.match(html,/Background.*Test history.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
   assert.equal(html.split('Red wax seal').length,2);
   app.click('lore-go',{id});
@@ -3353,4 +3360,31 @@ test('Ledger combines organization and place filters with search and keeps disti
   assert.doesNotMatch(rows(),/Osric Vane/);
   filter('Place','');
   assert.match(rows(),/Osric Vane/);
+});
+
+test('People search opens Ledger results outside the people directory and clears back to filtered people',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.debts=[{id:'one',personId:null,name:'Dockyard',size:'Big',details:'Indigo shipment',direction:'owe',settled:true}];
+  c.worldNotes=[{id:'a',title:'Route',body:'Indigo delivery',links:['debt-one']},
+    {id:'b',title:'Private reminder',body:'Indigo deadline',links:[]}];
+  c.ledgerBookmarks=['note-b','kingdom-of-aldermark'];
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  app.change('',{dataset:{ledgerFilter:'Organization'},value:'subject-house-lucente'});
+  const search=value=>{
+    app.input('',{id:'ledger-search',value});
+    return app.element('ledger-results').innerHTML;
+  };
+  const results=search('INDIGO');
+  assert.match(results,/Debts.*data-action="debt-open" data-id="one".*Settled/s);
+  assert.match(results,/Bookmarks.*data-id="note-b".*Private reminder/s);
+  assert.match(results,/Linked notes.*data-action="world-note-open" data-id="a"/s);
+  app.click('debt-open',{id:'one'});
+  assert.match(app.element('modal-content').innerHTML,/Indigo shipment/);
+  assert.match(search('Aldermark'),/Bookmarks.*data-id="kingdom-of-aldermark"/s);
+  assert.match(search('The Oldest Game'),/Abilities.*data-action="reference-open"/s);
+  const restored=search('');
+  assert.match(restored,/Aurelio Lucente/);
+  assert.doesNotMatch(restored,/Dockyard|Private reminder|Dario Alvarenga/);
 });
