@@ -936,9 +936,9 @@ test('mobile age selector changes Alwyn view and the journal renders only the se
   assert.match(picker.innerHTML, /value="sage" selected/);
   app.click('nav', {screen:'notes'});
   assert.match(app.screen(), /No relationships yet/);
-  app.click('workspace-section', {section:'bonds'});
+  assert.doesNotMatch(app.screen(),/data-section="bonds"/);
   assert.match(app.screen(), /No active bonds/);
-  assert.doesNotMatch(app.screen(), /Champions|No relationships yet/);
+  assert.doesNotMatch(app.screen(), /Champions|Add debt/);
   assert.doesNotMatch(app.screen(), /Shared campaign journal/);
   app.change('', {id:'mobile-age-picker', value:'overview'});
   assert.match(picker.innerHTML, /value="overview" selected/);
@@ -1287,14 +1287,18 @@ test('leveling up opens the advancement record with the new level', () => {
   assert.match(app.element('modal-content').innerHTML,/data-level="3"/);
 });
 
-test('Relationships keeps debts separate by direction, with settlement, import and deletion', () => {
+test('Ledger keeps debts separate by direction, with settlement, import and deletion', () => {
   let app = openApp(bardApp().state());
   const open = () => {
     app.click('nav', {screen:'notes'});
     app.click('workspace-section', {section:'relationships'});
+    assert.match(app.screen(), /Add relationship.*Bonds/s);
+    assert.doesNotMatch(app.screen(), /Add debt|data-section="bonds"|Owed to me/);
+    app.click('nav',{screen:'ledger'});
+    app.click('workspace-section',{section:'debts'});
   };
   open();
-  assert.match(app.screen(), /Add relationship.*Add debt/s);
+  assert.match(app.screen(), /Add debt/);
   const add = (fields, id='') => app.submit('character-record-form', fields, {key:'debts',id});
   const favor = {name:'Captain', details:'A passage <home>', direction:'owe'};
   add(favor);
@@ -1338,8 +1342,8 @@ test('Countercharm separates the scene protection from the miss and roll', () =>
 
 test('Favor sizes work without notes and survive import', () => {
   const app = openApp(bardApp().state());
-  app.click('nav', {screen:'notes'});
-  app.click('workspace-section', {section:'relationships'});
+  app.click('nav', {screen:'ledger'});
+  app.click('workspace-section', {section:'debts'});
   for (const size of ['Small','Average','Big','Outstanding']) {
     app.submit('character-record-form',{name:'Captain',direction:'owe',size},{key:'debts',id:''});
     assert.match(app.screen(),new RegExp(size+' favor'));
@@ -1487,7 +1491,9 @@ test('Vykk debts reuse people, link in both directions and preserve personal tex
   app.click("graph",{id:"debt-two"});
   assert.ok(app.graphState().layout.nodes.some(n=>n.item.id===person));
   app.click('lore-go',{id:person});
-  assert.match(app.screen(),/data-action="debt-open" data-id="two".*Outstanding favor/s);
+  assert.match(app.screen(),/data-action="person-debts".*View 1 active debt/s);
+  app.click('person-debts',{id:person});
+  assert.match(app.element('modal-content').innerHTML,/data-action="debt-open" data-id="two".*Outstanding favor/s);
   app.click('graph',{id:person});
   assert.match(app.element('modal-content').innerHTML,/data-id="debt-two"/);
   app.click('graph-explore',{id:'debt-two'});
@@ -1501,7 +1507,9 @@ test('Vykk debts reuse people, link in both directions and preserve personal tex
   assert.equal(copy.worldEntries.length,3);
   assert.equal(copy.debts.filter(d=>d.personId===person).length,2);
   restored.click('lore-go',{id:person});
-  assert.match(restored.screen(),/I owed · Settled/);
+  assert.match(restored.screen(),/View 1 active debt and settled debts/);
+  restored.click('person-debts',{id:person});
+  assert.match(restored.element('modal-content').innerHTML,/I owed · Settled/);
   restored.click('record-delete',{key:'debts',id:'two'});
   assert.ok(restored.state().characters[0].worldEntries.some(e=>e.id===person));
   restored.click('graph',{id:person});
@@ -1582,11 +1590,11 @@ test('Vykk ledger cards keep descriptions in the detail dialog', () => {
   assert.match(app.element('modal-content').innerHTML,/Edit debt.*Secret &lt;passage&gt;/s);
   app.click('record-edit',{key:'debts',id});
   assert.match(app.element('modal-content').innerHTML,/Former captain.*Secret &lt;passage&gt;/s);
-  app.submit('character-record-form',{...fields,size:'',amount:'10 silver',settled:'yes'}, {key:'debts',id});
+  app.submit('character-record-form',{...fields,size:'',amount:'10',settled:'yes'}, {key:'debts',id});
   const copy = app.normalizeImported(app.state().characters[0]);
-  assert.equal(copy.debts[0].amount,'10 silver');
+  assert.equal(copy.debts[0].amount,'10 Treasure');
   assert.equal(copy.debts[0].relationship,'Former captain');
-  assert.match(app.screen(),/Settled.*10 silver/s);
+  assert.match(app.screen(),/Settled.*10 Treasure/s);
   assert.doesNotMatch(app.screen(),/Secret/);
 });
 
@@ -2106,7 +2114,7 @@ test('history and linked notes follow a renamed relationship through import and 
   copy.worldNotes.push(...migrated.worldNotes);
   const restored = openApp({characters:[copy],activeId:copy.id});
   restored.click('nav',{screen:'notes'});
-  restored.click('workspace-section',{section:'bonds'});
+  assert.match(restored.screen(),/Add relationship.*Bonds/s);
   assert.match(restored.screen(),/Rivals[\s\S]*Elias Vane/);
   restored.click('nav',{screen:'encyclopedia'});
   restored.click('workspace-section',{section:'notes'});
@@ -2344,13 +2352,13 @@ test('Bonds groups active relationships and drops the last cleared assignment',(
   const app = bardApp();
   app.click('nav',{screen:'notes'});
   for (const name of ['Kai','Mae']) app.submit('relationship-form',{name,depth:'1',bondId:'bond-rivals'},{index:''});
-  app.click('workspace-section',{section:'bonds'});
+  assert.doesNotMatch(app.screen(),/data-section="bonds"/);
   assert.equal(app.screen().match(/data-id="bond-rivals"/g).length,1);
   assert.match(app.screen(),/Kai · Mae/);
   assert.doesNotMatch(app.screen(),/Champions|Siblings/);
   app.submit('relationship-form',{name:'Kai',depth:'1',bondId:''},{index:'0'});
   assert.match(app.screen(),/Rivals[\s\S]*Mae/);
-  assert.doesNotMatch(app.screen(),/Kai/);
+  assert.doesNotMatch(app.screen(),/Rivals.*Kai/s);
   app.submit('relationship-form',{name:'Mae',depth:'1',bondId:''},{index:'1'});
   assert.match(app.screen(),/No active bonds/);
   assert.doesNotMatch(app.screen(),/Rivals/);
@@ -2983,6 +2991,9 @@ test('Ledger people stay through settlement, search by affiliation and stay sepa
   assert.match(app.element('ledger-results').innerHTML,/Celia Marr/);
   const id=app.allEntries().find(p=>p.name==='Celia Marr').id;
   app.click('ledger-person',{id});
+  assert.match(app.element('modal-content').innerHTML,/View 1 active debt and settled debts/);
+  assert.doesNotMatch(app.element('modal-content').innerHTML,/Big favor/);
+  app.click('person-debts',{id});
   assert.match(app.element('modal-content').innerHTML,/Owed to me.*Big favor.*Settled/s);
   assert.doesNotMatch(app.element('modal-content').innerHTML,/Remove from Ledger/);
   app.submit('character-record-form',{...c.debts[0],settled:'yes'},{key:'debts',id:'one'});
@@ -3047,10 +3058,13 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   app.click('debt-open',{id:'test'});
   checkIcons(app.element('modal-content').innerHTML,['graph']);
   assert.doesNotMatch(app.element('modal-content').innerHTML,/data-action="lore-go"/);
-  assert.match(html,/Background.*Test history.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
+  assert.match(html,/View 0 active debts and settled debts.*Background.*Test history.*Delivery/s);
+  assert.doesNotMatch(html,/Recovered &lt;cargo&gt;|Debt history/);
+  app.click('person-debts',{id});
+  assert.match(app.element('modal-content').innerHTML,/Settled.*Recovered &lt;cargo&gt;/s);
   assert.equal(html.split('Red wax seal').length,2);
   app.click('lore-go',{id});
-  assert.match(app.screen(),/class="person-link" data-action="debt-open"/);
+  assert.match(app.screen(),/class="icon-btn comment-count debt-count" data-action="person-debts"/);
   const edited=app.state();
   edited.characters[0].worldEntries[0].body='Procurement agent · Friend';
   assert.equal(openApp(edited).allEntries().find(e=>e.id===id).body,'Procurement agent · Friend');
@@ -3352,8 +3366,14 @@ test('Ledger combines organization and place filters with search and keeps disti
   assert.doesNotMatch(rows(),/Aurelio Lucente/);
   app.click('ledger-person',{id});
   const html=app.element('modal-content').innerHTML;
-  for(const role of ['Friend','Mentor']) assert.equal(html.split(role).length,2);
-  assert.equal(html.match(/data-action="debt-open"/g).length,3);
+  assert.match(html,/View 3 active debts/);
+  assert.doesNotMatch(html,/data-action="debt-open"|Debt history/);
+  app.click('person-debts',{id});
+  const list=app.element('modal-content').innerHTML;
+  assert.equal(list.match(/data-action="debt-open"/g).length,3);
+  assert.match(list,/Friend.*Mentor/s);
+  app.click('person-debt-add',{id});
+  assert.match(app.element('modal-content').innerHTML,/value="Mira".*value="entry-pilot"/s);
   app.input('',{id:'ledger-search',value:''});
   filter('Organization','');
   assert.match(rows(),/Dario Alvarenga/);
@@ -3539,11 +3559,30 @@ test('Debt amount changes on the card persist without changing its linked person
   assert.doesNotMatch(card(),/ledger-summary ledger-row/);
   app.change('',{id:'quick-debt-size',dataset:{id:'ship'},value:'Small'});
   assert.deepEqual(app.state().characters[0].debts[0],{...before,size:'Small'});
-  app.submit('quick-debt-form',{amount:'15 silver'},{id:'ship'});
-  assert.match(card(),/selected>15 silver.*Ship log/s);
+  app.submit('quick-debt-form',{amount:'15'},{id:'ship'});
+  assert.match(card(),/selected>15 Treasure.*Ship log/s);
   const debt=openApp(app.state()).state().characters[0].debts[0];
-  assert.equal(debt.amount,'15 silver');
+  assert.equal(debt.amount,'15 Treasure');
   assert.equal(debt.personId,before.personId);
   assert.equal(debt.settled,true);
   assert.equal(debt.details,'Crossing');
+});
+
+test('Old custom amounts survive edits until a new Treasure amount is chosen',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  c.debts=[{id:'old',name:'Mira',direction:'owed',amount:'10 silver'}];
+  const app=openApp(state);
+  app.click('record-edit',{key:'debts',id:'old'});
+  assert.match(app.element('modal-content').innerHTML,/selected>10 silver.*Custom Treasure/s);
+  const edit=(size,amount)=>app.submit('character-record-form',{size,amount,name:'Mira',direction:'owed',details:'Changed'},{key:'debts',id:'old'});
+  edit('legacy','');
+  assert.equal(app.state().characters[0].debts[0].amount,'10 silver');
+  for(const invalid of ['0','-1','2.5','12 silver','']){
+    edit('',invalid);
+    assert.equal(app.state().characters[0].debts[0].amount,'10 silver');
+  }
+  edit('','3');
+  assert.equal(app.state().characters[0].debts[0].amount,'3 Treasure');
+  app.click('record-edit',{key:'debts',id:'old'});
+  assert.match(app.element('modal-content').innerHTML,/selected>Custom Treasure.*name="amount".*value="3"/s);
 });

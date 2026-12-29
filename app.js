@@ -743,7 +743,7 @@ const workspaceSections = {
   encyclopedia: [['world','World'],['maps','Maps'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Rules']],
-  notes: [['relationships', 'Relationships'], ['struggle', 'Struggle'], ['bonds', 'Bonds']],
+  notes: [['relationships', 'Relationships'], ['struggle', 'Struggle']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
 const selectedSection = {ledger:'debts',encyclopedia:'world', magic: 'spells', play: 'roll', notes: 'relationships', equipment: 'inventory'};
@@ -2524,32 +2524,41 @@ function personNotes(person,debts){
   return worldNotes().filter(n=>noteEdges(n).some(id=>ids.has(id)));
 }
 
-function debtLink(d){
-  return `<button class="person-link" data-action="debt-open" data-id="${esc(d.id)}" aria-haspopup="dialog">
-    <span>${debtDirection(d)} · ${esc(d.size ? d.size+' favor' : d.amount || 'Favor')}</span>${ico('chevron')}</button>`;
+function debtCounter(id){
+  if(!isVykk(current())) return '';
+  const debts=current().debts.filter(d=>d.personId===id);
+  if(!debts.length) return '';
+  const count=debts.filter(d=>!d.settled).length;
+  const label=`View ${count} active debt${count===1?'':'s'}`+(count<debts.length?' and settled debts':'');
+  return `<button type="button" class="icon-btn comment-count debt-count" data-action="person-debts" data-id="${esc(id)}"
+    aria-haspopup="dialog" aria-label="${label}" title="${label}">${ico('book')}<span aria-hidden="true">${count}</span></button>`;
+}
+
+function personDebts(person){
+  const debts=current().debts.filter(d=>d.personId===person.id);
+  const active=debts.filter(d=>!d.settled), settled=debts.filter(d=>d.settled);
+  const rows=items=>items.map(d=>{
+    const preview=d.details || d.relationship || '';
+    return ledgerRow(d,false,{title:debtDirection(d),subtitle:preview.length>80 ? preview.slice(0,80)+'…' : preview});
+  }).join('');
+  modal(person.name,`<div class="block-stack">
+    <div class="group-list"><strong>Active debts · ${active.length}</strong>${rows(active)}</div>
+    ${settled.length ? `<details><summary>Settled · ${settled.length}</summary><div class="group-list">${rows(settled)}</div></details>` : ''}
+    ${person.type==='Person' ? `<button class="btn" data-action="person-debt-add" data-id="${esc(person.id)}">${ico('plus')} Add debt</button>` : ''}
+  </div>`);
 }
 
 function ledgerPerson(person) {
   const debts=current().debts.filter(d=>d.personId===person.id);
   const notes=personNotes(person,debts);
-  const labels=new Set((person.body || '').split(/[·\n]/).map(contactKey));
-  function relationshipLabel(value){
-    const key=contactKey(value || '');
-    if(!key || labels.has(key)) return '';
-    labels.add(key);
-    return `<div class="small muted">${esc(value)}</div>`;
-  }
   const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
   modal(person.name,`<div class="block-stack person-history">
     <strong class="muted">${esc(person.group)}</strong>
-    <div class="person-tools">${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}
+    <div class="person-tools">${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}${debtCounter(person.id)}
       ${notes.length ? noteCounter(person.id,notes.length,'ledger-notes') : ''}</div>
     ${person.body ? paragraph(person.body,person) : ''}
     ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
       ${lines.map(line=>paragraph(line,person)).join('')}</section>`).join('')}
-    ${debts.length ? `<section><h3>Debt history</h3>${debts.map(d=>`<article>${debtLink(d)}
-      ${relationshipLabel(d.relationship)}
-      ${d.details ? `<p class="ledger-bio">${esc(d.details)}</p>` : ''}</article>`).join('')}</section>` : ''}
     ${notes.length ? `<section><h3>Linked notes</h3>${notes.map(n=>`<article>
       <button class="person-link" data-action="world-note-open" data-id="${esc(n.id)}">${esc(n.title)} ${ico('chevron')}</button>
       ${paragraph(n.body,n)}</article>`).join('')}</section>` : ''}
@@ -2710,17 +2719,17 @@ function graphTargets(){
   return noteTargets().filter(t=>t.type && t.type!=='Map');
 }
 
-function debtSummary(debt) {
+function debtSummary(debt,{title=debt.name,subtitle=debt.relationship || 'Relationship unspecified'}={}) {
   const amount = debt.size ? debt.size + ' favor' : debt.amount || 'Unspecified';
-  return `<span class="ledger-person"><strong>${esc(debt.name)}</strong>
-    <span class="small muted">${esc(debt.relationship || 'Relationship unspecified')}</span></span>
+  return `<span class="ledger-person"><strong>${esc(title)}</strong>
+    ${subtitle ? `<span class="small muted">${esc(subtitle)}</span>` : ''}</span>
     ${pill(amount, 'accent')}`;
 }
 
-function ledgerRow(debt,showDirection=false) {
+function ledgerRow(debt,showDirection=false,personView) {
   return `<button type="button" class="ledger-row" data-action="debt-open" data-id="${esc(debt.id)}" aria-haspopup="dialog">
-    ${debtSummary(debt)}${ico('chevron')}
-    ${showDirection || debt.settled ? `<span class="small muted">${showDirection ? debtDirection(debt) : debt.direction==="owe" ? "I owed" : "Owed to me"}</span>` : ''}
+    ${debtSummary(debt,personView)}${ico('chevron')}
+    ${!personView && (showDirection || debt.settled) ? `<span class="small muted">${showDirection ? debtDirection(debt) : debt.direction==="owe" ? "I owed" : "Owed to me"}</span>` : ''}
   </button>`;
 }
 
@@ -2756,11 +2765,11 @@ function debtDetails(button) {
       <select id="quick-debt-size" data-id="${esc(debt.id)}" aria-label="Debt amount">
         ${!debt.size ? diceOption('current','current',debt.amount || 'Unspecified') : ''}
         ${favorSizes.map(size=>diceOption(size,debt.size,size+' favor')).join('')}
-        <option value="custom">Custom amount…</option>
+        <option value="custom">Custom Treasure…</option>
       </select>
     </div>
     <form id="quick-debt-form" data-id="${esc(debt.id)}" hidden>
-      <input class="input" name="amount" required maxlength="40" aria-label="Custom debt amount" placeholder="10 silver" value="${esc(debt.amount || '')}">
+      <input class="input" type="number" min="1" step="1" inputmode="numeric" name="amount" required aria-label="Treasure" placeholder="1" value="${treasureValue(debt)}"><strong>Treasure</strong>
       <button class="btn primary" type="submit">Save</button>
     </form>
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
@@ -2784,25 +2793,36 @@ function debtCard(c) {
   </div>`);
 }
 
-function debtModal(record) {
+function treasureAmount(value){
+  const text=String(value ?? '').trim();
+  return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) && Number(text)>0 ? Number(text)+' Treasure' : '';
+}
+function treasureValue(record){
+  return /^(\d+) Treasure$/.exec(record?.amount || '')?.[1] || '';
+}
+function debtModal(record,person) {
   if(!isVykk(current())) return;
   mentionState=null;
+  const value=treasureValue(record);
+  const legacy=record && !record.size && !value;
+  const selected=record ? record.size || (legacy?'legacy':'') : 'Average';
   modal(record ? 'Edit debt' : 'Add debt', `<form id="character-record-form" data-key="debts" data-id="${esc(record?.id || '')}">
     <div class="block-stack">
       <label><span class="field-label">Direction</span><select name="direction">
         ${diceOption('owe',record?.direction || 'owe','I owe')}${diceOption('owed',record?.direction,'Owed to me')}</select></label>
       <div><label for="debt-person" class="field-label">Person or group</label>
-        <input id="debt-person" class="input" name="name" required maxlength="120" value="${esc(record?.name || '')}"
+        <input id="debt-person" class="input" name="name" required maxlength="120" value="${esc(record?.name || person?.name || '')}"
           placeholder="Type @ to find a person" autocomplete="off" aria-controls="mentions" aria-autocomplete="list">
-        <input type="hidden" id="debt-person-id" name="personId" value="${esc(record?.personId || '')}">
+        <input type="hidden" id="debt-person-id" name="personId" value="${esc(record?.personId || person?.id || '')}">
           <div id="mentions" role="listbox" aria-label="People" hidden></div>
           <small class="muted">Type @ to link an existing person, or enter a new name.</small>
       </div>
       <label><span class="field-label">Relationship</span><input class="input" name="relationship" maxlength="80" placeholder="Former captain" value="${esc(record?.relationship || '')}"></label>
       <label><span class="field-label">Debt amount</span><select name="size" id="debt-size">
-        ${diceOption('',record ? record.size : 'Average','Custom amount')}
-        ${favorSizes.map(size => diceOption(size,record ? record.size : 'Average',size + ' favor')).join('')}</select></label>
-      <label id="debt-amount" ${!record || record.size ? 'hidden' : ''}><span class="field-label">Custom amount</span><input class="input" name="amount" maxlength="40" placeholder="10 silver" value="${esc(record?.amount || '')}"></label>
+        ${legacy ? diceOption('legacy',selected,record.amount || 'Unspecified') : ''}
+        ${diceOption('',selected,'Custom Treasure')}
+        ${favorSizes.map(size => diceOption(size,selected,size + ' favor')).join('')}</select></label>
+      <label id="debt-amount" ${selected ? 'hidden' : ''}><span class="field-label">Treasure</span><input class="input" type="number" min="1" step="1" inputmode="numeric" name="amount" placeholder="1" value="${value}" ${selected?'disabled':''}></label>
       <label><span class="field-label">Description</span><textarea name="details" placeholder="What happened?">${esc(record?.details || '')}</textarea></label>
       <label><input type="checkbox" name="settled" value="yes" ${record?.settled ? 'checked' : ''}> Settled</label>
     </div>
@@ -3852,7 +3872,7 @@ function worldArticle(entry) {
   const actions=`${entryConnections(entry,item!==entry)}
     <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
     ${linkedNoteButton(entry)}
-    ${bookmarkButton(entry.id)}
+    ${bookmarkButton(entry.id)}${debtCounter(entry.id)}
     <span id="entry-comments">${entryComments(entry)}</span>`;
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
@@ -3865,7 +3885,6 @@ function worldArticle(entry) {
       ${topics.length ? `<nav class="place-jumps" aria-label="Jump to heading">
         ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
-      ${isVykk(current()) ? current().debts.filter(d=>d.personId===entry.id).map(debtLink).join('') : ''}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
         <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>
@@ -4108,7 +4127,7 @@ function activeBonds(c) {
 
 function renderNotes() {
   const c = current(), section = selectedSection.notes;
-  const panels = {bonds: () => activeBonds(c), struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet. Add another player character here.</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + debtCard(c)};
+  const panels = {struggle: () => journalStruggle(c), relationships: () => infoCard('Relationships',`<div class="group-list">${c.relationships.length?c.relationships.map(relationshipCard).join(''):'<div class="empty">No relationships yet. Add another player character here.</div>'}</div><button class="btn" style="margin-top:13px" data-action="relationship-new">${ico('plus')} Add relationship</button>`) + activeBonds(c)};
   return '<div class="journal-layout">' + workspacePanel('notes', section, panels[section]()) + '</div>' + workspaceNav('notes');
 }
 function treasureMarks(c) {
@@ -4707,6 +4726,14 @@ case 'bookmark-toggle': {
 case 'ledger-create':
   if(isVykk(c)) entryDialog('',true);
   break;
+case 'person-debts':
+case 'person-debt-add': {
+  const person=isVykk(c) && lookupWorld(a.dataset.id);
+  if(!person) break;
+  if(kind==='person-debts') personDebts(person);
+  else if(person.type==='Person') debtModal(null,person);
+  break;
+}
 case 'ledger-edit':
 case 'ledger-person': {
   const person=isVykk(c) && lookupWorld(a.dataset.id);
@@ -4932,7 +4959,7 @@ case 'relationship-bond': {
   if (!bond) break;
   closeModal();
   screen = 'notes';
-  selectedSection.notes = 'bonds';
+  selectedSection.notes = 'relationships';
   render();
   const row = document.querySelector(`.journal-layout [data-action="reference-open"][data-id="${bond.id}"]`);
   row?.scrollIntoView({block:'center',behavior:'instant'});
@@ -5163,7 +5190,11 @@ if (a.id === 'quick-debt-size') {
   }
   return;
 }
-if (a.id === 'debt-size') { document.getElementById('debt-amount').hidden = Boolean(a.value); return; }
+if (a.id === 'debt-size') {
+  const field=document.getElementById('debt-amount');
+  field.hidden=field.querySelector('input').disabled=Boolean(a.value);
+  return;
+}
 if (a.form?.id === 'exchange') { updateTrade(a.form); return; }
 if (a.id === 'rules-family' && screen === 'play') {
   playRulesFamily = a.value;
@@ -5221,8 +5252,8 @@ document.addEventListener('input', e => {
 document.addEventListener('submit',e=>{
 if (e.target.id === 'quick-debt-form') {
   e.preventDefault();
-  const amount=String(new FormData(e.target).get('amount') || '').trim().slice(0,40);
-  if(!amount) return toast('Enter an amount.');
+  const amount=treasureAmount(new FormData(e.target).get('amount'));
+  if(!amount) return toast('Enter a positive whole number of Treasure.');
   setDebtAmount(e.target.dataset.id,'',amount);
   debtDetails(castTrigger);
   return;
@@ -5378,6 +5409,13 @@ if(e.target.id === 'character-record-form') {
   const fields = Object.fromEntries(new FormData(e.target));
   if (key === 'inventory' && id) fields.catalogId = current().inventory.find(item=>item.id===id)?.catalogId;
   if(key==='debts' && isVykk(current())){
+    if(fields.size==='legacy'){
+      fields.amount=current().debts.find(d=>d.id===id)?.amount || '';
+      fields.size='';
+    } else if(!fields.size && (fields.size==='' || fields.amount)){
+      fields.amount=treasureAmount(fields.amount);
+      if(!fields.amount) return toast('Enter a positive whole number of Treasure.');
+    }
     const selected=fields.personId && lookupWorld(fields.personId);
     if(!selected || selected.type!=='Person' || selected.name!==fields.name) delete fields.personId;
     if(!fields.personId && String(fields.name || '').trimStart().startsWith('@')){
