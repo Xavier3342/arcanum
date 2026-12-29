@@ -3157,8 +3157,8 @@ function neighbours(entry) {
 }
 function entryConnections(entry,showName=false) {
   const peers=neighbours(entry);
-  if(entry.type==='Person' || entry.type==='Debt')
-    return contactIcon('graph',entry.id,'network','Connections · '+peers.length);
+  if(loreTypes.includes(entry.type) || entry.type==='Debt')
+    return contactIcon('graph',entry.id,'network',(showName ? entry.name+' · ' : '')+'Connections · '+peers.length);
   return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} ${showName ? esc(entry.name)+' · ' : ''}Connections · ${peers.length}</button>`;
 }
 let graphTypes=[];
@@ -3634,7 +3634,7 @@ function worldArticle(entry) {
     return '<p>'+(label && text.startsWith(esc(label)) ? '<strong>'+esc(label)+'</strong>'+text.slice(esc(label).length) : text)+'</p>';
   }
   const person=item.type==='Person';
-  const actions=`${person ? entryConnections(item) : ''}
+  const actions=`${entryConnections(entry,item!==entry)}
     <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
     ${linkedNoteButton(item)}
     ${bookmarkButton(entry.id)}
@@ -3652,7 +3652,6 @@ function worldArticle(entry) {
         ${topics.map(([title],i)=>`<button class="btn tiny" data-action="jump-heading" data-index="${i}">${esc(title)}</button>`).join('')}
       </nav>` : ''}
       ${isVykk(current()) ? current().debts.filter(d=>d.personId===entry.id).map(debtLink).join('') : ''}
-      ${entry.type==='Person' ? '' : entryConnections(entry,item!==entry)}
       ${mapped.length ? `<article class="region-topic"><h3>On the regional map</h3>
         <p>${mapped.map(site=>site.id === entry.id ? highlight(site.name) : esc(site.name)).join(' · ')}</p>
         <button class="btn" data-action="atlas-open" data-id="${mapped[0].map}">${ico('atlas')} Open map</button>

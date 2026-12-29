@@ -3203,3 +3203,17 @@ test('Add item combines type, exact price, unlisted and text search, resetting o
   app.click('item-catalog');
   assert.match(modal(),/>140 items</);
 });
+
+test('Every Encyclopedia entry type has one Connections icon before Edit targeting the selected entry',()=>{
+  const app=bardApp();
+  const entries=app.allEntries();
+  for(const type of ['Document','Place','Organization','Person','Event','Info']){
+    const entry=entries.find(e=>e.type===type && (type!=='Document'||e.name==='Emergency Obsidional Warrant'));
+    assert.ok(entry,type);
+    app.click('lore-go',{id:entry.id});
+    const html=app.screen();
+    assert.equal(html.split('data-action="graph"').length,2,type);
+    assert.ok(html.includes('class="icon-btn" data-action="graph" data-id="'+entry.id+'"'),type);
+    assert.match(html,/person-tools.*data-action="graph"[^>]*><svg.*?<\/svg><\/button>\s*<button[^>]*data-action="entry-edit"/s);
+  }
+});
