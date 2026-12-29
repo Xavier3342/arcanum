@@ -1057,7 +1057,7 @@ html { -webkit-tap-highlight-color: transparent; }
 #catalog-filters select { min-width:0; width:100%; min-height:44px; padding-inline:8px 24px; font-size:14px; }
 @media (max-width:350px) { #catalog-filters { grid-template-columns:minmax(0,1fr); } }
 #catalog-results { overflow-y:auto; overscroll-behavior:contain; padding:3px; }
-.catalog-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; gap:8px; align-items:start; padding:10px; margin-top:9px; background:var(--surface-2); border-radius:12px; overflow-wrap:anywhere; }
+.catalog-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; gap:8px; align-items:center; padding:10px; margin-top:9px; background:var(--surface-2); border-radius:12px; overflow-wrap:anywhere; }
 .catalog-row summary { display:flex; align-items:center; justify-content:space-between; min-height:44px; cursor:pointer; gap:6px; }
 .catalog-row summary::-webkit-details-marker { display:none; }
 .catalog-row summary svg { flex:none; color:var(--muted); }
