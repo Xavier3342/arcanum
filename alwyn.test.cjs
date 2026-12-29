@@ -2803,13 +2803,13 @@ test('The Five Powers connects to every realm in both directions, including edit
   }
 });
 
-test('overseas and Harrow groups mirror Places and preserve the Harrowfall link',()=>{
+test('overseas overview mirrors Places and The Harrow keeps its Harrowfall link',()=>{
   const app=bardApp();
   const direct=id=>{
     app.click('graph',{id});
     return Array.from(app.graphState().layout.nodes).filter(n=>n.role==='direct').map(n=>n.item.id);
   };
-  for(const [id,name,count] of [['lands-across-the-sea','Lands Across the Sea',2],['harrow-region','Harrow region',1]]){
+  for(const [id,name,count] of [['lands-across-the-sea','Lands Across the Sea',2]]){
     const entries=app.allEntries();
     assert.ok(entries.some(e=>e.id===id && e.name===name && e.type==='Info' && e.group==='World overview'));
     const members=Array.from(entries).filter(e=>e.type==='Place' && e.group===name).map(e=>e.id);
@@ -3387,4 +3387,49 @@ test('People search opens Ledger results outside the people directory and clears
   const restored=search('');
   assert.match(restored,/Aurelio Lucente/);
   assert.doesNotMatch(restored,/Dockyard|Private reminder|Dario Alvarenga/);
+});
+
+test('Harrow overview links, edits, comments and bookmarks migrate to one place',()=>{
+  const state=bardApp().state(), c=state.characters[0], place='subject-the-harrow', old='harrow-region';
+  c.worldEntries=[{id:old,type:'Info',name:'Harrow region',body:'Expedition log',links:['subject-osric-vane']},
+    {id:place,type:'Place',name:'The Harrow',body:'My description',links:[old]},
+    {id:'entry-log',type:'Document',name:'Log',body:'Notes',links:[old,place]}];
+  c.worldNotes=[{id:'n',title:'Camp',body:'Location',links:[old],refs:[{label:'Harrow region',id:old}]}];
+  c.worldConnections=[[old,place],[old,'subject-osric-vane'],['subject-osric-vane',place]];
+  c.ledgerBookmarks=[old,place];
+  const app=openApp(openApp(state).state()), saved=app.state().characters[0];
+  assert.ok(!app.allEntries().some(e=>e.id===old));
+  assert.deepEqual(saved.ledgerBookmarks,[place]);
+  assert.equal(saved.worldConnections.length,1);
+  assert.equal(saved.worldNotes.length,2);
+  assert.equal(saved.worldNotes[0].refs[0].id,place);
+  assert.deepEqual(saved.worldEntries.find(e=>e.id==='entry-log').links,[place]);
+  app.click('lore-go',{id:place});
+  assert.match(app.screen(),/person-tools.*comment-count.*View 2 comments.*My description/s);
+  app.click('entry-comments',{id:place});
+  assert.match(app.screen(),/Camp/);
+  assert.match(app.screen(),/Notes on the Harrow/);
+});
+
+test('Debt bookmarks open the correct debt, follow edits and settlement, and clear on deletion',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.debts=['a','b'].map(id=>({id,name:'Mira',direction:'owe',size:'Big',details:'Cargo '+id}));
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  app.click('debt-open',{id:'b'});
+  assert.match(app.element('modal-content').innerHTML,/data-action="bookmark-toggle" data-id="debt-b"/);
+  app.click('bookmark-toggle',{id:'debt-b'});
+  const next=openApp(app.state());
+  next.click('nav',{screen:'ledger'});
+  next.click('workspace-section',{section:'bookmarks'});
+  assert.match(next.screen(),/debt-b.*Mira.*Big favor.*Cargo b/s);
+  assert.doesNotMatch(next.screen(),/Cargo a|bookmark-toggle/);
+  next.click('lore-go',{id:'debt-b'});
+  assert.match(next.element('modal-content').innerHTML,/Remove bookmark.*Cargo b/s);
+  next.click('record-edit',{key:'debts',id:'b'});
+  next.submit('character-record-form',{...c.debts[1],size:'Small',settled:'yes'},{key:'debts',id:'b'});
+  assert.match(next.screen(),/Small favor.*Settled/s);
+  next.click('record-delete',{key:'debts',id:'b'});
+  assert.deepEqual(next.state().characters[0].ledgerBookmarks,[]);
+  assert.doesNotMatch(next.screen(),/debt-b/);
 });

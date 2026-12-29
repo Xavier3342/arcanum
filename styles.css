@@ -1339,10 +1339,17 @@ button[data-roll-charge][data-beat] {
 .person-tools .icon-btn:is(:hover,:focus-visible,[aria-pressed="true"]) { color:var(--accent); }
 [data-action="bookmark-toggle"][aria-pressed="true"] svg { fill:currentColor; }
 .person-tools .btn { flex:1; min-height:44px; }
-.region-guide .person-tools { margin:4px 0 10px; }
 .ledger-row.bookmark-row { grid-template-columns:minmax(0,1fr) 16px; }
 .icon-btn[data-action="bookmark-toggle"] { width:44px; height:44px; border-color:transparent; background:transparent; }
 .icon-btn[data-action="bookmark-toggle"][aria-pressed="true"] { color:var(--accent); }
 .journal-nav[aria-label="Ledger sections"] button { padding-inline:3px; }
 .ledger-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:var(--section-gap); }
 .ledger-filters select { min-width:0; width:100%; text-overflow:ellipsis; font-size:14px; }
+.region-guide .person-tools { margin:6px 0 16px; }
+#entry-comments { display:flex; margin-left:auto; }
+#entry-comments:empty { display:none; }
+.person-tools .comment-count {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  width:auto; min-width:48px; padding:0 8px; color:var(--accent);
+  font-size:14px; font-weight:600; font-variant-numeric:tabular-nums;
+}

@@ -115,6 +115,7 @@ const SYMBOLS={
 'warning':'<path d="m12 2 10 18H2L12 2Z"/><path d="M12 9v4m0 4h.01"/>',
 'bookmark':'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/>',
 'network':'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M11 8l-5 7m7-7 5 7M8 18h8"/>',
+'comments':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M7 8h9M7 12h6"/>',
 'comment-add':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-3.5-3.5v7"/>',
 'edit':'<path d="m16 5 3 3M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/>',
 'check-circle':'<circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 6-6"/>',
@@ -988,14 +989,45 @@ function renderPlay() {
     ${workspaceNav('play')}
   </div>`;
 }
-// Alwyn's shared library and independent age state, migrated once from earlier saves.
+// Redirect the retired Info overview to the existing Place.
+function mergeHarrowOverview(c){
+  const old='harrow-region', place='subject-the-harrow';
+  const redirect=id=>id===old ? place : id;
+  const unique=ids=>[...new Set(ids.map(redirect))];
+  const overview=c.worldEntries?.find(e=>e.id===old);
+  if(overview){
+    c.worldEntries=c.worldEntries.filter(e=>e!==overview);
+    // Retain personal edits separately, even when the place already has edits.
+    if(overview.name!=='Harrow region' || overview.body.trim()!=='The Harrow'){
+      const notes=c.worldNotes ||= [];
+      let id='harrow-overview';
+      while(notes.some(n=>n.id===id)) id+='-1';
+      notes.push({id,title:overview.name==='Harrow region'?'Notes on the Harrow':overview.name,
+        body:overview.body,refs:overview.refs,links:[place,...overview.links]});
+    }
+  }
+  for(const item of [...(c.worldEntries || []),...(c.worldNotes || [])]){
+    if(item.links?.includes(old)) item.links=unique(item.links).filter(id=>id!==item.id);
+    for(const ref of item.refs || []) if(ref.id===old) ref.id=place;
+  }
+  if(Array.isArray(c.ledgerBookmarks) && c.ledgerBookmarks.includes(old)) c.ledgerBookmarks=unique(c.ledgerBookmarks);
+  if(overview || c.worldConnections?.some(pair=>pair.includes(old))){
+    const edges=new Map();
+    for(const pair of [...(c.worldConnections || []),...(overview?.links || []).map(id=>[place,id])]){
+      const [a,b]=pair.map(redirect);
+      if(a!==b) edges.set(JSON.stringify([a,b].sort()),[a,b]);
+    }
+    c.worldConnections=[...edges.values()];
+  }
+}
+
 function migrateCharacter(character) {
   if (character.worldConnections) character.worldConnections = (Array.isArray(character.worldConnections) ? character.worldConnections : [])
     .filter(pair=>Array.isArray(pair) && pair.length===2 && pair[0]!==pair[1] && pair.every(id=>typeof id==='string'));
   if (character.worldEntries) {
     const entries = new Map();
     for (const entry of Array.isArray(character.worldEntries) ? character.worldEntries : []) {
-      if (!entry || typeof entry.id !== 'string' || (!/^entry-[a-zA-Z0-9_-]+$/.test(entry.id) && !worldById.has(entry.id)) ||
+      if (!entry || typeof entry.id !== 'string' || (!/^entry-[a-zA-Z0-9_-]+$/.test(entry.id) && !worldById.has(entry.id) && entry.id!=='harrow-region') ||
           !loreTypes.includes(entry.type) || typeof entry.name !== 'string' || typeof entry.body !== 'string') continue;
       entries.set(entry.id,{id:entry.id,type:entry.type,name:entry.name.slice(0,120),body:entry.body.slice(0,64000),
         refs:Array.isArray(entry.refs) ? entry.refs.filter(r=>typeof r?.id==='string' && typeof r.label==='string') : [],
@@ -1010,6 +1042,7 @@ function migrateCharacter(character) {
       if (!Array.isArray(note.links)) note.links=[];
       return note;
     });
+  mergeHarrowOverview(character);
   // Preserve legacy records without creating debt data on ordinary sheets.
   if(isVykk(character) || character.debts !== undefined){
     character.debts = (Array.isArray(character.debts) ? character.debts : [])
@@ -2356,6 +2389,7 @@ function bookmarkButton(id){
 }
 function bookmarkItems(entries){
   const items=new Map(entries.map(item=>[item.id,item]));
+  for(const debt of debtTargets()) items.set(debt.id,debt);
   for(const n of worldNotes()) items.set('note-'+n.id,{type:'Note',name:n.title,body:n.body});
   return items;
 }
@@ -2370,7 +2404,7 @@ function ledgerBookmarks(){
   const items=bookmarkItems(allEntries());
   const rows=bookmarkIds().filter(id=>items.has(id)).map(id=>bookmarkRow(id,items.get(id)));
   return rows.length ? `<div class="group-list">${rows.join('')}</div>` :
-    '<p class="muted">Tap the bookmark icon on a note or Encyclopedia entry to keep it here.</p>';
+    '<p class="muted">Tap the bookmark icon on a debt, note or Encyclopedia entry to keep it here.</p>';
 }
 
 function ledgerDirectory(){
@@ -2435,7 +2469,7 @@ function ledgerMatches(query,entries,people){
   const items=bookmarkItems(entries);
   for(const id of saved){
     const item=items.get(id);
-    if(!item || item.type==='Person') continue;
+    if(!item || item.type==='Person' || item.type==='Debt') continue;
     const topics=(item.guide?.topics || []).flat(3);
     if(matches([item.name,item.type,item.group,item.body,...topics].join(' '))) bookmarks.push(bookmarkRow(id,item));
   }
@@ -2695,6 +2729,7 @@ function debtDetails(button) {
       ${entryConnections(node)}
       ${linkedNoteButton(node)}
       <button class="icon-btn" aria-label="Edit debt" title="Edit debt" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')}</button>
+      ${bookmarkButton(node.id)}
     </div>
     <div class="ledger-summary">${debtSummary(debt)}</div>
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
@@ -2817,7 +2852,7 @@ for (const [parent,type,names] of subjects) {
     if(name==='Highlands'||name==='Lowlands') passages=passages.flatMap(line=>line.split('\n\n')).filter(line=>line.startsWith(name+' ·'));
     if(parent===vendrel && type==='Place') passages=passages.flatMap(line=>line.split('\n')).filter(line=>normalize(line).includes(normalize(name)));
     if(name==='The Northreach') passages.push(sourceById.get('this-year-3-ah').body);
-    worldIndex.push({id:subjectId(name),name,parent,type,group:source.type === 'Event' ? 'Harrow region' : source.name,
+    worldIndex.push({id:subjectId(name),name,parent,type,group:source.type === 'Event' ? 'Other places' : source.name,
       body:type==='Person' ? campaignBiographies[name] : passages.join('\n\n') || source.body});
   }
 }
@@ -2851,8 +2886,7 @@ for(const [name,group,body] of [
 // Mirror the Places directory, including regions derived from timeline subjects.
 const regionGroups = [
   ['the-five-powers','The Five Powers'],
-  ['lands-across-the-sea','Lands Across the Sea'],
-  ['harrow-region','Harrow region']
+  ['lands-across-the-sea','Lands Across the Sea']
 ];
 for(const [id,name] of regionGroups){
   const members=worldIndex.filter(entry=>entry.type==='Place' && entry.group===name);
@@ -2861,7 +2895,7 @@ for(const [id,name] of regionGroups){
   worldIndex.push({id,name,type:'Info',group:'World overview',
     body:[members[0].intro,list].filter(Boolean).join('\n\n')});
   for(const member of members){
-    // Keep the Harrow connected to its founding event as well as its region.
+    // Preserve any existing parent when adding a regional link.
     if(member.parent) member.regionId=id;
     else member.parent=id;
   }
@@ -3566,7 +3600,10 @@ function mountGraph(viewport,layout,old,oldCamera){
 
 function entryComments(item) {
   const count = worldNotes().filter(note=>noteEdges(note).includes(item.id)).length;
-  return count ? `<button type="button" class="btn tiny" data-action="entry-comments" data-id="${esc(item.id)}">${count} ${count===1?'comment':'comments'} ${ico('chevron')}</button>` : '';
+  if(!count) return '';
+  const label=`View ${count} ${count===1?'comment':'comments'}`;
+  return `<button type="button" class="icon-btn comment-count" data-action="entry-comments" data-id="${esc(item.id)}"
+    aria-label="${label}" title="${label}">${ico('comments')}<span aria-hidden="true">${count}</span></button>`;
 }
 
 const debtTargets = () => isVykk(current()) ? (current().debts || []).map(debtNode) : [];
@@ -3737,15 +3774,15 @@ function worldArticle(entry) {
   }
   const actions=`${entryConnections(entry,item!==entry)}
     <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
-    ${linkedNoteButton(item)}
-    ${bookmarkButton(entry.id)}`;
+    ${linkedNoteButton(entry)}
+    ${bookmarkButton(entry.id)}
+    <span id="entry-comments">${entryComments(entry)}</span>`;
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
       <div class="world-title"><h2>${esc(item.name)}</h2></div>
       <div class="person-tools">${actions}</div>
       ${item!==entry ? `<button class="btn tiny" data-action="entry-edit" data-id="${esc(entry.id)}">${ico('edit')} Edit ${esc(entry.name)}</button>` : ''}
-      <div id="entry-comments">${entryComments(entry)}</div>
       ${item.heading && ['Event','Document'].includes(item.type) ? `<h3>${passage(item.heading,'heading')}</h3>` : ''}
       <p>${item.body.split('\n\n').map((line,i)=>passage(line,'body-'+i)).join('\n\n')}</p>
       ${topics.length ? `<nav class="place-jumps" aria-label="Jump to heading">
@@ -4608,6 +4645,7 @@ case 'record-delete': {
   c[key] = c[key].filter(record => record.id !== id);
   if(key==='debts' && isVykk(c)){
     const target='debt-'+id;
+    c.ledgerBookmarks=bookmarkIds(c).filter(key=>key!==target);
     removeEdges(target);
     for(const entry of [...worldNotes(),...(c.worldEntries || [])]){
       if(entry.links) entry.links=entry.links.filter(link=>link!==target);
