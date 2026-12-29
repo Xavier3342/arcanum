@@ -1339,7 +1339,6 @@ button[data-roll-charge][data-beat] {
 .person-tools .icon-btn svg { width:21px; height:21px; }
 .person-tools .icon-btn:is(:hover,:focus-visible,[aria-pressed="true"]) { color:var(--accent); }
 [data-action="bookmark-toggle"][aria-pressed="true"] svg { fill:currentColor; }
-.person-tools [data-action="ledger-toggle"] { margin-left:auto; }
 .person-tools .btn { flex:1; min-height:44px; }
 .region-guide .person-tools { margin:4px 0 10px; }
 .ledger-row.bookmark-row { grid-template-columns:minmax(0,1fr) 16px; }

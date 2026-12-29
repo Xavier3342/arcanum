@@ -113,8 +113,6 @@ const SYMBOLS={
 'flame':'<path d="M12 22c5 0 8-3.6 8-8 0-3-1-5-4-8-.5 3-2 4-3 5 0-4-1-6-4-9 0 4-4 7-4 12 0 4.4 3 8 7 8Z"/>',
 'arrow':'<path d="M5 12h14m-6-6 6 6-6 6"/>',
 'warning':'<path d="m12 2 10 18H2L12 2Z"/><path d="M12 9v4m0 4h.01"/>',
-'contact-add':'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M17 9h6m-3-3v6"/>',
-'contact-check':'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 9l2 2 5-5"/>',
 'bookmark':'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/>',
 'view-person':'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
 'network':'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M11 8l-5 7m7-7 5 7M8 18h8"/>',
@@ -764,7 +762,6 @@ function workspacePanel(page, id, content) {
 function selectWorkspaceSection(id, trigger) {
   if (!workspaceSections[screen]?.some(([section]) => section === id) || selectedSection[screen] === id) return;
   if (screen === 'encyclopedia') { worldEntry = ''; worldQuery = ''; }
-  if(screen==="ledger" && ledgerBrowsing){ledgerBrowsing=false;ledgerQuery="";}
   selectedSection[screen] = id;
   render();
   const nextNav = document.querySelector('[data-workspace-nav]');
@@ -2301,7 +2298,7 @@ function createCharacter(data) {
 }
 
 function resetCharacterTools() {
-  ledgerQuery=''; ledgerBrowsing=false; selectedSection.ledger='debts';
+  ledgerQuery=''; selectedSection.ledger='debts';
   const c = currentCharacter();
   toolOwner = c.id + ':' + c.className;
   popupOnlyRoll = null;
@@ -2329,17 +2326,9 @@ function initializeLedger(character){
   character.debts ||= [];
   retireLedgerProfiles(character);
   linkLedgerContacts(character);
-  // Older saves also start with settled contacts. Later removals persist.
-  if(!Array.isArray(character.knownPeople)){
-    character.knownPeople=[];
-    for(const debt of character.debts || []){
-      const person=character.worldEntries?.find(e=>e.id===debt.personId) || worldById.get(debt.personId);
-      if(person?.type==='Person') setKnownPerson(character,person.id,true);
-    }
-  }
 }
 
-let ledgerQuery='', ledgerBrowsing=false;
+let ledgerQuery='';
 function renderLedger() {
   if(!isVykk(current())) return '';
   const section=selectedSection.ledger;
@@ -2351,22 +2340,10 @@ function activeContact(c,id){
   return !!id && isVykk(c) && c.debts?.some(d=>d.personId===id && !d.settled)
     && (c.worldEntries?.find(e=>e.id===id) || worldById.get(id))?.type==='Person';
 }
-function setKnownPerson(c,id,known) {
-  if(!isVykk(c)) return;
-  const ids=new Set(c.knownPeople || []);
-  if(known) ids.add(id);
-  else ids.delete(id);
-  c.knownPeople=[...ids];
-}
 
 function contactIcon(action,id,icon,label,pressed){
   return `<button type="button" class="icon-btn" data-action="${action}" data-id="${esc(id)}"
     aria-label="${esc(label)}" title="${esc(label)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}>${ico(icon)}</button>`;
-}
-function ledgerMembership(person) {
-  if(activeContact(current(),person.id)) return '';
-  const known=!!current().knownPeople?.includes(person.id);
-  return contactIcon('ledger-toggle',person.id,known?'contact-check':'contact-add',known?'Remove from Ledger':'Add to Ledger',known);
 }
 function viewPerson(person){
   return contactIcon('lore-go',person.id,'view-person','View '+person.name+' in Encyclopedia');
@@ -2398,17 +2375,16 @@ function ledgerBookmarks(){
 function ledgerPeople() {
   return `<div><div class="lore-search-row">
     <input class="input" type="search" id="ledger-search" value="${esc(ledgerQuery)}" aria-label="Search people, biographies, debts and notes" placeholder="People, debts, notes…">
-    <button class="btn" data-action="ledger-browse">${ledgerBrowsing ? 'Done' : ico('plus')+' Add person'}</button>
+    <button class="btn" data-action="ledger-create">${ico('plus')} Add person</button>
   </div>
-  ${ledgerBrowsing ? '<div class="group-list"><strong>Choose from the encyclopedia</strong><button class="btn" data-action="ledger-create">'+ico('plus')+' Create new person</button></div>' : ''}
   <div class="block-stack" id="ledger-results">${ledgerResults()}</div></div>`;
 }
 
 function ledgerResults() {
-  const c=current(), known=new Set(c.knownPeople);
+  const c=current();
   const query=ledgerQuery.trim().toLowerCase();
   const groups=new Map();
-  const people=allEntries().filter(p=>p.type==='Person' && known.has(p.id)!==ledgerBrowsing)
+  const people=allEntries().filter(p=>p.type==='Person')
     .sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name));
   for(const p of people){
     const role=(!p.edited && subjectDescriptions[p.name]) || p.body || '';
@@ -2427,14 +2403,14 @@ function ledgerResults() {
     }
     const count=debts.filter(d=>!d.settled).length;
     if(!groups.has(p.group)) groups.set(p.group,[]);
-    groups.get(p.group).push(`<button class="ledger-row" data-action="${ledgerBrowsing?'ledger-toggle':'ledger-person'}" data-id="${esc(p.id)}">
+    groups.get(p.group).push(`<button class="ledger-row" data-action="ledger-person" data-id="${esc(p.id)}">
       <span class="ledger-person"><strong>${esc(p.name)}</strong>
       <span class="small muted">${esc(preview.slice(0,95))}${preview.length>95?'…':''}</span></span>
       ${count ? pill(count===1?'1 debt':count+' debts','accent') : '<span></span>'}
-      ${ico(ledgerBrowsing?'plus':'chevron')}</button>`);
+      ${ico('chevron')}</button>`);
   }
   return [...groups].map(([name,rows])=>`<section class="group-list"><h3>${esc(name)} · ${rows.length}</h3>${rows.join('')}</section>`).join('')
-    || '<p class="muted">'+(query?'No people match your search.':ledgerBrowsing?'Everyone in the encyclopedia is already listed.':'Add someone Vykk has met to see them here.')+'</p>';
+    || '<p class="muted">'+(query?'No people match your search.':'Add a person to the Encyclopedia to see them here.')+'</p>';
 }
 
 function personNotes(person,debts){
@@ -2453,7 +2429,7 @@ function ledgerPerson(person) {
   const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
   modal(person.name,`<div class="block-stack person-history">
     <strong class="muted">${esc(person.group)}</strong>
-    <div class="person-tools">${viewPerson(person)}${entryConnections(person)}${linkedNoteButton(person)}${bookmarkButton(person.id)}${ledgerMembership(person)}</div>
+    <div class="person-tools">${viewPerson(person)}${entryConnections(person)}${linkedNoteButton(person)}${bookmarkButton(person.id)}</div>
     ${person.body ? paragraph(person.body,person) : ''}
     ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
       ${lines.map(line=>paragraph(line,person)).join('')}</section>`).join('')}
@@ -2587,9 +2563,6 @@ function linkLedgerContacts(c) {
       contacts.set(contactKey(person.name),person);
     }
     debt.personId=person.id;
-    // Persist active contacts so settling the last debt keeps their history visible.
-    if(!debt.settled && person.type==='Person' && Array.isArray(c.knownPeople))
-      setKnownPerson(c,person.id,true);
     addLedgerAffiliation(c,debt,person,contacts,byId);
     seedContactStory(c,person,debt);
   }
@@ -2925,7 +2898,7 @@ function entryDialog(id,fromLedger=false) {
   for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
   modal(entry?'Edit entry':'Add entry',`<form id="world-entry-form" data-id="${esc(id)}" ${fromLedger?'data-ledger="true"':''}>
     <div class="block-stack">
-      ${locked ? '<small class="muted">This person stays in the Ledger until all their debts are settled.</small>' : ''}
+      ${locked ? '<small class="muted">Settle all active debts before deleting this person or changing their category.</small>' : ''}
       ${fromLedger || locked ? '<input type="hidden" name="type" value="Person">' : `<label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>`}
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
       <div><label for="entry-body" class="field-label">Description</label>
@@ -3624,12 +3597,10 @@ function worldArticle(entry) {
     const label=line.match(/^(?:[123]\. [^.]+\.|House [^:]+:|The [^:]{1,32}:|The Order\.|Naming\.|Places\.|Pressure:)/)?.[0];
     return '<p>'+(label && text.startsWith(esc(label)) ? '<strong>'+esc(label)+'</strong>'+text.slice(esc(label).length) : text)+'</p>';
   }
-  const person=item.type==='Person';
   const actions=`${entryConnections(entry,item!==entry)}
     <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
     ${linkedNoteButton(item)}
-    ${bookmarkButton(entry.id)}
-    ${person && isVykk(current()) ? ledgerMembership(item) : ''}`;
+    ${bookmarkButton(entry.id)}`;
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
       <span class="small muted">${esc(item.group)}</span>
@@ -4477,29 +4448,13 @@ case 'bookmark-toggle': {
   toast(adding?'Bookmarked in Ledger':'Bookmark removed');
   break;
 }
-case 'ledger-browse':
-  if(!isVykk(c)) break;
-  ledgerBrowsing=!ledgerBrowsing;
-  ledgerQuery='';
-  render();
-  break;
 case 'ledger-create':
   if(isVykk(c)) entryDialog('',true);
   break;
-case 'ledger-person':
-case 'ledger-toggle': {
+case 'ledger-person': {
   const person=isVykk(c) && lookupWorld(a.dataset.id);
   if(person?.type!=='Person') break;
-  if(a.dataset.action==='ledger-person'){ledgerPerson(person);break;}
-  if(activeContact(c,person.id)){toast('Settle all active debts before removing this person.');break;}
-  const adding=!c.knownPeople?.includes(person.id);
-  setKnownPerson(c,person.id,adding);
-  if(screen==='ledger'){
-    closeModal();
-    if(adding){ledgerBrowsing=false;ledgerQuery='';}
-  }
-  save(); render();
-  toast(adding?'Added to Ledger':'Removed from Ledger');
+  ledgerPerson(person);
   break;
 }
 case 'debt-open': debtDetails(a); break;
@@ -4763,7 +4718,6 @@ case 'entry-delete': {
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
   removeEdges(id);
   if(isVykk(c)) for(const debt of c.debts) if(debt.personId===id) debt.personId=null;
-  setKnownPerson(c,id,false);
   if(isVykk(c)) c.ledgerBookmarks=bookmarkIds(c).filter(key=>key!==id);
   c.worldEntries = c.worldEntries.filter(entry=>entry.id!==id);
   for (const note of [...worldNotes(),...(c.worldEntries || [])]) if (Array.isArray(note.links)) note.links = note.links.filter(link=>link!==id);
@@ -5077,11 +5031,8 @@ if (e.target.id === 'world-entry-form') {
   }
   if (index>=0) entries[index] = entry;
   else entries.unshift(entry);
-  if(type!=='Person' && id) setKnownPerson(current(),id,false);
-  if(activeContact(current(),key)) setKnownPerson(current(),key,true);
   if(!id && type==='Person' && e.target.dataset.ledger==='true' && isVykk(current())){
-    setKnownPerson(current(),key,true);
-    ledgerBrowsing=false; ledgerQuery='';
+    ledgerQuery='';
     save(); closeModal(); render(); return;
   }
   worldQuery = '';
@@ -5142,7 +5093,6 @@ if(e.target.id === 'character-record-form') {
   if (!record) { toast(key === 'debts' ? 'Enter a name and a debt amount or description.' : 'Enter a name or title.'); return; }
   const records = current()[key] ||= [];
   const index = records.findIndex(entry => entry.id === id);
-  const previousContact=records[index]?.personId;
   if(key==='debts' && index>=0 && isVykk(current()) && records[index].name===record.name){
     const previous=records[index];
     record.personId ??= previous.personId;
@@ -5158,8 +5108,6 @@ if(e.target.id === 'character-record-form') {
   else records[index] = record;
   if(key==='debts' && isVykk(current())){
     linkLedgerContacts(current());
-    if(record.personId && record.personId!==previousContact && lookupWorld(record.personId)?.type==='Person')
-      setKnownPerson(current(),record.personId,true);
   }
   if (key === 'inventory') refreshInventoryEffects(current());
   save();
