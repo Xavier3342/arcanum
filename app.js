@@ -1348,7 +1348,7 @@ function characterAbilities(c) {
       const move = path.moves.find(move => normalizeMoveName(move.name) ===
         (referenceMoveAliases[id] || normalizeMoveName(name)));
       if (ability && (index === 0 || (move && c.moves.includes(pathMoveKey(path, move))))) {
-        known.push({ability,name,group:path.name});
+        known.push({ability,name,group:path.name,hint:(index===0 ? path.starter : move)?.hint});
       }
     });
   }
@@ -2444,14 +2444,21 @@ function ledgerPerson(person) {
 
 function ledgerDebts() {
   const c = current();
-  const entries = characterAbilities(c).map(({ability}) => ability);
+  const cards = new Map();
+  const base = referenceById.get('class-' + c.className.toLowerCase());
+  if (base) cards.set(base.id, referenceButton(base, base.group, CLASS_RULES[c.className]?.startingDescription || c.className));
+  for (const {ability,name,group,hint} of characterAbilities(c)) {
+    const preview = (hint || ability.body || '').split(/[✴✷\n]/)[0].trim();
+    const detail = ledgerEffects[ability.id] || (preview.length > 120 ? preview.slice(0,117).trimEnd()+'…' : preview) || group;
+    cards.set(ability.id, referenceButton(ability,name,detail));
+  }
   const struggle = currentStruggle(c);
-  if (struggle && !struggle.resolved) entries.push(referenceById.get(struggle.id));
-  const buttons = entries.filter(entry => ledgerEffects[entry?.id])
-    .map(entry => referenceButton(entry, entry.name, ledgerEffects[entry.id])).join('');
-  return '<div class="block-stack">' + debtCard(c) + infoCard('Debt abilities',
-    buttons ? '<div class="reference-grid">' + buttons + '</div>'
-      : '<p class="small muted">No current abilities use debts or favors.</p>') + '</div>';
+  if (struggle && !struggle.resolved && ledgerEffects[struggle.id]) {
+    const entry = referenceById.get(struggle.id);
+    if (entry) cards.set(entry.id,referenceButton(entry,entry.name,ledgerEffects[entry.id]));
+  }
+  return '<div class="block-stack">' + debtCard(c) + infoCard('Abilities',
+    '<div class="reference-grid">' + [...cards.values()].join('') + '</div>') + '</div>';
 }
 
 // The ledger owns amounts, direction and settlement. A contact is an ordinary

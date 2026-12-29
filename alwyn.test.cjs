@@ -1376,8 +1376,12 @@ test('Ledger is Vykk-only and follows known moves, debts and active Struggle', (
   };
   let app = ledger();
   assert.match(app.element('nav-mobile').innerHTML,/Equipment.*Ledger.*More/s);
-  assert.match(app.screen(),/Add debt.*The Oldest Game/s);
-  assert.doesNotMatch(app.screen(),/Friends in High Places|Parley!|Untrusting|Countercharm/);
+  assert.match(app.screen(),/Add debt.*>Abilities<.*Perform Your Art.*The Oldest Game.*Countercharm/s);
+  assert.equal(app.screen().split('data-id="ability-bard-diplomat-0"').length,2);
+  app.click('reference-open',{id:'class-bard'});
+  assert.match(app.element('modal-content').innerHTML,/perform your art for an audience/i);
+  app.click('close-modal');
+  assert.doesNotMatch(app.screen(),/Friends in High Places|Parley!|Untrusting|Cards on the Table/);
   c.moves.push('Bard::diplomat::friends-in-high-places','Bard::diplomat::parley');
   c.struggle = {id:'struggle-untrusting',resolved:false};
   c.debts = [{id:'d1',name:'Marla',size:'Big',direction:'owe'}];
@@ -1391,7 +1395,7 @@ test('Ledger is Vykk-only and follows known moves, debts and active Struggle', (
   c.name = 'Other';
   app = ledger();
   assert.doesNotMatch(app.element('nav-mobile').innerHTML,/Ledger/);
-  assert.doesNotMatch(app.screen(),/Debt abilities/);
+  assert.doesNotMatch(app.screen(),/Add debt|Debt abilities/);
 });
 
 test('ledger migration retires only generated profiles and routes their notes to People',()=>{
