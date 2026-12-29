@@ -3587,16 +3587,20 @@ test('Old custom amounts survive edits until a new Treasure amount is chosen',()
   assert.match(app.element('modal-content').innerHTML,/selected>Custom Treasure.*name="amount".*value="3"/s);
 });
 
-test('Settle one debt from the list and reopen it from its bookmark without losing links',()=>{
+test('Settle one debt from its popup and reopen it from its bookmark without losing links',()=>{
   const state=bardApp().state(), c=state.characters[0];
   c.debts=['a','b'].map(id=>({id,name:'Mira',direction:'owed',amount:'3 Treasure',details:'Cargo '+id}));
   c.worldNotes=[{id:'memo',title:'Dock memo',body:'Freight',links:['debt-b']}];
   c.ledgerBookmarks=['debt-b'];
   const app=openApp(state);
   app.click('nav',{screen:'ledger'});
-  assert.match(app.screen(),/data-action="debt-status" data-id="b".*Settle debt with Mira/s);
-  app.click('debt-status',{id:'b',status:'settled',source:'list'});
-  assert.match(app.screen(),/Owed to me · 1.*Settled · 1.*Reopen debt with Mira/s);
+  assert.doesNotMatch(app.screen(),/debt-status|debt-list-row/);
+  app.click('debt-open',{id:'b'});
+  assert.match(app.element('modal-content').innerHTML,/data-action="debt-status" data-id="b".*Settle debt with Mira/s);
+  app.click('debt-status',{id:'b',status:'settled'});
+  assert.match(app.screen(),/Owed to me · 1.*Settled · 1/s);
+  assert.doesNotMatch(app.screen(),/debt-status/);
+  assert.match(app.element('modal-content').innerHTML,/Reopen debt with Mira/);
   const next=openApp(app.state());
   const saved=next.state().characters[0];
   assert.deepEqual(saved.debts.map(d=>d.settled),[false,true]);
@@ -3606,7 +3610,7 @@ test('Settle one debt from the list and reopen it from its bookmark without losi
   assert.match(next.screen(),/Debts · 1.*3 Treasure.*Settled/s);
   next.click('lore-go',{id:'debt-b'});
   assert.match(next.element('modal-content').innerHTML,/Reopen debt.*Dock memo/s);
-  next.click('debt-status',{id:'b',status:'active',source:'detail'});
+  next.click('debt-status',{id:'b',status:'active'});
   assert.match(next.element('modal-content').innerHTML,/Settle debt.*Dock memo/s);
   assert.equal(next.state().characters[0].debts[1].settled,false);
   assert.doesNotMatch(next.screen(),/Settled/);

@@ -2752,12 +2752,12 @@ function setDebtAmount(id,size,amount=''){
   render();
 }
 
-function settlementButton(debt,compact=false){
+function settlementButton(debt){
   const action=debt.settled?'Reopen':'Settle';
   const label=action+' debt with '+esc(debt.name);
-  return `<button type="button" class="${compact?'icon-btn':'btn'}" data-action="debt-status" data-id="${esc(debt.id)}"
-    data-status="${debt.settled?'active':'settled'}" data-source="${compact?'list':'detail'}" aria-label="${label}" title="${label}">
-    ${ico(debt.settled?'refresh':'check-circle')}${compact?'':' '+action+' debt'}</button>`;
+  return `<button type="button" class="btn" data-action="debt-status" data-id="${esc(debt.id)}"
+    data-status="${debt.settled?'active':'settled'}" aria-label="${label}" title="${label}">
+    ${ico(debt.settled?'refresh':'check-circle')}${action} debt</button>`;
 }
 
 function debtDetails(button) {
@@ -2799,8 +2799,7 @@ function debtCard(c) {
   if(!isVykk(c)) return '';
   const debts = c.debts || [];
   function group(title, entries) {
-    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(d=>
-      `<div class="debt-list-row">${ledgerRow(d)}${settlementButton(d,true)}</div>`).join('')}</div>`;
+    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(d=>ledgerRow(d)).join('')}</div>`;
   }
   const settled = debts.filter(d => d.settled);
   return infoCard('Debt', `<div class="block-stack">
@@ -4765,14 +4764,10 @@ case 'debt-status': {
   const debt=isVykk(c) && c.debts.find(d=>d.id===a.dataset.id);
   const settle=a.dataset.status==='settled';
   if(!debt || Boolean(debt.settled)===settle) break;
-  const fromList=a.dataset.source==='list';
-  const amount=debt.size ? debt.size+' favor' : debt.amount || 'Unspecified amount';
-  if(fromList && !confirm(`${settle?'Settle':'Reopen'} debt with ${debt.name}?\n${debtDirection(debt)} · ${amount}${debt.details?'\n'+debt.details.slice(0,100):''}`)) break;
   debt.settled=settle;
   save();
   render();
-  if(fromList) toast(settle?'Debt settled':'Debt reopened');
-  else debtDetails(castTrigger);
+  debtDetails(castTrigger);
   break;
 }
 case 'record-edit':
