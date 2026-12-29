@@ -3472,3 +3472,25 @@ test('Existing PCs reuse a unique matching personal entry and expose relationshi
   app.click('ledger-person',{id:'entry-ally'});
   assert.match(app.element('modal-content').innerHTML,/My own history.*A new route/s);
 });
+
+test('Legacy depth-zero PCs with no description appear first in both People directories',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  c.relationships=['Cass','Pip'].map(name=>({id:name.toLowerCase(),name,depth:0,description:''}));
+  c.relationships[1].personId='entry-missing';
+  const app=openApp(openApp(state).state());
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('world-type',{type:'Person'});
+  const html=app.screen();
+  assert.match(html,/<h2>Player characters<\/h2>.*Cass.*Player character · Depth 0.*Pip.*Player character · Depth 0/s);
+  assert.ok(html.indexOf('Player characters')<html.indexOf('House Lucente'));
+  for(const [i,r] of app.state().characters[0].relationships.entries()){
+    assert.deepEqual(Array.from(app.allEntries().filter(e=>e.type==='Person' && e.name===r.name),e=>e.id),[r.personId]);
+    app.input('#lore-search',{id:'lore-search',value:r.name});
+    assert.ok(app.element('lore-results').innerHTML.includes('data-id="'+r.personId+'"'));
+    app.click('relationship-open',{index:String(i)});
+    assert.ok(app.element('modal-content').innerHTML.includes('data-id="'+r.personId+'"'));
+  }
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  assert.match(app.screen(),/Player characters.*Cass.*Pip.*House Lucente/s);
+});

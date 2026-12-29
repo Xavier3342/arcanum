@@ -278,6 +278,7 @@ function renderNav() {
 }
 function render() {
   const root = currentCharacter();
+  ensurePlayerPeople(current());
   if (toolOwner !== root.id + ':' + root.className) resetCharacterTools();
   if (screen === 'ledger' && !isVykk(current())) screen = 'sheet';
   if (screen === 'magic' && !hasMagic(current())) screen = 'sheet';
@@ -1070,7 +1071,7 @@ function migrateCharacter(character) {
       return {...profile,id};
     });
   initializeLedger(character);
-  for(const rel of character.relationships) linkPlayerPerson(character,rel);
+  ensurePlayerPeople(character);
   // Move older journal records once, keeping their original date in the note.
   if (Array.isArray(character.journalEntries) && character.journalEntries.length) {
     const notes = character.worldNotes ||= [];
@@ -2486,7 +2487,7 @@ function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
   const filters=Object.values(ledgerFilters).filter(Boolean);
   for(const p of people){
     if(!filters.every(id=>memberships.get(p.id)?.has(id))) continue;
-    const role=(!p.edited && subjectDescriptions[p.name]) || p.body || '';
+    const role=(!p.edited && subjectDescriptions[p.name]) || p.body || playerCaption(p);
     const debts=c.debts.filter(d=>d.personId===p.id);
     let preview=role;
     if(query){
@@ -2510,7 +2511,7 @@ function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
       ${count ? pill(count===1?'1 debt':count+' debts','accent') : '<span></span>'}
       ${ico('chevron')}</button>`);
   }
-  const rows=[...groups].map(([name,items])=>ledgerSection(name,items)).join('');
+  const rows=playerFirst(groups).map(([name,items])=>ledgerSection(name,items)).join('');
   if(query) return matches.html+rows || '<p class="muted">No Ledger matches.</p>';
   return rows || '<p class="muted">'+(filters.length?'No people match your filters.':'Add a person to the Encyclopedia to see them here.')+'</p>';
 }
@@ -2799,6 +2800,20 @@ const loreTypes = ['Place','Person','Event','Organization','Info','Document'];
 let noteFilter = 'All types', subjectFilter = '';
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
 // PC relationships own their link. Removing a relationship leaves its person intact.
+function ensurePlayerPeople(c){
+  if(!c.relationships?.length) return;
+  const ids=new Set((c.worldEntries || []).filter(e=>e.type==='Person').map(e=>e.id));
+  for(const rel of c.relationships){
+    if(!ids.has(rel.personId)) linkPlayerPerson(c,rel);
+  }
+}
+function playerFirst(groups){
+  return [...groups].sort(([a],[b])=>Number(b==='Player characters')-Number(a==='Player characters'));
+}
+function playerCaption(item){
+  const rel=item.type==='Person' && current().relationships.find(r=>r.personId===item.id);
+  return rel ? 'Player character · Depth '+(rel.depth ?? 0) : '';
+}
 function linkPlayerPerson(c,rel,previous){
   if(typeof rel.name!=='string' || !rel.name.trim()) return;
   const entries=c.worldEntries ||= [];
@@ -3689,7 +3704,7 @@ function placeRegion(item) {
 }
 
 function worldCard(item, matchedPlace) {
-  const caption = item.edited ? item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,85)+(item.body.length>85?'…':'') : matchedPlace?.name || subjectDescriptions[item.name] ||
+  const caption = item.edited ? item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,85)+(item.body.length>85?'…':'') || playerCaption(item) : matchedPlace?.name || subjectDescriptions[item.name] ||
     (item.type === 'Event' ? item.heading : item.guide ? 'Regional guide' : item.type === 'Place' ? '' : item.group);
   return `<button class="ledger-row" data-action="lore-go" data-id="${esc(matchedPlace?.id || item.id)}">
     <span class="ledger-person"><strong>${esc(item.name)}</strong>
@@ -3866,7 +3881,7 @@ function worldDirectory(term,score,related) {
   }
   return (term ? '' : `<div class="region-picker world-types" role="group" aria-label="Browse the world">
       ${loreTypes.map(type=>`<button data-action="world-type" data-type="${type}" aria-pressed="${worldType === type}">${categoryNames[type]}</button>`).join('')}
-    </div>`) + [...groups].map(([group,items])=>`<section class="group-list world-group">
+    </div>`) + playerFirst(groups).map(([group,items])=>`<section class="group-list world-group">
       <h2>${esc(group)}</h2>${!term && items[0].intro ? `<p class="muted">${esc(items[0].intro)}</p>` : ''}
       ${items.map(item=>item.card).join('')}</section>`).join('');
 }
