@@ -2398,17 +2398,25 @@ function bookmarkItems(entries){
   for(const n of worldNotes()) items.set('note-'+n.id,{type:'Note',name:n.title,body:n.body});
   return items;
 }
-function bookmarkRow(id,item){
+function bookmarkRow(id,item,grouped=false){
+  const caption=[grouped?'':item.type,item.group].filter(Boolean).join(' · ');
   const preview=item.body.replace(/@\[([^\]]+)\]/g,'$1').slice(0,96);
   return `<button class="ledger-row bookmark-row" data-action="lore-go" data-id="${esc(id)}">
-        <span class="ledger-person"><small class="muted">${esc(item.type)}${item.group?' · '+esc(item.group):''}</small>
+        <span class="ledger-person">${caption ? `<small class="muted">${esc(caption)}</small>` : ''}
         <strong>${esc(item.name)}</strong>${preview && preview!==item.name ? `<span class="small muted">${esc(preview)}</span>` : ''}</span>
         ${ico('chevron')}</button>`;
 }
 function ledgerBookmarks(){
   const items=bookmarkItems(allEntries());
-  const rows=bookmarkIds().filter(id=>items.has(id)).map(id=>bookmarkRow(id,items.get(id)));
-  return rows.length ? `<div class="group-list">${rows.join('')}</div>` :
+  const groups=new Map();
+  for(const id of bookmarkIds()){
+    const item=items.get(id);
+    if(!item) continue;
+    const title=item.type==='Debt' ? 'Debts' : categoryNames[item.type] || item.type;
+    if(!groups.has(title)) groups.set(title,[]);
+    groups.get(title).push(bookmarkRow(id,item,true));
+  }
+  return groups.size ? `<div class="block-stack bookmark-groups">${[...groups].map(([title,rows])=>ledgerSection(title,rows)).join('')}</div>` :
     '<p class="muted">Tap the bookmark icon on a debt, note or Encyclopedia entry to keep it here.</p>';
 }
 
@@ -2744,6 +2752,14 @@ function setDebtAmount(id,size,amount=''){
   render();
 }
 
+function settlementButton(debt,compact=false){
+  const action=debt.settled?'Reopen':'Settle';
+  const label=action+' debt with '+esc(debt.name);
+  return `<button type="button" class="${compact?'icon-btn':'btn'}" data-action="debt-status" data-id="${esc(debt.id)}"
+    data-status="${debt.settled?'active':'settled'}" data-source="${compact?'list':'detail'}" aria-label="${label}" title="${label}">
+    ${ico(debt.settled?'refresh':'check-circle')}${compact?'':' '+action+' debt'}</button>`;
+}
+
 function debtDetails(button) {
   const debt = current().debts?.find(d => d.id === button.dataset.id);
   if (!debt || !isVykk(current())) return;
@@ -2773,6 +2789,7 @@ function debtDetails(button) {
       <button class="btn primary" type="submit">Save</button>
     </form>
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
+    ${settlementButton(debt)}
     ${comments.length ? `<section class="group-list"><strong>Comments</strong>${comments.map(noteRow).join('')}</section>` : ''}
   </div>`);
   document.getElementById('modal-close').focus?.({preventScroll:true});
@@ -2782,7 +2799,8 @@ function debtCard(c) {
   if(!isVykk(c)) return '';
   const debts = c.debts || [];
   function group(title, entries) {
-    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(d=>ledgerRow(d)).join('')}</div>`;
+    return `<div class="group-list"><strong>${title} · ${entries.length}</strong>${entries.map(d=>
+      `<div class="debt-list-row">${ledgerRow(d)}${settlementButton(d,true)}</div>`).join('')}</div>`;
   }
   const settled = debts.filter(d => d.settled);
   return infoCard('Debt', `<div class="block-stack">
@@ -4743,6 +4761,20 @@ case 'ledger-person': {
   break;
 }
 case 'debt-open': debtDetails(a); break;
+case 'debt-status': {
+  const debt=isVykk(c) && c.debts.find(d=>d.id===a.dataset.id);
+  const settle=a.dataset.status==='settled';
+  if(!debt || Boolean(debt.settled)===settle) break;
+  const fromList=a.dataset.source==='list';
+  const amount=debt.size ? debt.size+' favor' : debt.amount || 'Unspecified amount';
+  if(fromList && !confirm(`${settle?'Settle':'Reopen'} debt with ${debt.name}?\n${debtDirection(debt)} · ${amount}${debt.details?'\n'+debt.details.slice(0,100):''}`)) break;
+  debt.settled=settle;
+  save();
+  render();
+  if(fromList) toast(settle?'Debt settled':'Debt reopened');
+  else debtDetails(castTrigger);
+  break;
+}
 case 'record-edit':
   openRecord(a.dataset.key, a.dataset.id);
   break;
