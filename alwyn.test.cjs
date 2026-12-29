@@ -2404,7 +2404,7 @@ test('Inventory catalog lists all items, searches within categories and saves bu
   app.click('item-catalog');
   const content = ()=>app.element('modal-content').innerHTML;
   assert.equal(content().match(/data-action="catalog-add"/g).length,140);
-  assert.match(content(),/Create custom item/);
+  assert.match(content(),/catalog-search-row.*catalog-search.*Create custom item.*Custom<\/button>/s);
   assert.match(content(),/Includes Shield/);
   app.input('',{id:'catalog-search',value:'knife'});
   const results = ()=>app.element('catalog-results').innerHTML;
@@ -3514,7 +3514,7 @@ test('Debt and Ledger note counters open exactly the notes shown in each profile
   c.worldNotes=['debt-cargo','entry-mira','map-world'].map((id,i)=>({id:'n'+i,title:'Logbook '+i,body:'Report',links:[id]}));
   const app=openApp(state);
   app.click('debt-open',{id:'cargo'});
-  assert.match(app.element('modal-content').innerHTML,/View 1 note.*ledger-summary ledger-row.*data-action="ledger-person" data-id="entry-mira"/s);
+  assert.match(app.element('modal-content').innerHTML,/data-action="ledger-person" data-id="entry-mira".*View 1 note.*ledger-summary debt-summary/s);
   app.click('entry-comments',{id:'debt-cargo'});
   assert.match(app.screen(),/Logbook 0/);
   assert.doesNotMatch(app.screen(),/Logbook [12]/);
@@ -3525,4 +3525,25 @@ test('Debt and Ledger note counters open exactly the notes shown in each profile
   assert.match(app.screen(),/Logbook 0/);
   assert.match(app.screen(),/Logbook 1/);
   assert.doesNotMatch(app.screen(),/Logbook 2/);
+});
+
+test('Debt amount changes on the card persist without changing its linked person or history',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.debts=[{id:'ship',name:'Mira',direction:'owe',size:'Big',details:'Crossing',settled:true}];
+  c.worldNotes=[{id:'crossing',title:'Ship log',body:'Passage',links:['debt-ship']}];
+  const app=openApp(state);
+  app.click('debt-open',{id:'ship'});
+  const before=app.state().characters[0].debts[0];
+  const card=()=>app.element('modal-content').innerHTML;
+  assert.match(card(),/Open Mira in Ledger.*quick-debt-size.*selected>Big favor/s);
+  assert.doesNotMatch(card(),/ledger-summary ledger-row/);
+  app.change('',{id:'quick-debt-size',dataset:{id:'ship'},value:'Small'});
+  assert.deepEqual(app.state().characters[0].debts[0],{...before,size:'Small'});
+  app.submit('quick-debt-form',{amount:'15 silver'},{id:'ship'});
+  assert.match(card(),/selected>15 silver.*Ship log/s);
+  const debt=openApp(app.state()).state().characters[0].debts[0];
+  assert.equal(debt.amount,'15 silver');
+  assert.equal(debt.personId,before.personId);
+  assert.equal(debt.settled,true);
+  assert.equal(debt.details,'Crossing');
 });

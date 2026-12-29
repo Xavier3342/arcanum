@@ -1875,8 +1875,10 @@ function openItemCatalog(trigger) {
   catalogQuery = '';
   catalogFamily = catalogPrice = '';
   modal('Add item',`<div class="catalog-tools">
-    <button class="btn btn-wide" data-action="record-edit" data-key="inventory">${ico('edit')} Create custom item</button>
-    <input class="input" type="search" id="catalog-search" placeholder="Search items" aria-label="Search items">
+    <div class="catalog-search-row">
+      <input class="input" type="search" id="catalog-search" placeholder="Search items" aria-label="Search items" autocomplete="off" enterkeyhint="search">
+      <button class="btn" data-action="record-edit" data-key="inventory" aria-label="Create custom item" title="Create custom item">${ico('edit')} Custom</button>
+    </div>
     <div id="catalog-filters">
       <select id="catalog-family" aria-label="Item type"><option value="">All types</option>${opts(equipmentFamilies,catalogFamily)}</select>
       <select id="catalog-price" aria-label="Item price"><option value="">All prices</option>${opts(catalogPrices,catalogPrice)}</select>
@@ -2722,6 +2724,17 @@ function ledgerRow(debt,showDirection=false) {
   </button>`;
 }
 
+function setDebtAmount(id,size,amount=''){
+  const c=current();
+  const debt=isVykk(c) && c.debts?.find(d=>d.id===id);
+  if(!debt || (size ? !favorSizes.includes(size) : !amount)) return;
+  if(size) debt.size=size;
+  else delete debt.size;
+  debt.amount=size ? '' : amount;
+  save();
+  render();
+}
+
 function debtDetails(button) {
   const debt = current().debts?.find(d => d.id === button.dataset.id);
   if (!debt || !isVykk(current())) return;
@@ -2730,15 +2743,26 @@ function debtDetails(button) {
   const comments=worldNotes().filter(note=>noteEdges(note).includes(node.id));
   modal(debtDirection(debt), `<div class="block-stack">
     <div class="person-tools">
+      ${debt.personId ? contactIcon('ledger-person',debt.personId,'eye','Open '+debt.name+' in Ledger') : ''}
       ${entryConnections(node)}
       ${linkedNoteButton(node)}
       <button class="icon-btn" aria-label="Edit debt" title="Edit debt" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')}</button>
       ${bookmarkButton(node.id)}
       ${comments.length ? noteCounter(node.id,comments.length) : ''}
     </div>
-    ${debt.personId ? `<button type="button" class="ledger-summary ledger-row" data-action="ledger-person" data-id="${esc(debt.personId)}"
-      aria-label="Open ${esc(debt.name)} in Ledger" aria-haspopup="dialog">${debtSummary(debt)}${ico('chevron')}</button>`
-      : `<div class="ledger-summary">${debtSummary(debt)}</div>`}
+    <div class="ledger-summary debt-summary">
+      <span class="ledger-person"><strong>${esc(debt.name)}</strong>
+        ${debt.relationship ? `<span class="small muted">${esc(debt.relationship)}</span>` : ''}</span>
+      <select id="quick-debt-size" data-id="${esc(debt.id)}" aria-label="Debt amount">
+        ${!debt.size ? diceOption('current','current',debt.amount || 'Unspecified') : ''}
+        ${favorSizes.map(size=>diceOption(size,debt.size,size+' favor')).join('')}
+        <option value="custom">Custom amount…</option>
+      </select>
+    </div>
+    <form id="quick-debt-form" data-id="${esc(debt.id)}" hidden>
+      <input class="input" name="amount" required maxlength="40" aria-label="Custom debt amount" placeholder="10 silver" value="${esc(debt.amount || '')}">
+      <button class="btn primary" type="submit">Save</button>
+    </form>
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
     ${comments.length ? `<section class="group-list"><strong>Comments</strong>${comments.map(noteRow).join('')}</section>` : ''}
   </div>`);
@@ -5129,6 +5153,16 @@ if (a.id === 'catalog-family' || a.id === 'catalog-price') {
 }
 if (a.id === 'single-path-filter') { pathOnly = a.value; render(); return; }
 if (a.id === 'multiclass-filter') { pathOnly = ''; pathClassFilter = a.value; render(); return; }
+if (a.id === 'quick-debt-size') {
+  const form=document.getElementById('quick-debt-form');
+  form.hidden=a.value!=='custom';
+  if(!form.hidden) form.elements.amount.focus();
+  else if(favorSizes.includes(a.value)) {
+    setDebtAmount(a.dataset.id,a.value);
+    a.querySelector?.('option[value="current"]')?.remove();
+  }
+  return;
+}
 if (a.id === 'debt-size') { document.getElementById('debt-amount').hidden = Boolean(a.value); return; }
 if (a.form?.id === 'exchange') { updateTrade(a.form); return; }
 if (a.id === 'rules-family' && screen === 'play') {
@@ -5185,6 +5219,14 @@ document.addEventListener('input', e => {
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
 });
 document.addEventListener('submit',e=>{
+if (e.target.id === 'quick-debt-form') {
+  e.preventDefault();
+  const amount=String(new FormData(e.target).get('amount') || '').trim().slice(0,40);
+  if(!amount) return toast('Enter an amount.');
+  setDebtAmount(e.target.dataset.id,'',amount);
+  debtDetails(castTrigger);
+  return;
+}
 if (e.target.id === 'rename-character-form') {
   e.preventDefault();
   const name = String(new FormData(e.target).get('name') || '').trim().slice(0,100);
