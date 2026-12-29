@@ -3282,3 +3282,24 @@ test('Documents use organization headings before places, including reverse and g
   app.click('world-type',{type:'Document'});
   assert.match(app.screen(),/<h2>House Lucente<\/h2>.*Letter of mark/s);
 });
+
+test('Campaign intro, warrant and regional NPCs appear once in Ledger People without adding debts',()=>{
+  const app=bardApp(), entries=app.allEntries();
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  const names=['Osric Vane','Duke Baldric Ashgrove','Marshal Hadrian Crake','Prime Minister Edmund Hallam',
+    'Aurelio Lucente','Ettore Garrone','Lady Corinna Delcanto','Admiral Dario Alvarenga',
+    'Master Factor V. Corvo','Military Governor of Eastlik Grindfort','Prophet of the Covenant of the One',
+    'First Speaker of the Carrow Republic','Former head of government of Carrow'];
+  for(const name of names){
+    const people=entries.filter(e=>e.type==='Person' && e.name===name);
+    assert.equal(people.length,1,name);
+    assert.equal(app.screen().split('data-action="ledger-person" data-id="'+people[0].id+'"').length,2,name);
+  }
+  assert.deepEqual(app.state().characters[0].debts,[]);
+  const corvo=entries.find(e=>e.name==='Master Factor V. Corvo');
+  assert.equal(corvo.group,'House Castellane');
+  app.click('graph',{id:corvo.id});
+  const direct=app.graphState().layout.nodes.filter(n=>n.role==='direct').map(n=>n.item.name);
+  assert.ok(direct.includes('Emergency Obsidional Warrant') && direct.includes('House Castellane'));
+});

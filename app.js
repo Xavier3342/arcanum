@@ -2742,6 +2742,21 @@ for (const name of ['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']) 
   worldIndex.push({id:subjectId(name),name,type:'Place',map:'carrow',parent:carrow,
     group:'Carrow regional map',body:'Marked on the map. No separate description is available.'});
 }
+// The intro, warrant and Carrow guide identify some people only by office.
+for(const [name,group,body] of [
+  ['Master Factor V. Corvo','House Castellane',
+    'Corvo countersigned the Emergency Obsidional Warrant and registered it in the local branch of House Castellane’s vault ledger. The warrant promises its bearer 500 gold signets plus annual interest.'],
+  ['Military Governor of Eastlik Grindfort','The Carrow Republic',
+    'The governor’s seal appears on the Emergency Obsidional Warrant. During the siege, the garrison issued the warrant to secure provisions, timber and arms. The governor’s name is absent from the document.'],
+  ['Prophet of the Covenant of the One','The Covenant of the One',
+    'The prophet claims to have survived the Harrowfall. In 2 AH, the Covenant grew rapidly among grieving families under the prophet’s leadership. The movement preaches belief in one god and condemns all magic.'],
+  ['First Speaker of the Carrow Republic','The Carrow Republic',
+    'The First Speaker is Carrow’s head of state. The Convocation brings together delegates from city districts and the major guilds. The regional guide gives no personal name for the First Speaker.'],
+  ['Former head of government of Carrow','The Carrow Republic',
+    'Carrow’s previous head of government was lost in the Harrowing. Prime Minister Edmund Hallam was appointed as a compromise candidate afterward.']
+]){
+  worldIndex.push({id:subjectId(name),name,type:'Person',group,body});
+}
 // Mirror the Places directory, including regions derived from timeline subjects.
 const regionGroups = [
   ['the-five-powers','The Five Powers'],
@@ -2796,6 +2811,11 @@ connectCampaign('Horsemanship','Highlands','Lowlands');
 connectCampaign('The Republic Under Pressure (draft)','The Northreach','The Convocation','The Covenant of the One','Trade Confederation','House Garrone','The six gods');
 connectCampaign('The Convocation','The Ironwrights',"The Cartographers' Union","The Mason's Guild");
 connectCampaign('Emergency Obsidional Warrant','The Carrow Republic','House Castellane');
+connectCampaign('Emergency Obsidional Warrant','Master Factor V. Corvo','Military Governor of Eastlik Grindfort');
+connectCampaign('Military Governor of Eastlik Grindfort','The Carrow Republic');
+connectCampaign('Prophet of the Covenant of the One',fall,rush);
+connectCampaign('First Speaker of the Carrow Republic','The Carrow Republic','The Convocation');
+connectCampaign('Former head of government of Carrow','The Carrow Republic',fall,'Prime Minister Edmund Hallam');
 connectCampaign('Port Vendrel','The Exchange','Free Row','The Long Quay');
 connectCampaign('Shipping lanes and the Confederation','The Table');
 connectCampaign('Trade Confederation','The Table');
@@ -2804,6 +2824,8 @@ for(const house of ['Castellane','Orsolo','Dacosta','Lucente','Garrone','Delcant
 }
 const directoryOrganizations=new Map();
 for(const [subject,org] of [
+  ['Master Factor V. Corvo','House Castellane'],
+  ['Prophet of the Covenant of the One','The Covenant of the One'],
   ['Aurelio Lucente','House Lucente'],['Ettore Garrone','House Garrone'],
   ['Lady Corinna Delcanto','House Delcanto'],['Admiral Dario Alvarenga','House Alvarenga'],
   ['Marshal Hadrian Crake','The Ironsworn'],
