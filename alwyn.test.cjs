@@ -2160,7 +2160,7 @@ test('a place linked from a relationship note opens the Encyclopedia guide',()=>
   const rel = app.state().characters[0].relationships[0];
   app.submit('world-note-form',{title:'Voyage',type:'Event',['link-rel-'+rel.id]:'on','link-free-state-of-vendrel':'on'});
   app.click('relationship-open',{index:'0'});
-  assert.match(app.element('modal-content').innerHTML,/First mate[\s\S]*View notes/);
+  assert.match(app.element('modal-content').innerHTML,/person-tools.*Open person in Encyclopedia.*data-action="graph".*comment-count.*View 1 note.*First mate/s);
   assert.doesNotMatch(app.element('modal-content').innerHTML,/Voyage/);
   app.click('relationship-notes',{id:'rel-'+rel.id});
   assert.match(app.screen(),/Voyage/);
@@ -3099,7 +3099,7 @@ test('Ledger comments link to the selected debt and appear in the person history
   assert.match(app.element('modal-content').innerHTML,/name="link-debt-cargo"/);
   app.submit('world-note-form',{body:'Payment on Friday','link-debt-cargo':'on'},{id:''});
   app.click('debt-open',{id:'cargo'});
-  assert.match(app.element('modal-content').innerHTML,/Comments · 1.*Payment on Friday/s);
+  assert.match(app.element('modal-content').innerHTML,/comment-count.*View 1 note.*Payment on Friday/s);
   app.click('ledger-person',{id:app.state().characters[0].debts[0].personId});
   assert.match(app.element('modal-content').innerHTML,/Linked notes.*Payment on Friday/s);
 });
@@ -3473,7 +3473,7 @@ test('Existing PCs reuse a unique matching personal entry and expose relationshi
   assert.match(app.element('modal-content').innerHTML,/My own history.*A new route/s);
 });
 
-test('Legacy depth-zero PCs with no description appear first in both People directories',()=>{
+test('Legacy depth-zero PCs with no description appear last in both People directories',()=>{
   const state=bardApp().state(), c=state.characters[0];
   c.relationships=['Cass','Pip'].map(name=>({id:name.toLowerCase(),name,depth:0,description:''}));
   c.relationships[1].personId='entry-missing';
@@ -3482,7 +3482,7 @@ test('Legacy depth-zero PCs with no description appear first in both People dire
   app.click('world-type',{type:'Person'});
   const html=app.screen();
   assert.match(html,/<h2>Player characters<\/h2>.*Cass.*Player character · Depth 0.*Pip.*Player character · Depth 0/s);
-  assert.ok(html.indexOf('Player characters')<html.indexOf('House Lucente'));
+  assert.ok(html.indexOf('Player characters')>html.indexOf('House Lucente'));
   for(const [i,r] of app.state().characters[0].relationships.entries()){
     assert.deepEqual(Array.from(app.allEntries().filter(e=>e.type==='Person' && e.name===r.name),e=>e.id),[r.personId]);
     app.input('#lore-search',{id:'lore-search',value:r.name});
@@ -3492,5 +3492,37 @@ test('Legacy depth-zero PCs with no description appear first in both People dire
   }
   app.click('nav',{screen:'ledger'});
   app.click('workspace-section',{section:'people'});
-  assert.match(app.screen(),/Player characters.*Cass.*Pip.*House Lucente/s);
+  assert.match(app.screen(),/House Lucente.*Player characters.*Cass.*Pip/s);
+});
+
+test('Relationship actions stay above depth and expose zero notes and a direct profile link',()=>{
+  const app=bardApp();
+  app.submit('relationship-form',{name:'Cass',depth:'0',description:''},{index:''});
+  const {personId}=app.state().characters[0].relationships[0];
+  app.click('relationship-open',{index:'0'});
+  const html=app.element('modal-content').innerHTML;
+  assert.match(html,/person-tools.*data-action="lore-go".*class="icon-btn" data-action="graph".*comment-count.*View 0 notes.*profile-depth/s);
+  assert.doesNotMatch(html,/>View notes<|graph-open/);
+  app.click('lore-go',{id:personId});
+  assert.match(app.screen(),/Cass.*entry-edit/s);
+});
+
+test('Debt and Ledger note counters open exactly the notes shown in each profile',()=>{
+  const state=bardApp().state(),c=state.characters[0];
+  c.debts=[{id:'cargo',name:'Mira',direction:'owed',size:'Big',personId:'entry-mira'}];
+  c.worldEntries=[{id:'entry-mira',type:'Person',name:'Mira',body:'Harbor pilot'}];
+  c.worldNotes=['debt-cargo','entry-mira','map-world'].map((id,i)=>({id:'n'+i,title:'Logbook '+i,body:'Report',links:[id]}));
+  const app=openApp(state);
+  app.click('debt-open',{id:'cargo'});
+  assert.match(app.element('modal-content').innerHTML,/View 1 note.*ledger-summary ledger-row.*data-action="ledger-person" data-id="entry-mira"/s);
+  app.click('entry-comments',{id:'debt-cargo'});
+  assert.match(app.screen(),/Logbook 0/);
+  assert.doesNotMatch(app.screen(),/Logbook [12]/);
+  app.click('debt-open',{id:'cargo'});
+  app.click('ledger-person',{id:'entry-mira'});
+  assert.match(app.element('modal-content').innerHTML,/ledger-notes.*View 2 notes.*Harbor pilot/s);
+  app.click('ledger-notes',{id:'entry-mira'});
+  assert.match(app.screen(),/Logbook 0/);
+  assert.match(app.screen(),/Logbook 1/);
+  assert.doesNotMatch(app.screen(),/Logbook 2/);
 });

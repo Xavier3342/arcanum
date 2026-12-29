@@ -114,6 +114,7 @@ const SYMBOLS={
 'arrow':'<path d="M5 12h14m-6-6 6 6-6 6"/>',
 'warning':'<path d="m12 2 10 18H2L12 2Z"/><path d="M12 9v4m0 4h.01"/>',
 'bookmark':'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z"/>',
+'eye':'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
 'network':'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M11 8l-5 7m7-7 5 7M8 18h8"/>',
 'comments':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M7 8h9M7 12h6"/>',
 'comment-add':'<path d="M20 13a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4Z"/><path d="M8 10h7m-3.5-3.5v7"/>',
@@ -2511,7 +2512,7 @@ function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
       ${count ? pill(count===1?'1 debt':count+' debts','accent') : '<span></span>'}
       ${ico('chevron')}</button>`);
   }
-  const rows=playerFirst(groups).map(([name,items])=>ledgerSection(name,items)).join('');
+  const rows=playerLast(groups).map(([name,items])=>ledgerSection(name,items)).join('');
   if(query) return matches.html+rows || '<p class="muted">No Ledger matches.</p>';
   return rows || '<p class="muted">'+(filters.length?'No people match your filters.':'Add a person to the Encyclopedia to see them here.')+'</p>';
 }
@@ -2539,7 +2540,8 @@ function ledgerPerson(person) {
   const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
   modal(person.name,`<div class="block-stack person-history">
     <strong class="muted">${esc(person.group)}</strong>
-    <div class="person-tools">${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}</div>
+    <div class="person-tools">${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}
+      ${notes.length ? noteCounter(person.id,notes.length,'ledger-notes') : ''}</div>
     ${person.body ? paragraph(person.body,person) : ''}
     ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
       ${lines.map(line=>paragraph(line,person)).join('')}</section>`).join('')}
@@ -2732,10 +2734,13 @@ function debtDetails(button) {
       ${linkedNoteButton(node)}
       <button class="icon-btn" aria-label="Edit debt" title="Edit debt" data-action="record-edit" data-key="debts" data-id="${esc(debt.id)}">${ico('edit')}</button>
       ${bookmarkButton(node.id)}
+      ${comments.length ? noteCounter(node.id,comments.length) : ''}
     </div>
-    <div class="ledger-summary">${debtSummary(debt)}</div>
+    ${debt.personId ? `<button type="button" class="ledger-summary ledger-row" data-action="ledger-person" data-id="${esc(debt.personId)}"
+      aria-label="Open ${esc(debt.name)} in Ledger" aria-haspopup="dialog">${debtSummary(debt)}${ico('chevron')}</button>`
+      : `<div class="ledger-summary">${debtSummary(debt)}</div>`}
     <div class="record-content record-details">${esc(debt.details || 'No description yet.')}</div>
-    ${comments.length ? `<section class="group-list"><strong>Comments · ${comments.length}</strong>${comments.map(noteRow).join('')}</section>` : ''}
+    ${comments.length ? `<section class="group-list"><strong>Comments</strong>${comments.map(noteRow).join('')}</section>` : ''}
   </div>`);
   document.getElementById('modal-close').focus?.({preventScroll:true});
 }
@@ -2807,8 +2812,8 @@ function ensurePlayerPeople(c){
     if(!ids.has(rel.personId)) linkPlayerPerson(c,rel);
   }
 }
-function playerFirst(groups){
-  return [...groups].sort(([a],[b])=>Number(b==='Player characters')-Number(a==='Player characters'));
+function playerLast(groups){
+  return [...groups].sort(([a],[b])=>Number(a==='Player characters')-Number(b==='Player characters'));
 }
 function playerCaption(item){
   const rel=item.type==='Person' && current().relationships.find(r=>r.personId===item.id);
@@ -3338,9 +3343,7 @@ function neighbours(entry) {
 }
 function entryConnections(entry,showName=false) {
   const peers=neighbours(entry);
-  if(loreTypes.includes(entry.type) || entry.type==='Debt' || entry.type==='Note')
-    return contactIcon('graph',entry.id,'network',(showName ? entry.name+' · ' : '')+'Connections · '+peers.length);
-  return `<button class="btn tiny graph-open" data-action="graph" data-id="${esc(entry.id)}">${ico('network')} ${showName ? esc(entry.name)+' · ' : ''}Connections · ${peers.length}</button>`;
+  return contactIcon('graph',entry.id,'network',(showName ? entry.name+' · ' : '')+'Connections · '+peers.length);
 }
 let graphTypes=[];
 function graphFilters(counts,total) {
@@ -3645,9 +3648,12 @@ function mountGraph(viewport,layout,old,oldCamera){
 
 function entryComments(item) {
   const count = worldNotes().filter(note=>noteEdges(note).includes(item.id)).length;
-  if(!count) return '';
-  const label=`View ${count} ${count===1?'comment':'comments'}`;
-  return `<button type="button" class="icon-btn comment-count" data-action="entry-comments" data-id="${esc(item.id)}"
+  return count ? noteCounter(item.id,count,'entry-comments','comment') : '';
+}
+
+function noteCounter(id,count,action='entry-comments',noun='note'){
+  const label=`View ${count} ${noun}${count===1?'':'s'}`;
+  return `<button type="button" class="icon-btn comment-count" data-action="${action}" data-id="${esc(id)}"
     aria-label="${label}" title="${label}">${ico('comments')}<span aria-hidden="true">${count}</span></button>`;
 }
 
@@ -3677,7 +3683,9 @@ function noteRow(note) {
 }
 
 function filteredSubject() {
-  return subjectFilter && (lookupWorld(subjectFilter) || relationshipTargets().find(item=>item.id === subjectFilter));
+  if(!subjectFilter) return;
+  if(subjectFilter.startsWith('ledger:') && isVykk(current())) return lookupWorld(subjectFilter.slice(7));
+  return noteTargets().find(item=>item.id===subjectFilter);
 }
 
 let worldType = 'Place', worldEntry = '', worldQuery = '';
@@ -3881,7 +3889,7 @@ function worldDirectory(term,score,related) {
   }
   return (term ? '' : `<div class="region-picker world-types" role="group" aria-label="Browse the world">
       ${loreTypes.map(type=>`<button data-action="world-type" data-type="${type}" aria-pressed="${worldType === type}">${categoryNames[type]}</button>`).join('')}
-    </div>`) + playerFirst(groups).map(([group,items])=>`<section class="group-list world-group">
+    </div>`) + playerLast(groups).map(([group,items])=>`<section class="group-list world-group">
       <h2>${esc(group)}</h2>${!term && items[0].intro ? `<p class="muted">${esc(items[0].intro)}</p>` : ''}
       ${items.map(item=>item.card).join('')}</section>`).join('');
 }
@@ -3895,15 +3903,17 @@ function campaignResults(query) {
     const person = filteredSubject();
     if (person) result.push(`<button type="button" class="btn person-filter" data-action="clear-person-filter" aria-label="Clear filter for ${esc(person.name)}">
       ${ico('user')} <span>${esc(person.name)}</span> ${ico('x')}</button>`);
-    const notes = ranked(worldNotes(),note=>{
-      if (person && !noteEdges(note).includes(person.id)) return false;
+    const history=person && subjectFilter.startsWith('ledger:');
+    const source=history ? personNotes(person,current().debts.filter(d=>d.personId===person.id)) : worldNotes();
+    const notes = ranked(source,note=>{
+      if (person && !history && !noteEdges(note).includes(person.id)) return false;
       const links = noteLinks({...note,links:noteEdges(note)});
       const included = noteFilter === 'All types' || links.some(item=>item.type === (noteFilter === 'Relationships' ? 'Relationship' : noteFilter));
       return included && score(note.title,[note.body,...links.map(item=>item.name)].join(' '));
     });
     result.push(`<section class="group-list">
       <div class="flex-spread"><strong>My notes · ${notes.length}</strong><button class="btn" data-action="world-note-edit">${ico('plus')} Add note</button></div>
-      ${notes.map(note=>noteRow(note)).join('') || (term || noteFilter !== 'All types' ? '<div class="empty">No matching notes.</div>' : person ? '<div class="empty">No linked notes yet. Add a note to link it to this relationship.</div>' : '<div class="empty">Save a note for this character and link it to the world.</div>')}
+      ${notes.map(note=>noteRow(note)).join('') || (term || noteFilter !== 'All types' ? '<div class="empty">No matching notes.</div>' : person ? '<div class="empty">No linked notes yet. Add a note to link it here.</div>' : '<div class="empty">Save a note for this character and link it to the world.</div>')}
     </section>`);
   }
   const related = [];
@@ -3912,7 +3922,7 @@ function campaignResults(query) {
     destination.push(`<section class="card lore-map" id="lore-${map.id}">
       <button data-action="atlas-open" data-id="${map.key}" aria-haspopup="dialog">
         <img src="./atlas/${map.key}.webp" alt=""><strong>${esc(map.name)} ${ico('chevron')}</strong>
-      </button>${linkedNoteButton(map)}<p class="small muted">${esc(map.caption)}</p></section>`);
+      </button>${linkedNoteButton(map)}<div class="person-tools">${entryComments(map)}</div><p class="small muted">${esc(map.caption)}</p></section>`);
   }
   if (section === 'notes' && current().notes && !filteredSubject() && !term && noteFilter === 'All types') result.push(infoCard('Earlier notes', '<textarea aria-label="Earlier notes" data-bind="notes">'+esc(current().notes)+'</textarea>'));
   if (show('world')) {
@@ -3978,6 +3988,7 @@ function worldNoteDialog(button) {
         ${entryConnections({...note,type:'Note',id:'note-'+id})}
         ${contactIcon('world-note-edit',id,'edit','Edit note')}
         ${bookmarkButton('note-'+id)}
+        ${entryComments({id:'note-'+id})}
       </div>
       <div class="record-details">${inlineMentions(note.body,note)}</div>
     </div>`);
@@ -4554,17 +4565,16 @@ function relationshipDetails(button) {
   const target = relationshipTarget(rel);
   const count = worldNotes().filter(note=>noteEdges(note).includes(target.id)).length;
   modal(rel.name,`<div class="block-stack">
+    <div class="person-tools">
+      ${rel.personId ? contactIcon('lore-go',rel.personId,'eye','Open person in Encyclopedia') : ''}
+      ${entryConnections(target)}
+      ${noteCounter(target.id,count,'relationship-notes')}
+    </div>
     <div class="record-details">${esc(rel.description || 'Add a short description')}</div>
     <div><span class="field-label">Depth</span><div id="profile-depth">${depthPicker(rel,index)}</div></div>
     ${bond ? `<button class="ledger-row" data-action="relationship-bond" data-id="${esc(bond.id)}" aria-haspopup="dialog">
       <strong>Bond · ${esc(bond.name)}</strong><span></span>${ico('chevron')}
     </button>` : ''}
-    <div class="person-tools">${entryConnections(target)}
-      ${rel.personId ? contactIcon('lore-go',rel.personId,'book','Open person in Encyclopedia') : ''}
-    </div>
-    <button class="ledger-row" data-action="relationship-notes" data-id="${esc(target.id)}">
-      <strong>View notes</strong>${pill(count,'accent')}${ico('chevron')}
-    </button>
   </div>`,'reference');
   const edit=document.getElementById('modal-relationship-edit');
   edit.dataset.index=String(index);
@@ -4958,11 +4968,12 @@ case 'entry-delete': {
   save(); closeModal(); render(); window.scrollTo({top:0,behavior:'instant'});
   break;
 }
+case 'ledger-notes':
 case 'entry-comments':
 case 'open-notes':
 case 'relationship-notes':
   closeModal();
-  subjectFilter = kind === 'open-notes' ? '' : a.dataset.id;
+  subjectFilter = kind === 'open-notes' ? '' : kind === 'ledger-notes' ? 'ledger:'+a.dataset.id : a.dataset.id;
   noteFilter = 'All types';
   screen = 'encyclopedia';
   selectedSection.encyclopedia = 'notes';

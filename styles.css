@@ -1338,7 +1338,7 @@ button[data-roll-charge][data-beat] {
 .person-tools .icon-btn svg { width:21px; height:21px; }
 .person-tools .icon-btn:is(:hover,:focus-visible,[aria-pressed="true"]) { color:var(--accent); }
 [data-action="bookmark-toggle"][aria-pressed="true"] svg { fill:currentColor; }
-.person-tools .btn { flex:1; min-height:44px; }
+.person-tools > .comment-count { margin-left:auto; }
 .ledger-row.bookmark-row { grid-template-columns:minmax(0,1fr) 16px; }
 .icon-btn[data-action="bookmark-toggle"] { width:44px; height:44px; border-color:transparent; background:transparent; }
 .icon-btn[data-action="bookmark-toggle"][aria-pressed="true"] { color:var(--accent); }
