@@ -1070,6 +1070,7 @@ function migrateCharacter(character) {
       return {...profile,id};
     });
   initializeLedger(character);
+  for(const rel of character.relationships) linkPlayerPerson(character,rel);
   // Move older journal records once, keeping their original date in the note.
   if (Array.isArray(character.journalEntries) && character.journalEntries.length) {
     const notes = character.worldNotes ||= [];
@@ -2448,7 +2449,7 @@ function ledgerSection(name,rows){
 // Resolve note links once per search, including notes reached through a debt.
 function ledgerMatches(query,entries,people){
   const debts=current().debts;
-  const targets=new Set([...people.map(p=>p.id),...debts.map(d=>'debt-'+d.id)]);
+  const targets=new Set([...people.map(p=>p.id),...current().relationships.map(r=>'rel-'+r.id),...debts.map(d=>'debt-'+d.id)]);
   const saved=new Set(bookmarkIds());
   const notesByTarget=new Map();
   const notes=[],bookmarks=[];
@@ -2491,7 +2492,7 @@ function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
     if(query){
       const fields=[p.name,p.group,role,p.raw || p.body,
         ...debts.map(d=>{const node=debtNode(d);return node.name+' '+node.body;}),
-        ...[p.id,...debts.map(d=>'debt-'+d.id)].flatMap(id=>matches.notesByTarget.get(id) || [])];
+        ...[p.id,...playerLinks(p.id),...debts.map(d=>'debt-'+d.id)].flatMap(id=>matches.notesByTarget.get(id) || [])];
       const match=fields.find(line=>line?.toLowerCase().includes(query));
       if(!match) continue;
       if(match!==p.name && match!==p.group){
@@ -2515,7 +2516,7 @@ function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
 }
 
 function personNotes(person,debts){
-  const ids=new Set([person.id,...debts.map(d=>'debt-'+d.id)]);
+  const ids=new Set([person.id,...playerLinks(person.id),...debts.map(d=>'debt-'+d.id)]);
   return worldNotes().filter(n=>noteEdges(n).some(id=>ids.has(id)));
 }
 
@@ -2797,7 +2798,34 @@ const chapters = window.ARCANUM_CAMPAIGN.map(({title,intro,entries,section}) => 
 const loreTypes = ['Place','Person','Event','Organization','Info','Document'];
 let noteFilter = 'All types', subjectFilter = '';
 const worldNotes = () => Array.isArray(current().worldNotes) ? current().worldNotes : [];
-const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name,type:'Relationship'});
+// PC relationships own their link. Removing a relationship leaves its person intact.
+function linkPlayerPerson(c,rel,previous){
+  if(typeof rel.name!=='string' || !rel.name.trim()) return;
+  const entries=c.worldEntries ||= [];
+  const people=entries.filter(e=>e.type==='Person');
+  let person=people.find(e=>e.id===rel.personId);
+  if(!person){
+    const matches=people.filter(e=>contactKey(e.name)===contactKey(rel.name) &&
+      !c.relationships.some(other=>other!==rel && other.personId===e.id));
+    if(matches.length===1) person=matches[0];
+  }
+  if(!person){
+    let id='entry-pc-'+rel.id;
+    while(entries.some(e=>e.id===id)) id+='-1';
+    person={id,name:rel.name,type:'Person',body:rel.description || '',links:[],refs:[]};
+    entries.push(person);
+  }
+  rel.personId=person.id;
+  if(previous && previous.name!==rel.name){
+    person.name=rel.name;
+    for(const debt of c.debts || []) if(debt.personId===person.id) debt.name=rel.name;
+  }
+  if(previous && person.body===(previous.description || '')) person.body=rel.description || '';
+}
+function playerLinks(id){
+  return current().relationships.filter(r=>r.personId===id).map(r=>'rel-'+r.id);
+}
+const relationshipTarget = rel => ({id:'rel-'+rel.id,name:rel.name,type:'Relationship',links:rel.personId?[rel.personId]:[]});
 const relationshipTargets = () => current().relationships.map(relationshipTarget);
 const loreMaps = campaignMaps.map(([key,name,caption]) => ({id:'map-'+key,key,name,caption,type:'Map'}));
 const eventNames = ['Vane unites Aldermark','The alliance against Vane','The Harrowfall','The ceasefire and rescue expeditions','The gold rush','Unrest in the Northreach'];
@@ -3049,6 +3077,7 @@ function allEntries(memberships) {
     if (org?.type==='Organization') e.group=org.name;
     else if (place) e.group=index.get(place.parent)?.type==='Place' ? index.get(place.parent).name : place.name;
     else if (parent?.type==='Place' && !e.map) e.group=parent.name;
+    else if(e.type==='Person' && playerLinks(e.id).length) e.group='Player characters';
     else if (!e.group) e.group='Other '+categoryNames[e.type].toLowerCase();
   }
   return entries;
@@ -3061,7 +3090,8 @@ function entryDialog(id,fromLedger=false) {
   const entry=id && lookupWorld(id);
   if (id && !entry) return;
   const original=worldById.get(id);
-  const locked=activeContact(current(),id);
+  const pc=!!id && playerLinks(id).length>0;
+  const locked=pc || activeContact(current(),id);
   editingTarget=id;
   mentionState=null;
   mentionRefs=new Map();
@@ -3070,7 +3100,7 @@ function entryDialog(id,fromLedger=false) {
   for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
   modal(fromLedger ? (entry?'Edit person':'Add person') : (entry?'Edit entry':'Add entry'),`<form id="world-entry-form" data-id="${esc(id)}" ${fromLedger?'data-ledger="true"':''}>
     <div class="block-stack">
-      ${locked ? '<small class="muted">Settle all active debts before deleting this person or changing their category.</small>' : ''}
+      ${pc ? '<small class="muted">This person is linked to a PC relationship. Remove the relationship before deleting the person.</small>' : locked ? '<small class="muted">Settle all active debts before deleting this person or changing their category.</small>' : ''}
       ${fromLedger || locked ? '<input type="hidden" name="type" value="Person">' : `<label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>`}
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
       <div><label for="entry-body" class="field-label">Description</label>
@@ -4514,7 +4544,9 @@ function relationshipDetails(button) {
     ${bond ? `<button class="ledger-row" data-action="relationship-bond" data-id="${esc(bond.id)}" aria-haspopup="dialog">
       <strong>Bond · ${esc(bond.name)}</strong><span></span>${ico('chevron')}
     </button>` : ''}
-    ${entryConnections(target)}
+    <div class="person-tools">${entryConnections(target)}
+      ${rel.personId ? contactIcon('lore-go',rel.personId,'book','Open person in Encyclopedia') : ''}
+    </div>
     <button class="ledger-row" data-action="relationship-notes" data-id="${esc(target.id)}">
       <strong>View notes</strong>${pill(count,'accent')}${ico('chevron')}
     </button>
@@ -4898,6 +4930,7 @@ case 'entry-reset': {
 case 'entry-edit': entryDialog(a.dataset.id); break;
 case 'entry-delete': {
   const id = a.dataset.id;
+  if(playerLinks(id).length){toast('Remove the PC relationship first.');break;}
   if(activeContact(c,id)){toast('Settle active debts before deleting this person.');break;}
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
   removeEdges(id);
@@ -5203,6 +5236,7 @@ if (e.target.id === 'world-entry-form') {
   const body = String(data.get('body') || '').trim().slice(0,64000);
   const type = data.get('type');
   if (!name || (!body && !draftLinks.size) || !loreTypes.includes(type)) { toast('Enter a name and add a description or connection.'); return; }
+  if(id && type!=='Person' && playerLinks(id).length){toast('Remove the PC relationship first.');return;}
   if(type!=='Person' && activeContact(current(),id)){toast('Settle active debts before changing category.');return;}
   const entries = current().worldEntries ||= [];
   const index = entries.findIndex(item=>item.id===id);
@@ -5213,6 +5247,7 @@ if (e.target.id === 'world-entry-form') {
   const links=[...new Set([...draftLinks,...refs.map(r=>r.id)])].filter(link=>link!==key);
   for (const link of entries[index]?.links || []) if (link.startsWith('map-')) links.push(link);
   const entry = {id:key,name,body,type,links,refs};
+  for(const rel of current().relationships) if(rel.personId===key) rel.name=name;
   if(isVykk(current())) for(const debt of current().debts){
     if(debt.personId!==key) continue;
     if(type==='Person' || type==='Organization') debt.name=name;
@@ -5310,11 +5345,13 @@ if(e.target.id === 'character-record-form') {
 if(e.target.id==='spell-form'){e.preventDefault();const f=e.target,form=new FormData(f),c=current(),id=f.dataset.id;const damageRaw=String(form.get('damage') ?? '').trim();const damage=parseDamageFormula(damageRaw);if(damageRaw&&!damage){toast('Enter damage dice like 1d6 or 2d8+1.');return;}const sp={id:id||uid(),...(damage?{damage:damage.formula}:{}),name:String(form.get('name')).trim().slice(0,110),verb:String(form.get('verb')),sub:String(form.get('sub')),category:spellCategory({category:form.get('category')}),mag:String(form.get('mag')),effect:String(form.get('effect')).trim().slice(0,2000),note:String(form.get('note')).trim().slice(0,2000),example:false};if(!sp.name||!sp.effect){toast('Enter a spell name and desired effect.');return;}const i=c.spells.findIndex(x=>x.id===id);if(i>=0)c.spells[i]=sp;else c.spells.unshift(sp);save();closeModal();render();toast('Spell saved.');}else if(e.target.id==='relationship-form'){e.preventDefault();const f=e.target,d=new FormData(f),r={name:String(d.get('name')).slice(0,100),description:String(d.get('description') || '').slice(0,12000),depth:Number(d.get('depth'))};
   const bondId = d.get('bondId');
   if (relationshipBonds.some(entry => entry.id === bondId)) r.bondId = bondId;
-  let i=f.dataset.index===''?-1:Number(f.dataset.index);if(i<0) current().relationships.push({...r,id:uid()});
-  else {
-    const old = current().relationships[i];
-    current().relationships[i] = {...r,id:old.id};
-  }save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
+  const c=current(), i=f.dataset.index===''?-1:Number(f.dataset.index);
+  const previous=c.relationships[i];
+  const rel={...r,id:previous?.id || uid(),personId:previous?.personId};
+  if(i<0) c.relationships.push(rel);
+  else c.relationships[i]=rel;
+  linkPlayerPerson(c,rel,previous);
+  save();closeModal();render();}else if(e.target.id==='new-character-form'){e.preventDefault();const c=createCharacter(new FormData(e.target));db.characters.push(c);db.activeId=c.id;resetCharacterTools();screen='sheet';save();closeModal();render();toast('New character created.');}});
 document.getElementById('import-file').addEventListener('change',e=>{handleImport(e.target.files?.[0]);e.target.value='';});
 document.getElementById('modal-scrim').addEventListener('click',e=>{if(e.target.id==='modal-scrim')closeModal()});
 document.addEventListener('keydown', e => {

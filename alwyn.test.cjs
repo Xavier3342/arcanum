@@ -1407,7 +1407,7 @@ test('ledger migration retires only generated profiles and routes their notes to
   c.worldNotes=[{id:'n',title:'Meeting',body:'@[Mira]',links:[old],refs:[{label:'Mira',id:old}]}];
   c.worldConnections=[[old,'subject-greywatch'],[old,id]];
   const app=openApp(openApp(state).state()),saved=app.state().characters[0];
-  assert.deepEqual(saved.relationships,[{id:'player',name:'Mira',depth:3}]);
+  assert.deepEqual(saved.relationships,[{id:'player',name:'Mira',depth:3,personId:id}]);
   assert.equal(saved.retiredLedgerProfiles.length,1);
   assert.deepEqual(saved.worldEntries[0].links,['subject-house-lucente']);
   assert.deepEqual(saved.worldNotes[0].links,[id]);
@@ -1841,7 +1841,7 @@ test('optional relationship Bonds persist, open rules and can be cleared', () =>
   restored.click('relationship-open',{index:'0'});
   assert.match(restored.element('modal-content').innerHTML,/Old friend/);
   assert.doesNotMatch(restored.element('modal-content').innerHTML,/Bond ·|relationship-bond/);
-  assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2,id:saved.characters[0].relationships[0].id}]);
+  assert.deepEqual(restored.state().characters[0].relationships,[{...fields,depth:2,personId:saved.characters[0].relationships[0].personId,id:saved.characters[0].relationships[0].id}]);
 });
 
 test('inventory row spends a single use and disables at zero until refilled', () => {
@@ -3432,4 +3432,43 @@ test('Debt bookmarks open the correct debt, follow edits and settlement, and cle
   next.click('record-delete',{key:'debts',id:'b'});
   assert.deepEqual(next.state().characters[0].ledgerBookmarks,[]);
   assert.doesNotMatch(next.screen(),/debt-b/);
+});
+
+test('PC relationships create one linked Person, retain identity through edits and leave the profile on removal',()=>{
+  for(const app of [bardApp(),openApp()]){
+    const fields={name:'Rowan',description:'Travel companion',depth:'1'};
+    app.submit('relationship-form',fields,{index:''});
+    const state=app.state(), c=state.characters.find(x=>x.id===state.activeId);
+    const {id,personId}=c.relationships[0];
+    assert.ok(personId);
+    const next=openApp(state);
+    assert.equal(next.allEntries().filter(e=>e.name==='Rowan').length,1);
+    for(const [a,b] of [[personId,'rel-'+id],['rel-'+id,personId]]){
+      next.click('graph',{id:a});
+      assert.ok(next.graphState().layout.nodes.some(n=>n.role==='direct' && n.item.id===b));
+    }
+    next.click('entry-edit',{id:personId});
+    next.submit('world-entry-form',{type:'Person',name:'Rowan Grey',body:'Detailed biography'},{id:personId});
+    assert.equal(next.state().characters.find(x=>x.id===state.activeId).relationships[0].name,'Rowan Grey');
+    next.submit('relationship-form',{...fields,name:'Rowan Vale',description:'Friend'},{index:'0'});
+    const person=next.allEntries().find(e=>e.id===personId);
+    assert.equal(person.name,'Rowan Vale');
+    assert.equal(person.body,'Detailed biography');
+    next.click('relationship-delete',{index:'0'});
+    assert.ok(next.allEntries().some(e=>e.id===personId));
+  }
+});
+
+test('Existing PCs reuse a unique matching personal entry and expose relationship notes in Ledger',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  c.worldEntries=[{id:'entry-ally',type:'Person',name:'Rowan',body:'My own history'}];
+  c.relationships=[{id:'ally',name:'Rowan',depth:1,description:'Friend'}];
+  c.worldNotes=[{id:'visit',title:'Visit',body:'A new route',links:['rel-ally']}];
+  const app=openApp(openApp(state).state());
+  assert.equal(app.state().characters[0].relationships[0].personId,'entry-ally');
+  assert.equal(app.allEntries().filter(e=>e.name==='Rowan').length,1);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  app.click('ledger-person',{id:'entry-ally'});
+  assert.match(app.element('modal-content').innerHTML,/My own history.*A new route/s);
 });
