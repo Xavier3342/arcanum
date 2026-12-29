@@ -2397,11 +2397,11 @@ test('Inventory catalog lists all items, searches within categories and saves bu
   app.input('',{id:'catalog-search',value:'knife'});
   const results = ()=>app.element('catalog-results').innerHTML;
   assert.match(results(),/>Dagger</);
-  app.click('catalog-family',{family:'Armor'});
+  app.change('',{id:'catalog-family',value:'Armor'});
   assert.doesNotMatch(results(),/>Dagger</);
   app.input('',{id:'catalog-search',value:''});
   assert.match(results(),/Medium armor/);
-  app.click('catalog-family',{family:'Weapons'});
+  app.change('',{id:'catalog-family',value:'Weapons'});
   assert.match(results(),/Ancestral longsword/);
   app.click('catalog-add',{id:'starting-ancestral-longsword'});
   assert.equal(app.element('modal').dataset.view,'');
@@ -3172,4 +3172,34 @@ test('Renaming into and out of Vykk updates Ledger access immediately',()=>{
   app.click('nav',{screen:'notes'});
   assert.doesNotMatch(app.screen(),/Add debt|ledger-toggle/);
   assert.doesNotMatch(app.element('nav-mobile').innerHTML,/Ledger/);
+});
+
+test('Add item combines type, exact price, unlisted and text search, resetting on reopen',()=>{
+  const app=openApp();
+  app.click('item-catalog');
+  const modal=()=>app.element('modal-content').innerHTML;
+  const rows=()=>app.element('catalog-results').innerHTML;
+  const price=value=>app.change('',{id:'catalog-price',value});
+  const type=value=>app.change('',{id:'catalog-family',value});
+  assert.match(modal(),/id="catalog-family".*All types.*Magic items.*id="catalog-price".*All prices.*Broke.*Poor.*Modest.*Comfortable.*Rich.*Unlisted.*<\/select>/s);
+  let total=0;
+  for(const cost of ['Broke (0)','Poor (1)','Modest (2)','Comfortable (3)','Rich (4)','Unlisted']){
+    price(cost);
+    const prices=[...rows().matchAll(/Price · ([^<]+)/g)];
+    assert.ok(prices.length && prices.every(m=>m[1]===cost));
+    total+=prices.length;
+  }
+  assert.equal(total,140);
+  type('Magic items');
+  assert.match(rows(),/Adamantine armor/);
+  assert.doesNotMatch(rows(),/Ancestral longsword/);
+  price('Poor (1)');
+  assert.match(rows(),/>0 items</);
+  type('Gear');
+  app.input('',{id:'catalog-search',value:'Adventuring gear'});
+  assert.match(rows(),/Adventuring gear/);
+  assert.doesNotMatch(rows(),/Alchemical vials/);
+  app.click('close-modal');
+  app.click('item-catalog');
+  assert.match(modal(),/>140 items</);
 });
