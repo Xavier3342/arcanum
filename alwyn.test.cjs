@@ -3234,3 +3234,24 @@ test('Vykk sees every Encyclopedia person exactly once, including new people wit
   assert.doesNotMatch(app.screen(),/ledger-toggle|ledger-browse|1 debt/);
   assert.deepEqual(app.state().characters[0].debts,[]);
 });
+
+test('Ledger pencil edits a shared campaign profile and returns to the filtered People tab',()=>{
+  const app=bardApp();
+  const id=app.allEntries().find(e=>e.name==='Admiral Dario Alvarenga').id;
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  app.input('',{id:'ledger-search',value:'Dario'});
+  app.click('ledger-person',{id});
+  const modal=()=>app.element('modal-content').innerHTML;
+  assert.match(modal(),/person-tools.*data-action="ledger-edit".*Edit person/s);
+  app.click('ledger-edit',{id});
+  assert.match(modal(),/data-ledger="true".*Admiral Dario.*data-action="ledger-person".*Cancel/s);
+  app.click('ledger-person',{id});
+  assert.match(modal(),/shipbuilder/);
+  app.click('ledger-edit',{id});
+  app.submit('world-entry-form',{type:'Person',name:'Dario Alvarenga',body:'Explorer\n## History\nFirst voyage'},{id,ledger:'true'});
+  assert.match(app.screen(),/ledger-search" value="Dario".*Dario Alvarenga/s);
+  assert.match(modal(),/Explorer.*History.*First voyage/s);
+  app.click('lore-go',{id});
+  assert.match(app.screen(),/Explorer.*First voyage/s);
+});

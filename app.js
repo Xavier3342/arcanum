@@ -2429,7 +2429,7 @@ function ledgerPerson(person) {
   const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
   modal(person.name,`<div class="block-stack person-history">
     <strong class="muted">${esc(person.group)}</strong>
-    <div class="person-tools">${viewPerson(person)}${entryConnections(person)}${linkedNoteButton(person)}${bookmarkButton(person.id)}</div>
+    <div class="person-tools">${viewPerson(person)}${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}</div>
     ${person.body ? paragraph(person.body,person) : ''}
     ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
       ${lines.map(line=>paragraph(line,person)).join('')}</section>`).join('')}
@@ -2896,7 +2896,7 @@ function entryDialog(id,fromLedger=false) {
   draftLinks=new Set((entry?.links || []).filter(link=>!link.startsWith('map-')));
   const raw=entry?.raw ?? [entry?.body,...(entry?.guide?.topics || []).map(([name,lines])=>'## '+name+'\n'+lines.join('\n\n'))].filter(Boolean).join('\n\n');
   for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
-  modal(entry?'Edit entry':'Add entry',`<form id="world-entry-form" data-id="${esc(id)}" ${fromLedger?'data-ledger="true"':''}>
+  modal(fromLedger ? (entry?'Edit person':'Add person') : (entry?'Edit entry':'Add entry'),`<form id="world-entry-form" data-id="${esc(id)}" ${fromLedger?'data-ledger="true"':''}>
     <div class="block-stack">
       ${locked ? '<small class="muted">Settle all active debts before deleting this person or changing their category.</small>' : ''}
       ${fromLedger || locked ? '<input type="hidden" name="type" value="Person">' : `<label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>`}
@@ -2911,8 +2911,8 @@ function entryDialog(id,fromLedger=false) {
     <div class="modal-actions">
       ${original ? entry.edited ? `<button type="button" class="btn" data-action="entry-reset" data-id="${esc(id)}">Restore original</button>` : '' :
         entry && !locked ? `<button type="button" class="btn danger" data-action="entry-delete" data-id="${esc(id)}">Delete</button>` : ''}
-      <button type="button" class="btn" data-action="close-modal">Cancel</button>
-      <button type="submit" class="btn primary">Save entry</button>
+      <button type="button" class="btn" data-action="${fromLedger && entry ? 'ledger-person' : 'close-modal'}" data-id="${esc(id)}">Cancel</button>
+      <button type="submit" class="btn primary">${fromLedger?'Save person':'Save entry'}</button>
     </div>
   </form>`,'note-editor');
 }
@@ -4451,10 +4451,12 @@ case 'bookmark-toggle': {
 case 'ledger-create':
   if(isVykk(c)) entryDialog('',true);
   break;
+case 'ledger-edit':
 case 'ledger-person': {
   const person=isVykk(c) && lookupWorld(a.dataset.id);
   if(person?.type!=='Person') break;
-  ledgerPerson(person);
+  if(a.dataset.action==='ledger-edit') entryDialog(person.id,true);
+  else ledgerPerson(person);
   break;
 }
 case 'debt-open': debtDetails(a); break;
@@ -4707,7 +4709,13 @@ case 'entry-reset': {
   if(activeContact(c,id) && worldById.get(id)?.type!=='Person'){toast('Settle active debts before changing category.');break;}
   if (worldById.has(id) && confirm('Restore the original campaign text and links? Your notes will remain.')) {
     c.worldEntries=c.worldEntries.filter(entry=>entry.id!==id);
-    save(); visitLore(id);
+    const original=worldById.get(id);
+    if(isVykk(c)) for(const debt of c.debts) if(debt.personId===id) debt.name=original.name;
+    save();
+    if(screen==='ledger' && isVykk(c) && original.type==='Person'){
+      render();
+      ledgerPerson(lookupWorld(id));
+    } else visitLore(id);
   }
   break;
 }
@@ -5031,9 +5039,13 @@ if (e.target.id === 'world-entry-form') {
   }
   if (index>=0) entries[index] = entry;
   else entries.unshift(entry);
-  if(!id && type==='Person' && e.target.dataset.ledger==='true' && isVykk(current())){
-    ledgerQuery='';
-    save(); closeModal(); render(); return;
+  if(type==='Person' && e.target.dataset.ledger==='true' && isVykk(current())){
+    if(!id) ledgerQuery='';
+    save();
+    closeModal();
+    render();
+    if(id) ledgerPerson(lookupWorld(key));
+    return;
   }
   worldQuery = '';
   save(); visitLore(key);
