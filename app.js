@@ -2325,6 +2325,7 @@ function initializeLedger(character){
   if(!isVykk(character)) return;
   character.debts ||= [];
   retireLedgerProfiles(character);
+  retireGeneratedStories(character);
   linkLedgerContacts(character);
 }
 
@@ -2525,9 +2526,8 @@ function retireLedgerProfiles(c){
   }
   if(c.worldConnections) c.worldConnections=c.worldConnections.map(pair=>pair.map(redirect)).filter(([a,b])=>a!==b);
 }
-// Expand only untouched starter descriptions, once per contact. Keep the
-// player's roster, favor text and custom biographies in the character save.
-const contactStories={
+// Historical text for exact comparison only. Never seed these stories into a profile.
+const legacyContactStories={
   'Procurement agent': `Before she bought equipment for House Lucente, she worked the receiving docks in Vendrel. She learned to ask the porters which crates came back unopened. These days she can usually tell Vykk which workshop is desperate for a part before its master places an order.
 
 ## With Vykk
@@ -2541,14 +2541,16 @@ On Vykk’s first day, he gave him a sealed case and asked what it was worth. Vy
 ## With Vykk
 He taught Vykk navigation on the night watch and bargaining at the fish market. When Vykk left for House Lucente, the captain kept his old bunk free for the voyage home. His letters still end with the same line. “There’s a place for you at my table.”`
 };
-function seedContactStory(c,person,debt){
-  const role=ledgerRole(person.name);
-  if(!role || person.type!=='Person' || !person.id.startsWith('entry-ledger-')) return;
-  if(!Array.isArray(c.ledgerStories)) c.ledgerStories=[];
-  if(c.ledgerStories.includes(person.id)) return;
-  c.ledgerStories.push(person.id);
-  const intro=[role,debt.relationship].filter(Boolean).join(' · ');
-  if(person.body===intro) person.body+= '\n\n## Background\n'+contactStories[role];
+function retireGeneratedStories(c){
+  if(!Array.isArray(c.ledgerStories)) return;
+  for(const person of c.worldEntries || []){
+    if(person.type!=='Person' || !person.id.startsWith('entry-ledger-') || !c.ledgerStories.includes(person.id)) continue;
+    const role=ledgerRole(person.name);
+    if(!role) continue;
+    const suffix='\n\n## Background\n'+legacyContactStories[role];
+    if(person.body.endsWith(suffix)) person.body=person.body.slice(0,-suffix.length);
+  }
+  delete c.ledgerStories;
 }
 function linkLedgerContacts(c) {
   if (!isVykk(c) || !c.debts?.length) return;
@@ -2571,7 +2573,6 @@ function linkLedgerContacts(c) {
     }
     debt.personId=person.id;
     addLedgerAffiliation(c,debt,person,contacts,byId);
-    seedContactStory(c,person,debt);
   }
 }
 function debtDirection(debt){
@@ -2697,6 +2698,17 @@ const worldIndex = chapters.flatMap(ch=>ch.entries.map((item,i)=>{
 const sourceById = new Map(worldIndex.map(item=>[item.id,item]));
 const subjectId = name=>'subject-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const alder = 'kingdom-of-aldermark', carrow = 'the-carrow-republic', vendrel = 'free-state-of-vendrel';
+// Person summaries follow the Campaign Intro and its linked regional guides.
+const campaignBiographies = {
+  'Osric Vane': 'Prince Osric Vane brought most of Aldermark under his rule and took the title Lord Paramount. He forced the lords he defeated to swear fealty or face death. Vane disappeared during the Harrowfall. His fate remains unknown.',
+  'Duke Baldric Ashgrove': 'Duke Baldric Ashgrove was the figurehead of the few Aldermark dukes who refused to swear fealty to Osric Vane. They joined Carrow and Vendrel in an alliance against him.',
+  'Marshal Hadrian Crake': 'Marshal Hadrian Crake served as Osric Vane’s general. He now leads the Ironsworn from Greywatch, the northern border town nearest the Harrow.',
+  'Prime Minister Edmund Hallam': 'Edmund Hallam was appointed prime minister of the Carrow Republic after the previous head of government was lost in the Harrowing. His appointment was seen as a compromise.',
+  'Aurelio Lucente': 'Aurelio Lucente is a showman-inventor who leads House Lucente, the Lamp House. He directs experiments on Marrow-touched items. Brilliant but poor at managing money, he relies on banking houses that quietly copy his work.',
+  'Ettore Garrone': 'Ettore Garrone leads House Garrone, the Foundry House. His mass-produced goods undercut the artisan guilds of Carrow. He wants to manufacture Marrow items on a large scale.',
+  'Lady Corinna Delcanto': 'Lady Corinna Delcanto leads House Delcanto, the Stage House. She controls much of the news and gossip, shaping public opinion and the stories people tell about the Marrow.',
+  'Admiral Dario Alvarenga': 'Admiral Dario Alvarenga is a shipbuilder and explorer who leads House Alvarenga, the Compass House. Much of his house’s fortune comes from trading exotic goods from Cartolia and Thessar. He sees a new market in Marrow items.'
+};
 const subjects = [
   [alder,'Place',['Greywatch','Thornby',['Lowlands','Lowlands ·'],['Highlands','Highlands ·']]],
   ['tsardom-of-kharvesk','Place',['The Frostwall']],
@@ -2727,7 +2739,7 @@ for (const [parent,type,names] of subjects) {
     if(parent===vendrel && type==='Place') passages=passages.flatMap(line=>line.split('\n')).filter(line=>normalize(line).includes(normalize(name)));
     if(name==='The Northreach') passages.push(sourceById.get('this-year-3-ah').body);
     worldIndex.push({id:subjectId(name),name,parent,type,group:source.type === 'Event' ? 'Harrow region' : source.name,
-      body:passages.join('\n\n') || source.body});
+      body:type==='Person' ? campaignBiographies[name] : passages.join('\n\n') || source.body});
   }
 }
 for (const [parent,topics] of [[alder,['Law-Oaths','Bread-Right','The Clerics of the Six (draft)','Horsemanship','Tournaments and Grand Balls']],
@@ -2745,15 +2757,15 @@ for (const name of ['Northgate','Eastlik Grinsfort','Malingra','Seierbolzgra']) 
 // The intro, warrant and Carrow guide identify some people only by office.
 for(const [name,group,body] of [
   ['Master Factor V. Corvo','House Castellane',
-    'Corvo countersigned the Emergency Obsidional Warrant and registered it in the local branch of House Castellane’s vault ledger. The warrant promises its bearer 500 gold signets plus annual interest.'],
+    'Master Factor V. Corvo countersigned the Emergency Obsidional Warrant, which was registered in the vault ledger of House Castellane’s local branch.'],
   ['Military Governor of Eastlik Grindfort','The Carrow Republic',
-    'The governor’s seal appears on the Emergency Obsidional Warrant. During the siege, the garrison issued the warrant to secure provisions, timber and arms. The governor’s name is absent from the document.'],
+    'The Military Governor of Eastlik Grindfort sealed the Emergency Obsidional Warrant during the siege.'],
   ['Prophet of the Covenant of the One','The Covenant of the One',
-    'The prophet claims to have survived the Harrowfall. In 2 AH, the Covenant grew rapidly among grieving families under the prophet’s leadership. The movement preaches belief in one god and condemns all magic.'],
+    'The prophet leads the Covenant of the One and claims to have survived the Harrowfall.'],
   ['First Speaker of the Carrow Republic','The Carrow Republic',
-    'The First Speaker is Carrow’s head of state. The Convocation brings together delegates from city districts and the major guilds. The regional guide gives no personal name for the First Speaker.'],
+    'The First Speaker serves as head of state of the Carrow Republic.'],
   ['Former head of government of Carrow','The Carrow Republic',
-    'Carrow’s previous head of government was lost in the Harrowing. Prime Minister Edmund Hallam was appointed as a compromise candidate afterward.']
+    'Carrow’s former head of government was lost in the Harrowing. Edmund Hallam succeeded them as prime minister.']
 ]){
   worldIndex.push({id:subjectId(name),name,type:'Person',group,body});
 }
@@ -3492,12 +3504,12 @@ function filteredSubject() {
 let worldType = 'Place', worldEntry = '', worldQuery = '';
 const subjectDescriptions = {
   'Osric Vane':'Lord Paramount of Aldermark',
-  'Duke Baldric Ashgrove':'Leader of the holdout dukes',
+  'Duke Baldric Ashgrove':'Figurehead of the dukes who opposed Vane',
   'Marshal Hadrian Crake':'Commander of the Ironsworn',
   'Prime Minister Edmund Hallam':'Compromise choice after the Harrowing',
   'Aurelio Lucente':'Inventor and head of House Lucente',
   'Ettore Garrone':'Manufacturer and head of House Garrone',
-  'Lady Corinna Delcanto':'Head of House Delcanto and patron of the arts',
+  'Lady Corinna Delcanto':'Head of House Delcanto, the Stage House',
   'Admiral Dario Alvarenga':'Explorer and head of House Alvarenga',
   'Thornby':'Place cited in an example surname',
   'Greywatch':'Border town near the Harrow',
@@ -5140,9 +5152,8 @@ if(e.target.id === 'character-record-form') {
     const contact=current().worldEntries?.find(e=>e.id===record.personId);
     const role=ledgerRole(record.name);
     const description=d=>[role,d.relationship].filter(Boolean).join(' · ') || 'Ledger contact';
-    if(record.personId===previous.personId && contact?.id.startsWith('entry-ledger-') && (contact.body===description(previous) ||
-        (role && contact.body===description(previous)+'\n\n## Background\n'+contactStories[role]))){
-      contact.body=description(record)+contact.body.slice(description(previous).length);
+    if(record.personId===previous.personId && contact?.id.startsWith('entry-ledger-') && contact.body===description(previous)){
+      contact.body=description(record);
     }
   }
   if (index < 0) records.unshift(record);

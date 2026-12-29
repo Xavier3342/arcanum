@@ -3014,13 +3014,13 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   const state=bardApp().state(), c=state.characters[0], id='entry-ledger-test';
   c.knownPeople=[id];
   c.ledgerAffiliations=[id];
-  c.worldEntries=[{id,name:'Celia Marr',type:'Person',body:'Procurement agent · Friend'}];
+  c.worldEntries=[{id,name:'Celia Marr',type:'Person',body:'Procurement agent · Friend\n\n## Background\nTest history'}];
   c.debts=[{id:'test',personId:id,name:'Celia Marr',relationship:'Friend',direction:'owed',size:'Small',settled:true,details:'Recovered <cargo>'}];
   c.worldNotes=[{id:'n',title:'Delivery',body:'Red wax seal',links:[id,'debt-test']}];
   const app=openApp(state);
   app.click('nav',{screen:'ledger'});
   app.click('workspace-section',{section:'people'});
-  for(const value of ['porters','cargo','wax seal']){
+  for(const value of ['Test history','cargo','wax seal']){
     app.input('',{id:'ledger-search',value});
     assert.match(app.element('ledger-results').innerHTML,/Celia Marr/);
   }
@@ -3035,7 +3035,7 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   checkIcons(html);
   app.click('debt-open',{id:'test'});
   checkIcons(app.element('modal-content').innerHTML);
-  assert.match(html,/Background.*With Vykk.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
+  assert.match(html,/Background.*Test history.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
   assert.equal(html.split('Red wax seal').length,2);
   app.click('lore-go',{id});
   assert.match(app.screen(),/class="person-link" data-action="debt-open"/);
@@ -3302,4 +3302,18 @@ test('Campaign intro, warrant and regional NPCs appear once in Ledger People wit
   app.click('graph',{id:corvo.id});
   const direct=app.graphState().layout.nodes.filter(n=>n.role==='direct').map(n=>n.item.name);
   assert.ok(direct.includes('Emergency Obsidional Warrant') && direct.includes('House Castellane'));
+});
+
+test('Campaign profiles describe individuals and preserve uncertainty and player edits',()=>{
+  const app=bardApp();
+  const people=app.allEntries().filter(e=>e.type==='Person');
+  assert.ok(people.every(e=>e.body?.trim()));
+  assert.match(people.find(e=>e.name==='Osric Vane').body,/fate remains unknown/);
+  assert.match(people.find(e=>e.name.startsWith('Prophet')).body,/claims to have survived/);
+  assert.match(people.find(e=>e.name==='Admiral Dario Alvarenga').body,/^Admiral Dario Alvarenga is a shipbuilder/);
+  const state=app.state(),c=state.characters[0],id='entry-ledger-local';
+  c.ledgerStories=[id];
+  c.worldEntries=[{id,type:'Person',name:'Celia Marr',body:'My notes\n\n## Background\nMy own writing'}];
+  c.debts=[{id:'local',name:'Celia Marr',personId:id,direction:'owe',size:'Big'}];
+  assert.equal(openApp(state).state().characters[0].worldEntries[0].body,c.worldEntries[0].body);
 });
