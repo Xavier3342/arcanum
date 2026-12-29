@@ -3259,3 +3259,26 @@ test('Ledger pencil edits a shared campaign profile and returns to the filtered 
   app.click('lore-go',{id});
   assert.match(app.screen(),/Explorer.*First voyage/s);
 });
+
+test('Documents use organization headings before places, including reverse and graph links',()=>{
+  const state=bardApp().state(), c=state.characters[0];
+  c.worldEntries=[
+    {id:'entry-letter',type:'Document',name:'Letter of mark',body:'Credentials',links:['subject-house-lucente']},
+    {id:'entry-register',type:'Document',name:'Register',body:'Records',links:['the-carrow-republic']},
+    {id:'entry-pass',type:'Document',name:'Pass',body:'Permit',links:[]},
+    {id:'entry-guild',type:'Organization',name:'Guild',body:'Office',links:['entry-pass']},
+    {id:'entry-local',type:'Document',name:'Notice',body:'Rules',links:['the-carrow-republic']},
+    {id:'entry-loose',type:'Document',name:'Loose sheet',body:'Unknown',links:[]}
+  ];
+  c.worldConnections=[['entry-register','subject-house-lucente']];
+  const app=openApp(state);
+  const group=name=>app.allEntries().find(e=>e.name===name).group;
+  assert.equal(group('Letter of mark'),'House Lucente');
+  assert.equal(group('Register'),'House Lucente');
+  assert.equal(group('Pass'),'Guild');
+  assert.equal(group('Notice'),'The Carrow Republic');
+  assert.equal(group('Loose sheet'),'Other documents');
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('world-type',{type:'Document'});
+  assert.match(app.screen(),/<h2>House Lucente<\/h2>.*Letter of mark/s);
+});

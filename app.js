@@ -2863,7 +2863,7 @@ function allEntries() {
   const index=new Map(entries.map(e=>[e.id,e]));
   // An organization is more specific than a region. Only use
   // explicit affiliations, never infer membership from an event or a debt.
-  const grouped=item=>(item?.type==='Person' || item?.type==='Info') && item.group!=='World overview';
+  const grouped=item=>['Person','Info','Document'].includes(item?.type) && item.group!=='World overview';
   const affiliations=new Map();
   for(const source of entries){
     if(!['Organization','Place'].includes(source.type)) continue;
