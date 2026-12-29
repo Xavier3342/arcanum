@@ -2047,7 +2047,10 @@ test('character world notes link to multiple entries, survive import and support
   restored.click('world-note-open',{id:note.id});
   assert.match(restored.element('modal-content').innerHTML,/class="icon-btn" data-action="world-note-edit"[^>]*aria-label="Edit note"/);
   assert.doesNotMatch(restored.element('modal-content').innerHTML,/>Edit note</);
-  assert.match(restored.element('modal-content').innerHTML,/Check the pier[\s\S]*Free State of Vendrel[\s\S]*Town plan/);
+  assert.match(restored.element('modal-content').innerHTML,/Check the pier/);
+  assert.doesNotMatch(restored.element('modal-content').innerHTML,/lore-target|Free State of Vendrel|Town plan/);
+  restored.click('graph',{id:'note-'+note.id});
+  assert.ok(restored.graphState().layout.nodes.some(n=>n.item.id==='free-state-of-vendrel'));
   restored.click('lore-go',{id:'free-state-of-vendrel'});
   assert.match(restored.screen(),/region-guide/);
   restored.click('world-note-edit',{id:note.id});
@@ -3026,15 +3029,17 @@ test('Ledger searches the full profile, settled favors and linked notes without 
   }
   app.click('ledger-person',{id});
   const html=app.element('modal-content').innerHTML;
-  const checkIcons=markup=>{
-    for(const action of ['graph','lore-go']){
+  const checkIcons=(markup,actions)=>{
+    for(const action of actions){
       const button=markup.split('data-action="'+action+'"')[1].split('</button>')[0];
       assert.match(button,/aria-label="[^"]+"[^>]*><svg.*<\/svg>$/s);
     }
   };
-  checkIcons(html);
+  checkIcons(html,['graph','ledger-edit']);
+  assert.doesNotMatch(html,/data-action="lore-go"/);
+  assert.equal(html.match(/Friend/g).length,1);
   app.click('debt-open',{id:'test'});
-  checkIcons(app.element('modal-content').innerHTML);
+  checkIcons(app.element('modal-content').innerHTML,['graph','lore-go']);
   assert.match(html,/Background.*Test history.*Settled.*Recovered &lt;cargo&gt;.*Delivery/s);
   assert.equal(html.split('Red wax seal').length,2);
   app.click('lore-go',{id});
@@ -3316,4 +3321,36 @@ test('Campaign profiles describe individuals and preserve uncertainty and player
   c.worldEntries=[{id,type:'Person',name:'Celia Marr',body:'My notes\n\n## Background\nMy own writing'}];
   c.debts=[{id:'local',name:'Celia Marr',personId:id,direction:'owe',size:'Big'}];
   assert.equal(openApp(state).state().characters[0].worldEntries[0].body,c.worldEntries[0].body);
+});
+
+test('Ledger combines organization and place filters with search and keeps distinct debt roles',()=>{
+  const state=bardApp().state(), c=state.characters[0], id='entry-pilot';
+  c.worldEntries=[{id,type:'Person',name:'Mira',body:'Pilot · Friend',links:['subject-house-lucente']}];
+  c.debts=['Friend','Mentor','Mentor'].map((relationship,i)=>({id:'d'+i,name:'Mira',personId:id,relationship,direction:'owe',size:'Big'}));
+  const app=openApp(state);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'people'});
+  assert.match(app.screen(),/All organizations.*House Lucente.*All places.*Free State of Vendrel/s);
+  const filter=(ledgerFilter,value)=>app.change('',{dataset:{ledgerFilter},value});
+  const rows=()=>app.element('ledger-results').innerHTML;
+  filter('Organization','subject-house-lucente');
+  assert.match(rows(),/Aurelio Lucente.*Mira/s);
+  assert.doesNotMatch(rows(),/Dario Alvarenga|Osric Vane/);
+  filter('Place','kingdom-of-aldermark');
+  assert.match(rows(),/No people match/);
+  filter('Place','free-state-of-vendrel');
+  assert.match(rows(),/Aurelio Lucente.*Mira/s);
+  app.input('',{id:'ledger-search',value:'Pilot'});
+  assert.match(rows(),/Mira/);
+  assert.doesNotMatch(rows(),/Aurelio Lucente/);
+  app.click('ledger-person',{id});
+  const html=app.element('modal-content').innerHTML;
+  for(const role of ['Friend','Mentor']) assert.equal(html.split(role).length,2);
+  assert.equal(html.match(/data-action="debt-open"/g).length,3);
+  app.input('',{id:'ledger-search',value:''});
+  filter('Organization','');
+  assert.match(rows(),/Dario Alvarenga/);
+  assert.doesNotMatch(rows(),/Osric Vane/);
+  filter('Place','');
+  assert.match(rows(),/Osric Vane/);
 });

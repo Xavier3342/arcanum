@@ -899,7 +899,6 @@ html { -webkit-tap-highlight-color: transparent; }
 .lore-map img { width:100%; max-height:42vh; object-fit:contain; border-radius:10px; }
 .lore-map strong { display:flex; align-items:center; justify-content:space-between; font:500 20px var(--serif); }
 .lore-map p { margin:6px 0; }
-.lore-target.btn { justify-content:space-between; white-space:normal; text-align:left; }
 .record-details { overflow-wrap:anywhere; }
 
 .region-link {
@@ -1345,3 +1344,5 @@ button[data-roll-charge][data-beat] {
 .icon-btn[data-action="bookmark-toggle"] { width:44px; height:44px; border-color:transparent; background:transparent; }
 .icon-btn[data-action="bookmark-toggle"][aria-pressed="true"] { color:var(--accent); }
 .journal-nav[aria-label="Ledger sections"] button { padding-inline:3px; }
+.ledger-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:var(--section-gap); }
+.ledger-filters select { min-width:0; width:100%; text-overflow:ellipsis; font-size:14px; }
