@@ -741,7 +741,7 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
-  ledger:[['people','People'],['debts','Debts'],['sense','Sense Motive'],['bookmarks','Bookmarks']],
+  ledger:[['people','People'],['debts','Debts'],['bookmarks','Bookmarks']],
   encyclopedia: [['world','World'],['maps','Maps'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
   play: [['roll', 'Roll'], ['moves', 'Rules']],
@@ -1046,17 +1046,27 @@ function migrateCharacter(character) {
       if (!Array.isArray(note.links)) note.links=[];
       return note;
     });
+  // Retire the notebook once, keeping written questions and answers as linked notes.
   if(Array.isArray(character.inquiries)){
-    const ids=new Set();
-    character.inquiries=character.inquiries.filter(r=>{
-      if(!r || typeof r.id!=='string' || !/^[a-zA-Z0-9_-]+$/.test(r.id) || ids.has(r.id) ||
-        typeof r.personId!=='string' || typeof r.question!=='string' || typeof r.finding!=='string' || !(r.question || r.finding)) return false;
-      ids.add(r.id);
-      return true;
-    }).map(r=>{
+    const redirects=new Map();
+    for(const r of character.inquiries){
+      if(!r || typeof r.id!=='string' || !/^[a-zA-Z0-9_-]+$/.test(r.id) ||
+        typeof r.personId!=='string' || typeof r.question!=='string' || typeof r.finding!=='string' || !(r.question || r.finding)) continue;
+      const notes=character.worldNotes ||= [];
+      let id='inquiry-'+r.id;
+      while(notes.some(n=>n.id===id)) id+='-1';
+      redirects.set('sense-'+r.id,'note-'+id);
       const refs=Array.isArray(r.refs)?r.refs.filter(ref=>typeof ref?.id==='string' && typeof ref.label==='string'):[];
-      return {...r,refs,links:refs.map(ref=>ref.id)};
-    });
+      notes.push({id,title:(r.question || r.finding).slice(0,72),
+        body:[r.question,r.finding].filter(Boolean).join('\n\n'),refs,
+        links:[...new Set([r.personId,...refs.map(ref=>ref.id)])]});
+    }
+    const redirect=id=>redirects.get(id) || id;
+    for(const pair of character.worldConnections || []) {
+      pair[0]=redirect(pair[0]);
+      pair[1]=redirect(pair[1]);
+    }
+    delete character.inquiries;
   }
   mergeHarrowOverview(character);
   // Preserve legacy records without creating debt data on ordinary sheets.
@@ -2349,9 +2359,6 @@ function createCharacter(data) {
 }
 
 function resetCharacterTools() {
-  senseFilter=senseSearch='';
-  sensePageTopic=senseTopics[0];
-  resumeSenseResult=null;
   ledgerQuery=ledgerFilters.Organization=ledgerFilters.Place=''; selectedSection.ledger='debts';
   const c = currentCharacter();
   toolOwner = c.id + ':' + c.className;
@@ -2389,7 +2396,7 @@ function renderLedger() {
   if(!isVykk(current())) return '';
   const section=selectedSection.ledger;
   return '<div class="journal-layout">'+workspacePanel('ledger',section,
-    section==='sense' ? sensePage() : section==='people' ? ledgerPeople() : section==='bookmarks' ? ledgerBookmarks() : ledgerDebts())+'</div>'+workspaceNav('ledger');
+    section==='people' ? ledgerPeople() : section==='bookmarks' ? ledgerBookmarks() : ledgerDebts())+'</div>'+workspaceNav('ledger');
 }
 
 function activeContact(c,id){
@@ -2458,373 +2465,6 @@ function ledgerFilter(type,label,choices){
   </select>`;
 }
 
-// Vykk's notebook. An answer stays on its original question, so it appears
-// in exactly one section. Rolls and sample stories are session prompts only.
-let senseFilter='', senseSearch='';
-function senseRecords(c=current()){
-  return isVykk(c) && Array.isArray(c.inquiries) ? c.inquiries : [];
-}
-function sensePeople(){
-  return allEntries().filter(e=>e.type==='Person').sort((a,b)=>a.name.localeCompare(b.name));
-}
-function senseTargets(){
-  return senseRecords().map(r=>({id:'sense-'+r.id,type:'Sense Motive',name:r.finding || r.question,
-    body:[r.question,r.finding].filter(Boolean).join('\n'),links:[r.personId,...r.links]}));
-}
-function hasInquiry(id){
-  return senseRecords().some(r=>r.personId===id);
-}
-function senseIcon(person){
-  if(!isVykk(current()) || person.type!=='Person') return '';
-  const count=senseRecords().filter(r=>r.personId===person.id && !r.finding).length;
-  const label='Sense Motive · '+count+' pending question'+(count===1?'':'s');
-  return `<button class="icon-btn sense-count" data-action="sense-open" data-id="${esc(person.id)}" title="${label}" aria-label="${label}" aria-haspopup="dialog">${ico('search')}${count ? `<span>${count}</span>` : ''}</button>`;
-}
-function senseSelect(people,id,filter=false){
-  return `<select aria-label="Person" ${filter?'id="sense-filter"':'name="personId" required'}>
-    <option value="">${filter?'All people':'Choose a person'}</option>
-    ${people.map(p=>diceOption(p.id,id,p.name+' · '+p.group)).join('')}</select>`;
-}
-function sensePage(){
-  const people=sensePeople();
-  if(!people.some(p=>p.id===senseFilter)) senseFilter='';
-  return `<div class="block-stack">
-    <div class="group-list"><input class="input" type="search" id="sense-search" placeholder="Search questions and findings" aria-label="Search questions and findings" value="${esc(senseSearch)}">
-    ${senseSelect(people,senseFilter,true)}</div>
-    <div id="sense-results" class="block-stack">${senseResults(people)}</div>
-  </div>`;
-}
-// Short questions to ask the GM. Nothing is recorded until Vykk saves one.
-const senseIdeas={
-  'Quick read':[
-    'What do they want from me right now?',
-    'What are they holding back?',
-    'What would get them to open up?'
-  ],
-  Secrets:[
-    'Which part of their story are they lying about?',
-    'What do they hope I won’t ask about?',
-    'Who are they trying to protect?'
-  ],
-  Leverage:[
-    'What could I offer to change their mind?',
-    'Whose word would sway them?',
-    'What would they risk to get what I have?'
-  ],
-  Trustworthiness:[
-    'Do they intend to keep their promise?',
-    'What would make them betray me?',
-    'What do they think I owe them?'
-  ],
-  Motivations:[
-    'What would they consider a good outcome here?',
-    'Why do they want my help in particular?',
-    'What matters more to them than money?'
-  ],
-  Knowledge:[
-    'What did they recognize when I showed them this?',
-    'What are they only pretending to understand?',
-    'Which detail caught them by surprise?'
-  ],
-  Loyalties:[
-    'Whose interests are they putting first?',
-    'Who do they feel indebted to?',
-    'Whose approval are they looking for?'
-  ],
-  Fears:[
-    'What are they afraid will happen next?',
-    'Who in this room makes them uneasy?',
-    'What do they stand to lose if I walk away?'
-  ],
-  'First impressions':[
-    'What do they make of me so far?',
-    'What made them lower their guard?',
-    'What would convince them I’m on their side?'
-  ]
-};
-const senseTopics=Object.keys(senseIdeas);
-let resumeSenseResult=null, sensePageTopic=senseTopics[0];
-function ideaPanel(id,topic=senseTopics[0]){
-  const next=senseTopics[(senseTopics.indexOf(topic)+1)%senseTopics.length];
-  const pending=senseRecords().filter(r=>r.personId===id && !r.finding);
-  return `<section class="sense-ideas" data-topic="${esc(topic)}">
-    <div class="flex-spread"><strong>${esc(topic)}</strong>
-      <button class="btn tiny" data-action="sense-more" data-id="${esc(id)}" data-topic="${esc(next)}">${ico('refresh')} More ideas</button></div>
-    <small class="muted">Tap to answer · + saves for later</small>
-    ${senseIdeas[topic].map((question,i)=>{
-      const saved=pending.some(r=>r.question===question);
-      const attrs=`data-id="${esc(id)}" data-topic="${esc(topic)}" data-index="${i}"`;
-      return `<div class="sense-idea">
-        <button type="button" data-action="sense-ask" ${attrs}>${esc(question)}</button>
-        <button type="button" class="icon-btn" data-action="sense-keep" ${attrs} aria-label="${saved?'Already saved':'Save for later'} · ${esc(question)}" ${saved?'disabled':''}>${ico(saved?'check-circle':'plus')}</button>
-      </div>`;
-    }).join('')}
-  </section>`;
-}
-function useSenseIdea(button,mode,popup){
-  const {id,topic,index}=button.dataset;
-  if(!Object.hasOwn(senseIdeas,topic) || (id && lookupWorld(id)?.type!=='Person')) return;
-  if(resumeSenseResult) resumeSenseResult.topic=topic;
-  if(mode==='more'){
-    if(!popup) sensePageTopic=topic;
-    button.closest('.sense-ideas').outerHTML=ideaPanel(id,topic);
-    return;
-  }
-  const question=senseIdeas[topic][Number(index)];
-  if(!question) return;
-  const pending=senseRecords().find(r=>r.personId===id && !r.finding && r.question===question);
-  if(mode==='ask') return senseEditor(id,'answer',pending || {question},popup);
-  if(!id) return senseEditor('','question',null,false,question);
-  if(pending) return;
-  storeSense(id,null,'question',question);
-  save();
-  render();
-  if(popup && resumeSenseResult) resumeSenseResult();
-  else if(popup){
-    button.disabled=true;
-    button.innerHTML=ico('check-circle');
-    button.setAttribute?.('aria-label','Already saved · '+question);
-    const list=document.querySelector('#modal .sense-saved');
-    if(list) list.innerHTML=senseLists([lookupWorld(id)],id);
-  }
-  toast('Question saved');
-}
-
-function senseResults(people=sensePeople()){
-  const person=people.find(p=>p.id===senseFilter);
-  return (person?senseActions(person):'')+(senseSearch.trim()?'':ideaPanel(senseFilter,sensePageTopic))+senseLists(people,senseFilter,senseSearch);
-}
-function senseButton(action,id,label,icon='',style='btn'){
-  return `<button type="button" class="${style}" data-action="sense-${action}" data-id="${esc(id)}" aria-label="${esc(label)}">${icon?ico(icon):''}${style==='icon-btn'?'':esc(label)}</button>`;
-}
-function senseLists(people,id,query=''){
-  const term=query.trim().toLowerCase();
-  const records=senseRecords().filter(r=>!id || r.personId===id);
-  return ['question','finding'].map(key=>{
-    const finding=key==='finding', title=finding?'Findings':'Questions';
-    let count=0;
-    const groups=people.map(p=>{
-      const rows=records.filter(r=>r.personId===p.id && Boolean(r.finding)===finding &&
-        (!term || [p.name,r.question,r.finding].join(' ').toLowerCase().includes(term)));
-      if(!rows.length) return '';
-      count+=rows.length;
-      return `<div class="group-list">${id?'':senseButton('open',p.id,p.name,'','person-link')}
-        ${rows.map(senseRow).join('')}</div>`;
-    }).join('');
-    return `<section class="sense-section group-list"><div class="flex-spread"><h3>${title} · ${count}</h3>
-      ${senseButton(key,id,'Add '+key,'plus','icon-btn')}</div>
-      ${groups || `<div class="small muted">${term?'No matches.':finding?'No findings yet.':'No pending questions.'}</div>`}</section>`;
-  }).join('');
-}
-function senseRow(r){
-  const text=inlineMentions(r.finding || r.question,r);
-  const edit=senseButton('edit',r.id,'Edit '+(r.finding?'finding':'question'),'edit','icon-btn');
-  const body=r.finding ? `<details><summary>${text}</summary>
-    ${r.question?`<div class="small muted">Original question</div><p>${inlineMentions(r.question,r)}</p>
-      ${senseButton('revise',r.id,'Edit question','edit','btn tiny')}`:''}
-    ${senseButton('edit',r.id,'Edit finding','edit','btn tiny')}</details>` :
-    `<div class="sense-prompt"><div role="button" tabindex="0" data-action="sense-answer" data-id="${esc(r.id)}">${text} ${ico('chevron')}</div>${edit}</div>`;
-  return `<div class="sense-row">${body}</div>`;
-}
-function senseActions(person){
-  return `<div class="sense-actions">${senseButton('sample',person.id,'Artistic sample','spark')}
-    ${senseButton('roll',person.id,'Sense Motive','dice','btn primary')}</div>`;
-}
-function senseProfile(p){
-  modal(p.name,`<div class="block-stack">${senseActions(p)}${ideaPanel(p.id)}<div class="block-stack sense-saved">${senseLists([p],p.id)}</div></div>`);
-}
-function senseEditor(personId,mode,record,popup,prefill=''){
-  const question=mode==='question' || mode==='revise' || (mode==='edit' && !record.finding);
-  const field=question?'question':'finding';
-  const p=personId && lookupWorld(personId);
-  const title=mode==='answer'?'Answer question':(record?'Edit ':'Add ')+field;
-  mentionState=null;
-  editingTarget='';
-  mentionRefs=new Map((record?.refs || []).map(ref=>[ref.label,ref.id]));
-  modal(title,`<form class="group-list" id="sense-form" data-id="${esc(record?.id || '')}" data-field="${field}" data-popup="${popup}">
-    ${p?`<strong>${esc(p.name)}</strong><input type="hidden" name="personId" value="${esc(p.id)}">`:senseSelect(sensePeople(),'')}
-    ${mode==='answer' && !record.id?`<input type="hidden" name="prompt" value="${esc(record.question)}">`:''}
-    ${!question && record?.question?`<div class="muted">${esc(record.question)}</div>`:''}
-    <textarea id="sense-body" name="body" required maxlength="4000" aria-label="${field}" placeholder="${question?'What do you want to know?':'What did you learn?'}">${esc(record?.[field] || prefill)}</textarea>
-    <div id="mentions" role="listbox" aria-label="Connections" hidden></div>
-    <small class="muted">Type @ to link a person, entry or note.</small>
-    <div class="modal-actions">
-      ${record && mode!=='answer' && mode!=='revise'?senseButton('delete',record.id,'Delete','','btn danger'):''}
-      ${senseButton('cancel',popup?personId:'','Cancel')}
-      <button class="btn primary" type="submit">Save</button>
-    </div></form>`,'sense-editor');
-  if(p) document.getElementById('sense-body').focus?.();
-}
-function finishSense(personId,popup){
-  save();
-  render();
-  if(popup && resumeSenseResult) resumeSenseResult();
-  else if(popup) senseProfile(lookupWorld(personId));
-  else closeModal();
-}
-function saveSense(form){
-  const c=current(), {id,field,popup}=form.dataset;
-  if(!isVykk(c) || !['question','finding'].includes(field)) return;
-  const data=new FormData(form), personId=data.get('personId');
-  const body=String(data.get('body') || '').trim().slice(0,4000);
-  if(!body || lookupWorld(personId)?.type!=='Person') return toast('Choose a person and enter some text.');
-  const prompt=String(data.get('prompt') || '').slice(0,4000);
-  const question=field==='question'?body:prompt;
-  const old=id ? senseRecords().find(r=>r.id===id) :
-    question ? senseRecords().find(r=>r.personId===personId && !r.finding && r.question===question) : null;
-  if(id && (!old || old.personId!==personId)) return;
-  storeSense(personId,old,field,body,prompt);
-  finishSense(personId,popup==='true');
-}
-function storeSense(personId,old,field,body,prompt=''){
-  const records=senseRecords(), id=old?.id;
-  let key=id || uid();
-  while(!id && records.some(r=>r.id===key)) key+='-1';
-  const record={id:key,personId,question:prompt,finding:'',...old,[field]:body};
-  record.refs=readMentions(record.question+'\n'+record.finding,'sense-'+key);
-  record.links=record.refs.map(ref=>ref.id);
-  current().inquiries=[record,...records.filter(r=>r.id!==key)];
-}
-
-// Each tale is something Vykk can say, never a campaign fact or inventory item.
-const sampleTales={
-  Motivations:[
-    ['The pearl with a hole','A hollow pearl carved from shell.','A diver turned down a chest of these for one day aboard a ship headed home.','What would you take instead of gold?'],
-    ['Two-faced coin','A brass disc showing a crown on one face and a door on the other.','A captain let her son pick a side. One meant command of her fleet. The other meant he could leave.','Which side would you keep face up?'],
-    ['Last port','A palm-sized chart with a single pinhole.','The man who sold this marked the one place he meant to reach before he died. Then he sold his boat.','Where would you put the pin?']
-  ],
-  Secrets:[
-    ['The silent bell','A little silver bell with a rolled strip of silk inside.','A courier wore this through three inspections. Everyone checked the clasp. Nobody asked why it never rang.','Where would you hide a message?'],
-    ['The empty portrait','A locket with two hinges and one empty frame.','The first lid showed a sailor’s sweetheart. The second showed the person paying him to follow her.','Who do you suppose opened it first?'],
-    ['The black receipt','A scrap of dark waxed paper.','A broker wrote names on this with a warm needle. One pass over a candle cleared every account.','Whose name would be worth erasing?']
-  ],
-  Loyalties:[
-    ['The split pennant','Two scraps of rival colors sewn with a single thread.','Both ships claimed the same sailor. When they met at sea he raised this flag and waited.','Which captain had the better claim?'],
-    ['Pilot’s knot','Two cords joined so pulling one loosens the other.','A pilot tied this when his orders would have run his old crew aground.','When would you disobey an order?'],
-    ['The third cup','A tiny cup cut from green stone.','Two traders drank to their pact. The third cup was for whoever each would betray the other to save.','Who gets yours?']
-  ],
-  Knowledge:[
-    ['False north','A compass with two painted needles under the glass.','The seller swore the red needle points to fresh water. I paid extra for the blue one.','Can you spot how I was cheated?'],
-    ['The apprentice’s weight','A brass weight with a seam under its base.','I was told this passed every inspection for twenty years. Then an apprentice put it in water.','How would you test it?'],
-    ['The missing tooth','An ivory comb with an oddly regular gap.','I once saw a clerk run this down a page of figures to read a message.','Have you seen a trick like that before?']
-  ],
-  Fears:[
-    ['The fourth watch','A sandglass holding a pinch of black sand.','My first mate always turned this over before giving bad news. He said the wait told him more than the answer.','What news would you dread hearing tonight?'],
-    ['A quiet harbor','A painted harbor scene with every window shuttered.','A pilot offered double pay to anyone willing to take him ashore here. Nobody asked for the money.','What would make you turn a ship around?'],
-    ['The spare key','A key cast in soft blue wax.','A passenger found this copy of his cabin key on his pillow. He slept on deck the rest of the voyage.','What would you check first?']
-  ],
-  Leverage:[
-    ['The favor bead','A carved red bead threaded through a brass ring.','A dockmaster refused every bribe but opened the gates for a child carrying one of these.','Who could ask that kind of favor here?'],
-    ['The blank seal','A polished seal with no crest.','A merchant paid a fortune for the right to put his own mark on one letter from a prince.','Whose signature would open doors for you?'],
-    ['Salt for silk','A pinch of pink salt sealed in a glass fish.','A ship traded a hold of silk for salt when the catch came in early and began to spoil.','What is everyone short of around here?']
-  ],
-  Trustworthiness:[
-    ['The double scale','A folding balance with a concealed screw.','A merchant gave his appraisers scales rigged in different ways. Only one came back to complain.','Which one would you hire?'],
-    ['The extra fare','Two ferry tokens struck together.','A ferryman charged me once and gave me these. I could have crossed twice before he noticed.','Would you have told him?'],
-    ['Borrowed luck','A little amber die with two sixes.','A friend lent me this before a game and asked for half my winnings. I noticed the extra six halfway through.','What would you owe him?']
-  ]
-};
-function artisticSamples(){
-  return current().inventory.filter(i=>i.uses>0 && (i.catalogId==='gear-artistic-samples' || /^artistic samples?$/i.test(i.name.trim())));
-}
-function showSample(p,objective='',previous=''){
-  const pool=(Object.hasOwn(sampleTales,objective)?sampleTales[objective]:Object.values(sampleTales).flat()).filter(t=>t[0]!==previous);
-  const [name,body,story,opening]=pool[Math.floor(Math.random()*pool.length)];
-  const topic=objective || Object.keys(sampleTales).find(key=>sampleTales[key].some(t=>t[0]===name));
-  const uses=artisticSamples().reduce((sum,i)=>sum+i.uses,0);
-  const pc=playerLinks(p.id).length>0;
-  modal('Artistic sample',`<div class="block-stack">
-    <strong>${esc(p.name)}</strong>
-    <select id="sense-objective" data-id="${esc(p.id)}" aria-label="Social objective"><option value="">Random objective</option>${opts(Object.keys(sampleTales),objective)}</select>
-    <section class="sense-tale"><h3>${esc(name)}</h3><p class="small muted">${esc(body)}</p>
-      <small class="muted">Vykk’s tale</small><p>“${esc(story)}”</p><strong>“${esc(opening)}”</strong></section>
-    <div class="small muted">${pc?'Sample advantage applies only to NPCs.':uses?`Share with this NPC to roll with advantage. Costs 1 use · ${uses} left.`:'No uses left. Add or replenish Artistic samples in Equipment.'}</div>
-    <div class="sense-actions"><button class="btn" data-action="sense-sample" data-id="${esc(p.id)}" data-previous="${esc(name)}" data-objective="${esc(objective)}">${ico('refresh')} Regenerate</button>
-      ${pc || !uses?senseButton('roll',p.id,'Sense Motive','dice','btn primary'):senseRollButton(p.id,true,topic)}</div>
-  </div>`);
-}
-function senseRollButton(id,sample,topic=''){
-  return `<form id="sense-roll-form" data-id="${esc(id)}" data-sample="${sample}" data-topic="${esc(topic)}">
-    ${sample?'':rollModifierSelect('name="extra"','normal')}
-    <button type="submit" class="btn primary btn-wide" data-roll-charge>${ico('dice')} ${sample?'Roll with ADV':'Roll +WIS'}</button></form>`;
-}
-function openSenseRoll(p){
-  modal('Sense Motive',`<div class="block-stack"><strong>${esc(p.name)}</strong>
-    ${senseRollButton(p.id,false)}
-    ${ideaPanel(p.id)}<div class="block-stack sense-saved">${senseLists([p],p.id)}</div>
-  </div>`);
-}
-function rollSense(form){
-  const c=current();
-  if(!isVykk(c) || form.dataset.rolled) return;
-  const p=lookupWorld(form.dataset.id), sample=form.dataset.sample==='true';
-  if(p?.type!=='Person' || (sample && playerLinks(p.id).length)) return;
-  const item=sample && artisticSamples()[0];
-  if(sample && !item) return toast('No Artistic samples left.');
-  const data=new FormData(form);
-  if(sample) data.set('extra','advantage');
-  const entry=referenceById.get('move-sense-motive');
-  const spec=referenceRollSpec(referenceRolls.get(entry.id),data);
-  const result=rollReferenceSpec(spec);
-  form.dataset.rolled='true';
-  form.querySelectorAll?.('button,select').forEach(el=>el.disabled=true);
-  form.closest?.('.sense-actions')?.querySelectorAll('button').forEach(el=>el.disabled=true);
-  const objective=document.querySelector('#sense-objective');
-  if(objective) objective.disabled=true;
-  if(item){
-    item.uses--;
-    save();
-    render();
-  }
-  const struggle=currentStruggle(c);
-  const extra=!struggle?.resolved && ['struggle-untrusting','struggle-disillusioned'].includes(struggle?.id);
-  const count=(result.total>=10?2:result.total>=7?1:0)+Number(extra);
-  function showResult(){
-    const questions=senseRecords().filter(r=>r.personId===p.id && !r.finding);
-    modal('Sense Motive',`<div class="block-stack">
-      <strong>${esc(p.name)}</strong>
-      ${diceResultPanel('sense-result',diceResultContent(result,referenceRollCaption(spec),spec))}
-      <div class="group-list"><strong>${count} question${count===1?'':'s'}${extra?' · +1 from '+esc(referenceById.get(struggle.id).name):''}</strong>
-        ${sample?'<small class="muted">1 Artistic sample used</small>':''}
-        <details ${result.total<7?'open':''}><summary>Move details</summary><div class="reference-body">${moveOutcome(entry,result.total)}</div></details></div>
-      ${count?ideaPanel(p.id,showResult.topic):''}
-      ${senseButton('finding',p.id,'Record finding','plus','btn primary')}
-      ${questions.length?`<div class="group-list"><strong>Prepared questions</strong>${questions.map(senseRow).join('')}</div>`:''}
-    </div>`,'sense-result');
-  }
-  showResult.topic=Object.hasOwn(senseIdeas,form.dataset.topic)?form.dataset.topic:senseTopics[0];
-  revealRoll(form,moveDice(result),()=>{
-    resumeSenseResult=showResult;
-    showResult();
-  });
-}
-function senseAction(a){
-  if(!isVykk(current())) return;
-  const {action,id}=a.dataset, mode=action.slice(6);
-  const row=senseRecords().find(r=>r.id===id);
-  const popup=Boolean(a.closest?.('#modal'));
-  if(['ask','keep','more'].includes(mode)) return useSenseIdea(a,mode,popup);
-  if(mode==='cancel' && resumeSenseResult) return resumeSenseResult();
-  if(['answer','edit','revise'].includes(mode)){
-    if(row) senseEditor(row.personId,mode,row,popup);
-    return;
-  }
-  if(mode==='delete'){
-    if(!row || !confirm(row.question && row.finding?'Delete this finding and its original question?':'Delete this record?')) return;
-    current().inquiries=senseRecords().filter(r=>r!==row);
-    removeEdges('sense-'+id);
-    finishSense(row.personId,document.getElementById('sense-form').dataset.popup==='true');
-    return;
-  }
-  if(mode==='cancel' && !id) return closeModal();
-  if(mode==='question' || mode==='finding') return senseEditor(id,mode,null,popup);
-  const p=lookupWorld(id);
-  if(p?.type!=='Person') return;
-  if(mode==='open' || mode==='cancel') senseProfile(p);
-  if(mode==='sample') showSample(p,a.dataset.objective,a.dataset.previous);
-  if(mode==='roll') openSenseRoll(p);
-}
-
 function ledgerPeople() {
   const directory=ledgerDirectory();
   return `<div><div class="lore-search-row">
@@ -2887,7 +2527,6 @@ function ledgerResults({entries,people,memberships}=ledgerDirectory()) {
     let preview=role;
     if(query){
       const fields=[p.name,p.group,role,p.raw || p.body,
-        ...senseRecords().filter(r=>r.personId===p.id).flatMap(r=>[r.question,r.finding]),
         ...debts.map(d=>{const node=debtNode(d);return node.name+' '+node.body;}),
         ...[p.id,...playerLinks(p.id),...debts.map(d=>'debt-'+d.id)].flatMap(id=>matches.notesByTarget.get(id) || [])];
       const match=fields.find(line=>line?.toLowerCase().includes(query));
@@ -2947,7 +2586,7 @@ function ledgerPerson(person) {
   const paragraph=(line,source)=>`<p class="ledger-bio">${inlineMentions(line,source)}</p>`;
   modal(person.name,`<div class="block-stack person-history">
     <strong class="muted">${esc(person.group)}</strong>
-    <div class="person-tools">${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}${senseIcon(person)}${debtCounter(person.id)}
+    <div class="person-tools">${entryConnections(person)}${contactIcon('ledger-edit',person.id,'edit','Edit person')}${linkedNoteButton(person)}${bookmarkButton(person.id)}${debtCounter(person.id)}
       ${notes.length ? noteCounter(person.id,notes.length,'ledger-notes') : ''}</div>
     ${person.body ? paragraph(person.body,person) : ''}
     ${(person.guide?.topics || []).map(([title,lines])=>`<section><h3>${esc(title)}</h3>
@@ -3109,7 +2748,7 @@ function debtNode(debt){
     links:debt.personId ? [debt.personId] : []};
 }
 function graphTargets(){
-  return [...noteTargets().filter(t=>t.type && t.type!=='Map'),...senseTargets()];
+  return noteTargets().filter(t=>t.type && t.type!=='Map');
 }
 
 function debtSummary(debt,{title=debt.name,subtitle=debt.relationship || 'Relationship unspecified'}={}) {
@@ -3557,7 +3196,7 @@ function entryDialog(id,fromLedger=false) {
   if (id && !entry) return;
   const original=worldById.get(id);
   const pc=!!id && playerLinks(id).length>0;
-  const locked=pc || hasInquiry(id) || activeContact(current(),id);
+  const locked=pc || activeContact(current(),id);
   editingTarget=id;
   mentionState=null;
   mentionRefs=new Map();
@@ -3566,7 +3205,7 @@ function entryDialog(id,fromLedger=false) {
   for (const ref of entry?.refs || []) mentionRefs.set(ref.label,ref.id);
   modal(fromLedger ? (entry?'Edit person':'Add person') : (entry?'Edit entry':'Add entry'),`<form id="world-entry-form" data-id="${esc(id)}" ${fromLedger?'data-ledger="true"':''}>
     <div class="block-stack">
-      ${pc ? '<small class="muted">This person is linked to a PC relationship. Remove the relationship before deleting the person.</small>' : hasInquiry(id) ? '<small class="muted">This person has saved Sense Motive records.</small>' : locked ? '<small class="muted">Settle all active debts before deleting this person or changing their category.</small>' : ''}
+      ${pc ? '<small class="muted">This person is linked to a PC relationship. Remove the relationship before deleting the person.</small>' : locked ? '<small class="muted">Settle all active debts before deleting this person or changing their category.</small>' : ''}
       ${fromLedger || locked ? '<input type="hidden" name="type" value="Person">' : `<label><span class="field-label">Category</span><select name="type">${opts(loreTypes,entry?.type || worldType)}</select></label>`}
       <label><span class="field-label">Name or title</span><input class="input" name="name" required maxlength="120" value="${esc(entry?.name)}"></label>
       <div><label for="entry-body" class="field-label">Description</label>
@@ -3653,13 +3292,6 @@ function insertMention(index) {
   if(field.id==='debt-person'){
     field.value=target.name;
     document.getElementById('debt-person-id').value=target.id;
-    hideMentions();
-    field.focus();
-    return;
-  }
-  if(field.id==='sense-body'){
-    mentionRefs.set(mentionLabel(target.name),target.id);
-    field.setRangeText(mentionToken(target.name)+' ',start,end,'end');
     hideMentions();
     field.focus();
     return;
@@ -3805,8 +3437,8 @@ function graphFilters(counts,total) {
     aria-pressed="${type ? graphTypes.includes(type) : !graphTypes.length}">${label} <span>${count}</span></button>`;
   return `<div class="graph-filters" role="group" aria-label="Filter connected nodes">
     ${button('','All',total)}
-    ${[...loreTypes,'Relationship','Note','Debt','Sense Motive'].filter(type=>counts.has(type)).map(type=>
-      button(type,type==='Debt' ? 'Debts' : type==='Sense Motive' ? type : categoryNames[type] || 'Relationships',counts.get(type))).join('')}
+    ${[...loreTypes,'Relationship','Note','Debt'].filter(type=>counts.has(type)).map(type=>
+      button(type,type==='Debt' ? 'Debts' : categoryNames[type] || 'Relationships',counts.get(type))).join('')}
   </div>`;
 }
 let graphTrail=[], graphLayout=null, graphCamera=null;
@@ -4281,7 +3913,7 @@ function worldArticle(entry) {
   const actions=`${entryConnections(entry,item!==entry)}
     <button class="icon-btn" data-action="entry-edit" data-id="${esc(item.id)}" aria-label="Edit entry">${ico('edit')}</button>
     ${linkedNoteButton(entry)}
-    ${bookmarkButton(entry.id)}${senseIcon(entry)}${debtCounter(entry.id)}
+    ${bookmarkButton(entry.id)}${debtCounter(entry.id)}
     <span id="entry-comments">${entryComments(entry)}</span>`;
   return `<button class="btn world-back" data-action="world-back">${ico('chevron')} ${worldQuery ? 'Search results' : categoryNames[item.type]}</button>
     <section class="card lore-chapter region-guide">
@@ -4409,11 +4041,6 @@ function renderEncyclopedia() {
 
 function visitLore(id,passageKey = '') {
   activePassage = passageKey;
-  if(id.startsWith('sense-') && isVykk(current())){
-    const r=senseRecords().find(row=>row.id===id.slice(6));
-    if(r && lookupWorld(r.personId)?.type==='Person') senseEditor(r.personId,r.finding?'edit':'answer',r,true);
-    return;
-  }
   if (id.startsWith('debt-') && isVykk(current())) return debtDetails({dataset:{id:id.slice(5)}});
   if (id.startsWith('note-')) return worldNoteDialog({dataset:{id:id.slice(5),action:'world-note-open'}});
   const index = current().relationships.findIndex(r=>'rel-'+r.id === id);
@@ -4636,7 +4263,6 @@ ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px
   </div></div><div class="group-item"><span>Storage</span>${pill(volatile?'Needs backup':'Local browser','accent')}</div></div><p class="footnote" style="margin-top:13px">Built from your DW2 Beta v3 Character Keeper export. Game rules by Helena Real and Spencer Moore. This is an unofficial character tool. Spell examples are proposals requiring GM approval. For offline phone installation, use the hosted PWA version over HTTPS; a downloaded local HTML file may have different browser storage behavior.</p>`)}
 </div></div>`;}
 function modal(title, content, view = '') {
-  if(view!=='sense-editor' && view!=='sense-result') resumeSenseResult=null;
   const dialog = document.getElementById('modal');
   dialog.dataset.view = view;
   document.getElementById('modal-roll-open').hidden = true;
@@ -4660,7 +4286,6 @@ function showModalRollButton(action, id, label) {
 }
 
 function closeModal() {
-  resumeSenseResult=null;
   cancelPress();
   graphLayout=null;graphCamera=null;graphTrail=[];
   mentionState=null;
@@ -5111,7 +4736,6 @@ function refreshInventoryEffects(c) {
   sharedRollResult = null;
 }
 function handleAction(a){const c=current(),kind=a.dataset.action;
-if(kind.startsWith('sense-')) return senseAction(a);
 switch(kind){
 case 'trade-damage': if (a.dataset.total !== '') { if (!a.closest('#modal')) castTrigger = a; openTrade(Number(a.dataset.total)); } break;
 case 'renew': renew(c,a.dataset.period); break;
@@ -5418,7 +5042,6 @@ case 'jump-heading': {
 }
 case 'entry-reset': {
   const id=a.dataset.id;
-  if(hasInquiry(id) && worldById.get(id)?.type!=='Person'){toast('Remove Sense Motive records first.');break;}
   if(activeContact(c,id) && worldById.get(id)?.type!=='Person'){toast('Settle active debts before changing category.');break;}
   if (worldById.has(id) && confirm('Restore the original campaign text and links? Your notes will remain.')) {
     c.worldEntries=c.worldEntries.filter(entry=>entry.id!==id);
@@ -5436,7 +5059,6 @@ case 'entry-edit': entryDialog(a.dataset.id); break;
 case 'entry-delete': {
   const id = a.dataset.id;
   if(playerLinks(id).length){toast('Remove the PC relationship first.');break;}
-  if(hasInquiry(id)){toast('Remove Sense Motive records first.');break;}
   if(activeContact(c,id)){toast('Settle active debts before deleting this person.');break;}
   if (!playerEntries().some(entry=>entry.id===id) || !confirm('Delete this entry? Your comments will remain in Notes.')) break;
   removeEdges(id);
@@ -5569,16 +5191,6 @@ document.addEventListener('pointerdown',e=>{dismissPicker(e);startPress(e);});
 document.addEventListener('focusin',dismissPicker);
 document.addEventListener('click',e=>{const a=e.target.closest('[data-action]');if(a){e.preventDefault();if(heldNode===a){heldNode=null;return}handleAction(a)}});
 document.addEventListener('change',e=>{const a=e.target;
-if(a.id==='sense-filter' && isVykk(current())){
-  senseFilter=a.value;
-  document.getElementById('sense-results').innerHTML=senseResults();
-  return;
-}
-if(a.id==='sense-objective' && isVykk(current())){
-  const person=lookupWorld(a.dataset.id);
-  if(person?.type==='Person') showSample(person,a.value);
-  return;
-}
 if(a.dataset?.ledgerFilter && Object.hasOwn(ledgerFilters,a.dataset.ledgerFilter)){
   ledgerFilters[a.dataset.ledgerFilter]=a.value;
   document.getElementById('ledger-results').innerHTML=ledgerResults();
@@ -5662,12 +5274,7 @@ if (a.matches('[data-bind]')) {
 if(a.matches('[data-school]')){const c=current(),s=a.dataset.school;if(a.checked){if(c.prepared.length>=3){toast('Maximum three normal Prepared Schools. Owned Paths grant their schools separately.');render();return}c.prepared.push(s);}else c.prepared=c.prepared.filter(x=>x!==s);save();render();}
 });
 document.addEventListener('input', e => {
-  if ((e.target.id==='debt-person' && isVykk(current())) || ['entry-body','note-body','graph-query','sense-body'].includes(e.target.id)) return suggestMentions(e.target);
-  if(e.target.id==='sense-search' && isVykk(current())){
-    senseSearch=e.target.value;
-    document.getElementById('sense-results').innerHTML=senseResults();
-    return;
-  }
+  if ((e.target.id==='debt-person' && isVykk(current())) || ['entry-body','note-body','graph-query'].includes(e.target.id)) return suggestMentions(e.target);
   if(e.target.id==='ledger-search'){
     ledgerQuery=e.target.value;
     document.getElementById('ledger-results').innerHTML=ledgerResults();
@@ -5695,10 +5302,6 @@ document.addEventListener('input', e => {
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
 });
 document.addEventListener('submit',e=>{
-if(e.target.id==='sense-form' || e.target.id==='sense-roll-form'){
-  e.preventDefault();
-  return e.target.id==='sense-form' ? saveSense(e.target) : rollSense(e.target);
-}
 if (e.target.id === 'quick-debt-form') {
   e.preventDefault();
   const amount=treasureAmount(new FormData(e.target).get('amount'));
@@ -5785,7 +5388,6 @@ if (e.target.id === 'world-entry-form') {
   const type = data.get('type');
   if (!name || (!body && !draftLinks.size) || !loreTypes.includes(type)) { toast('Enter a name and add a description or connection.'); return; }
   if(id && type!=='Person' && playerLinks(id).length){toast('Remove the PC relationship first.');return;}
-  if(type!=='Person' && hasInquiry(id)){toast('Remove Sense Motive records first.');return;}
   if(type!=='Person' && activeContact(current(),id)){toast('Settle active debts before changing category.');return;}
   const entries = current().worldEntries ||= [];
   const index = entries.findIndex(item=>item.id===id);
@@ -5916,10 +5518,6 @@ document.addEventListener('keydown', e => {
   }
   if (e.key===' ' && e.target?.matches?.('.graph-node')) {
     e.preventDefault(); previewNode(e.target.dataset.id); return;
-  }
-  if(e.target.dataset?.action==='sense-answer' && (e.key==='Enter' || e.key===' ')){
-    e.preventDefault();
-    return senseAction(e.target);
   }
   if (mentionState && e.target===mentionState.field && !e.isComposing) {
     const m=mentionState;
