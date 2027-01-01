@@ -2523,13 +2523,89 @@ function wingExample(w){
   const index=wingGuide.get(w.type)?.options.findIndex(([name])=>name===w.specialty);
   return wingPlay.get(w.type)?.examples[index] || 'Keep watch. Report danger without pursuing it.';
 }
+const wingArea=(label,key,value,placeholder='',limit=300)=>`<label class="input-wrap"><span class="field-label">${label}</span><textarea class="input" name="${key}" rows="2" maxlength="${limit}" placeholder="${esc(placeholder)}">${esc(value)}</textarea></label>`;
+function wingForm(title,mode,body,button){
+  modal(title,`<form class="wing-list wing-short" id="wing-form" data-mode="${mode}">${body}
+    <button class="btn primary" type="submit">${button}</button></form>`);
+}
 function wingOrders(){
   const w=wingData();
-  modal('Give your team an order',`<form class="wing-list" id="wing-form" data-mode="orders">
-    <p>Before you leave, give the team one task and a reason to stop. Your lieutenant reports back when you return.</p>
-    <label class="input-wrap"><span class="field-label">Order and stopping point</span><textarea class="input" name="orders" rows="4" maxlength="300">${esc(w.orders||wingExample(w))}</textarea></label>
-    <small class="muted">${w.orders?'Clear the text and save to end this order.':'This is an editable example. Save it only if it fits your game.'} Resolve the outcome with the GM.</small>
-    <button class="btn primary" type="submit">Save order</button></form>`);
+  const [task,...rest]=wingExample(w).split('. ');
+  wingForm(w.orders?'Edit order':'Give an order','orders',`
+    <p>Give the whole team one task. Set a limit so they know when to stop and report back.</p>
+    ${wingArea('What should they do?','orders',w.orders || task+'.')}
+    ${wingArea('When should they stop?','limit',w.orders?w.limit:rest.join('. '),'For example, stop before spending any Treasure.')}
+    <small class="muted">${w.orders?'Keep the task and stopping point separate so both are easy to check.':'These are suggestions for your wing. Edit either one before saving.'}</small>`,'Save order');
+}
+function wingReport(){
+  const w=wingData();
+  if(!w.orders) return;
+  wingForm('Finish order','report',`<div class="wing-callout">${esc(w.orders)}</div>
+    <p>Ask the GM what happened. Routine work succeeds with enough time, skill and supplies. If the risk exceeded your limit, the team stopped.</p>
+    ${wingArea('What did the team report?','report','','Optional result or follow-up',1000)}
+    <small class="muted">This closes the order and clears individual assignments. Your latest report stays here until you finish another order.</small>`,'Finish order');
+}
+function communityForm(){
+  const w=wingData(),g=wingGuide.get(w.type);
+  wingForm('Local communities','community',`<p>Choose a nearby settlement where your wing has influence. This benefit lasts while you keep your side of the bargain.</p>
+    <div class="wing-callout">${g.local}</div>
+    ${wingInput('Home community','community',w.community,'placeholder="Town or village name"')}
+    <small class="muted">At levels 3 and 5, add a community within reach that you helped.</small>
+    ${[3,5].map(n=>w.level>=n || w['community'+n]?wingInput('Level '+n+' community','community'+n,w['community'+n]):'').join('')}`,'Save communities');
+}
+function planForm(){
+  const w=wingData();
+  wingForm('Wing plans','plans',`
+    ${wingInput('What are you working toward?','goal',w.goal,'placeholder="Secure a regular buyer"')}
+    ${wingInput('Next step','nextStep',w.nextStep,'placeholder="Arrange a meeting"')}
+    ${wingArea('Agreements and notes','notes',w.notes,'Who agreed, what it costs and what you promised',4000)}`,'Save plans');
+}
+const wingJobs=new Map([...wingTypes].flatMap(([type,roles])=>roles.map((role,i)=>[role,wingGuide.get(type).roles[i]])));
+function wingTeam(w){
+  const lead=w.followers.find(f=>f.id===w.leader);
+  const count=w.followers.length, slots=w.level+2;
+  const roster=w.followers.map(f=>{
+    const duty=wingJobs.get(f.role);
+    return `<button class="crew-member" data-action="wing-recruit" data-id="${esc(f.id)}">
+      <span class="crew-title"><strong>${esc(f.name)}</strong>${f===lead?'<small>★ Lieutenant</small>':''}${ico('edit')}</span>
+      <b>${esc(f.role || 'Choose a role')}</b>
+      ${duty?`<span class="muted">${esc(duty)}</span>`:''}
+      ${f.order?`<span class="crew-task"><b>Assignment</b> ${esc(f.order)}</span>`:''}
+    </button>`;
+  }).join('');
+  const report=w.lastOrder;
+  return infoCard(w.orders?'Current order':'Team order',`<div class="wing-list">
+    <div>${lead?`<strong>${esc(lead.name)}</strong> leads the team while you’re away and reports back when you return.`:'Choose a lieutenant on a follower’s card to lead while you’re away.'}</div>
+    ${w.orders?`<div class="wing-callout"><strong>Task</strong><div>${esc(w.orders)}</div>
+      <strong>Stopping point</strong><div>${esc(w.limit || 'No separate limit recorded. Check the task or edit this order.')}</div></div>
+      <div class="crew-actions"><button class="btn" data-action="wing-orders">${ico('edit')} Edit</button><button class="btn primary" data-action="wing-report">Finish order</button></div>`:
+      `<button class="btn primary" data-action="wing-orders">${ico('plus')} Give an order</button><small class="muted">One task for the whole team. Start with a suggestion for your wing.</small>`}
+    ${report?`<details><summary>Last report</summary><strong>${esc(report.task)}</strong><p>${esc(report.limit)}</p><p>${esc(report.result || 'No result recorded.')}</p></details>`:''}
+  </div>`)+infoCard('Followers',`<div class="wing-list">
+    ${roster}
+    <button class="btn" data-action="wing-recruit">${ico('plus')} Recruit follower</button>
+    <small class="muted">${count>slots?'Above the suggested capacity for this level.':slots===count?'All slots filled.':'Open slots are free to fill.'} Each level adds one slot.</small>
+    <details><summary>Roles and assignments</summary>
+      <p><strong>Role</strong> is their usual job. Tap their card to change it or choose who leads.</p>
+      <p><strong>Assignment</strong> is their part of the current team order. It grants no extra action, combat turn, bonus or magic.</p>
+      <p>Fill open slots without a roll or Downtime. Followers may travel with you or assist another wing with both leaders’ agreement. Cover their usual post or leave it vacant.</p>
+    </details></div>`,pill(count+' / '+slots));
+}
+function wingHome(w){
+  return infoCard('Back at home',`<div class="home-steps">
+    <section><h3>A few safe days</h3>
+      <ul><li>Enjoy Downtime with normal costs and training limits.</li><li>Refresh your wing’s home action once. Your class benefit stays spent if you used it.</li></ul></section>
+    <section><h3>A full month</h3>
+      <p>First ask the GM what could change while you wait. The whole month counts as one Downtime.</p>
+      <ul><li>Take the benefits above.</li><li>Clear all Conditions, including locked ones.</li><li>Refresh your class benefit.</li><li>Take one political initiative for each PC who stayed.</li></ul>
+      <small class="muted">Finish interrupted time before claiming the extras. Debts, promises and Struggles remain.</small></section>
+    <section><h3>Political initiative</h3>
+      <ol><li>Choose one change and who can grant it.</li><li>Make an offer. A willing ally can agree directly. If persuasion is needed, use Pull Strings.</li><li>Record the agreement, cost and next step below.</li></ol></section>
+    </div>`)+infoCard('Wing plans',`<div class="wing-list">
+      ${w.goal?`<strong>${esc(w.goal)}</strong>`:''}
+      ${w.nextStep?`<div><b>Next step</b> · ${esc(w.nextStep)}</div>`:''}
+      ${w.notes?`<div class="record-details">${esc(w.notes)}</div>`:''}
+      <button class="btn" data-action="wing-plans">${ico('edit')} ${w.goal||w.notes||w.nextStep?'Edit plans':'Add a plan'}</button></div>`);
 }
 
 function wingChoice(action,type,title,body,value,selected){
@@ -2584,11 +2660,7 @@ function wingSetup(type,index){
       <small class="muted">These three people run your wing while you travel. Each has a job. One also leads the team and reports back. Clear a name to leave a slot open.</small>
       ${roles.map((role,i)=>`<div>${wingInput(role,'starter'+i,['Mara','Oren','Tavi'][i])}<small class="muted">${g.roles[i]}</small></div>`).join('')}
       <label class="input-wrap"><span class="field-label">Lieutenant</span><select name="lead">${roles.map((role,i)=>`<option value="${i}">${role}</option>`).join('')}</select></label></fieldset>`:'<small class="muted">Your roster stays unchanged. Edit followers on the Stronghold page.</small>'}
-    <details><summary>Community, orders and plans</summary>
-      <p class="muted">${g.local}</p>
-      ${wingInput('Communities · add one at levels 3 and 5','community',w.community)}
-      <label class="input-wrap"><span class="field-label">Standing order and when to stop</span><textarea class="input" name="orders" maxlength="300" rows="3">${esc(w.orders)}</textarea></label>
-      <label class="input-wrap"><span class="field-label">Improvements, ambitions and agreements</span><textarea class="input" name="notes" rows="4" maxlength="4000">${esc(w.notes)}</textarea></label></details>
+    <small class="muted">After saving, choose your community in Actions, give orders in Followers and record plans in Growth.</small>
     <details><summary>Shared defense and priorities</summary>
       <p class="muted">Agree on one free defense together. It works while you’re away. This records your own copy.</p>
       <fieldset class="wing-list"><legend>Household defense</legend>
@@ -2623,13 +2695,14 @@ function finishWing(w,form,read){
   selectedSection.stronghold='play';
   saveWing({...w,type,specialty:choice[0],name:read('name'),detail:read('detail'),
     defense:read('defense'),operator:read('operator'),priority:read('priority'),
-    community:read('community'),orders:read('orders'),notes:read('notes'),upgrade,
+    upgrade,
     second:w.level<3 && same?w.second:upgrade==='Broker' && second!==choice[0]?second:'',
     partner:type==='Establishment'?(w.level<3?w.partner:read('partner')):'',
     resource:same?w.resource:0});
 }
 function wingBenefits(w,g){
   const perk=leaderPerks.get(current().className);
+  const communities=[w.community,w.community3,w.community5].filter(Boolean);
   const benefit=(title,description,key,timing)=>`<section class="wing-effect">
     <div class="flex-spread"><strong>${esc(title)}</strong>${key?`<button class="btn" data-action="wing-spent" data-key="${key}" aria-pressed="${!!w.spent?.[key]}">${w.spent?.[key]?'Used · Reset':'Mark used'}</button>`:''}</div>
     <p>${esc(description)}</p>${timing?`<small>${esc(timing)}</small>`:''}</section>`;
@@ -2644,7 +2717,10 @@ function wingBenefits(w,g){
     ${g.rules?`<p class="wing-callout">${g.rules}</p>`:''}
     ${benefit('On a trip · '+g.field[0],g.field[1],'field','Once per expedition, before rolling. One wing per roll. Advantage means roll 3d6 and keep the best two.')}
     ${perk?benefit(current().className+' · Leadership',perk,'class','Your class gives you one use regardless of wing. Refresh only after a safe month at home.') : ''}
-    ${benefit('Community · '+(w.community || 'Choose a nearby community'),g.local+' At levels 3 and 5 add a community you helped within reach.')}
+    <section class="wing-effect"><div class="flex-spread"><strong>Local communities</strong>
+      <button class="btn" data-action="wing-community">${communities.length?'Edit':'Choose'}</button></div>
+      <p>${esc(communities.join(' · ') || 'Choose a nearby settlement to receive this benefit.')}</p>
+      <small>${g.local}</small></section>
     ${benefit('Under attack · '+g.attack[0],g.attack[1],'attack','Once per attack when you are present. No roll needed.')}
     ${wingDefenses.has(w.defense)?benefit('Defense · '+w.defense,[wingDefenses.get(w.defense),w.operator?'Operated by '+w.operator+'.':'','Add another defense during safe Downtime with a project and 2 shared Treasure, or a deed agreed with the GM.'].filter(Boolean).join(' ')):''}
     ${w.priority?benefit('Save first',w.priority):''}
@@ -2714,46 +2790,25 @@ function renderStronghold(){
       ${next?`<div class="wing-next"><strong>Next · ${next[0]}</strong><span>${2*n} Treasure</span></div><p>${next[1]}. You gain a follower slot${[2,4].includes(n)?' and can add a community you helped within reach':''}.</p>`:'<strong>Highest wing level reached</strong>'}
       <strong>Level 3 · Pick one permanent improvement</strong>
       ${(g?.upgrades||[]).map(([name,text])=>`<p><b>${name}${w.upgrade===name?' ✓':''}</b> · ${text}</p>`).join('')}
-      ${w.notes?`<div class="wing-notes">${esc(w.notes)}</div>`:''}`)+
-      infoCard('Back at home',`<p><strong>A few safe days</strong> · Enjoy Downtime normally and refresh your home action once.</p>
-      <p><strong>A full month</strong> · Ask the GM what might change while you wait. This counts as one Downtime with normal costs and training limits. Finish any interrupted time before taking the benefits.</p>
-      <p>Clear every Condition, even locked ones, and refresh your class benefit. Promises, debts and Struggles remain.</p>
-      <p><strong>Political initiative</strong> · Each PC who stayed gets one separate request. Name the decision maker, what you offer and the change you want. A willing ally can agree. If persuasion is needed, use Pull Strings. Record the cost and next step in your plans.</p>`);
+      `)+wingHome(w);
   } else if(section==='team'){
-    const lead=w.followers.find(f=>f.id===w.leader);
-    const roles=wingTypes.get(w.type)||[];
-    const roster=w.followers.map(f=>{
-      const duty=g?.roles[roles.indexOf(f.role)];
-      return `<button class="wing-row" data-action="wing-recruit" data-id="${esc(f.id)}">
-        <span class="wing-badge">${lead===f?'<span aria-label="Lieutenant">★</span>':ico('user')}</span>
-        <span><strong>${esc(f.name)}</strong><small>${esc([lead===f?'Lieutenant':'',f.role,f.order].filter(Boolean).join(' · '))}</small>
-        ${duty?`<small>${esc(duty)}</small>`:''}</span>${ico('chevron')}</button>`;
-    }).join('');
-    content=infoCard('Before you leave',`
-      <p>${lead?`<strong>${esc(lead.name)}</strong> leads while you’re away and reports back on your return.`:'Tap a follower and mark them as lieutenant to lead while you’re away.'} Give the whole team one job and tell them when to stop.</p>
-      <div class="wing-callout"><strong>${w.orders?'Current order':'Example order'}</strong><div>${esc(w.orders || wingExample(w))}</div></div>
-      <button class="btn wing-order" data-action="wing-orders">${w.orders?'Edit order':'Give an order'}</button>
-      <p>With time, skill and supplies, routine work succeeds. If the risk exceeds your order, they stop. Ask the GM what they report when you return.</p>`)+
-      infoCard('Followers',`<div class="wing-list">
-      <div>Tap a name to change their job or assignment. Their jobs explain how they carry out your order. They give no extra actions, combat turns, bonuses or magic.</div>
-      ${roster}
-      <button class="btn" data-action="wing-recruit">${ico('plus')} Recruit follower</button>
-      <div class="muted">Start with three slots. Each level adds one. Fill an open slot for free without a roll or Downtime. Followers can travel with you or help another wing if both leaders agree. Their post stays vacant until covered.</div>
-      ${count>n+2?'<small class="muted">Above the suggested capacity for this level.</small>':''}</div>`,pill(count+' / '+(n+2)));
+    content=wingTeam(w);
   } else if(g) content=wingBenefits(w,g);
   return `<div class="journal-layout wing-dashboard">${header}${content}</div>${workspaceNav('stronghold')}`;
 }
 function wingEditor(id){
   const w=wingData(), f=w.followers.find(row=>row.id===id), roles=wingTypes.get(w.type)||[];
   const g=wingGuide.get(w.type);
+  const previous=f?.role && !roles.includes(f.role);
   modal(f?'Edit follower':'Recruit follower',`<form id="wing-form" class="block-stack" data-mode="follower" data-id="${esc(f?.id)}">
     ${wingInput('Name','name',f?.name,'required')}
-    ${roles.length?`<fieldset class="wing-list"><legend>Role</legend>
-      ${roles.map((role,i)=>`<label class="wing-option"><input type="radio" name="job" value="${role}" ${f?.role===role?'checked':''}><span><strong>${role}</strong><small>${g.roles[i]}</small></span></label>`).join('')}</fieldset>`:''}
-    ${wingInput(roles.length?'Other role (overrides selection)':'Role','role',roles.includes(f?.role)?'':f?.role)}
-    ${wingInput('Their part of the team order','order',f?.order)}
-    <small class="muted">${w.orders?'Team order · '+esc(w.orders):'Go to Followers to give the team one shared order.'}</small>
     <label class="wing-lead"><input type="checkbox" name="leader" ${f && f.id===w.leader?'checked':''}> Lieutenant · leads while you’re away</label>
+    ${w.orders||f?.order?`<div class="wing-callout"><strong>Team order</strong><div>${esc(w.orders || 'No current order')}</div>
+    ${wingInput('Individual assignment','order',f?.order,'placeholder="Optional"')}</div>`:''}
+    ${roles.length?`<fieldset class="wing-list"><legend>Usual role</legend>
+      ${previous?`<label class="wing-option"><input type="radio" name="job" value="${esc(f.role)}" checked><span><strong>${esc(f.role)}</strong><small>${esc(wingJobs.get(f.role)||'Current role')}</small></span></label>`:''}
+      ${roles.map((role,i)=>`<label class="wing-option"><input type="radio" name="job" value="${role}" ${f?.role===role?'checked':''}><span><strong>${role}</strong><small>${g.roles[i]}</small></span></label>`).join('')}</fieldset>`:''}
+    <details><summary>Custom role</summary>${wingInput('Use this role instead','role','')}</details>
     <div class="flex-spread">${f?`<button type="button" class="icon-btn" aria-label="Remove follower" data-action="wing-remove" data-id="${esc(f.id)}">${ico('delete')}</button>`:'<button type="button" class="btn" data-action="close-modal">Cancel</button>'}
     <button class="btn primary" type="submit">${f?'Save changes':'Recruit'}</button></div></form>`);
 }
@@ -2765,9 +2820,18 @@ function saveWing(w){
 }
 function submitWing(form){
   const w=wingData(), data=new FormData(form), {mode,id}=form.dataset;
-  const read=key=>String(data.get(key)||'').trim().slice(0,key==='notes'?4000:key==='orders'?300:100);
+  const read=key=>String(data.get(key)||'').trim().slice(0,key==='notes'?4000:key==='report'?1000:['orders','limit'].includes(key)?300:100);
   const name=read('name');
-  if(mode==='orders') return saveWing({...w,orders:read('orders')});
+  if(mode==='orders'){
+    const orders=read('orders');
+    if(!orders) return toast('Enter a task for the team.');
+    return saveWing({...w,orders,limit:read('limit')});
+  }
+  if(mode==='report' && w.orders) return saveWing({...w,
+    lastOrder:{task:w.orders,limit:w.limit,result:read('report')},orders:'',limit:'',
+    followers:w.followers.map(f=>({...f,order:''}))});
+  if(mode==='community') return saveWing({...w,community:read('community'),community3:read('community3'),community5:read('community5')});
+  if(mode==='plans') return saveWing({...w,goal:read('goal'),nextStep:read('nextStep'),notes:read('notes')});
   if(mode==='setup') return finishWing(w,form,read);
   if(mode!=='follower') return;
   if(!name) return toast('Enter a follower name.');
@@ -5248,6 +5312,9 @@ case 'quick-roll':
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
 case 'wing-orders': wingOrders(); break;
+case 'wing-community': communityForm(); break;
+case 'wing-plans': planForm(); break;
+case 'wing-report': wingReport(); break;
 case 'wing-spent': {
   const w=wingData(), key=a.dataset.key;
   if(['home','field','class','attack'].includes(key)) saveWing({...w,spent:{...w.spent,[key]:!w.spent?.[key]}});

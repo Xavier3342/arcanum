@@ -3710,7 +3710,7 @@ test('Stronghold preview stores individual wing progress and keeps recruits when
   next.click('wing-recruit',{id});
   assert.match(next.element('modal-content').innerHTML,/Appraiser.*checked/s);
   next.submit('wing-form',{name:'Levi',role:'Factor',order:'At home',leader:'on'},{id,mode:'follower'});
-  assert.match(next.screen(),/Levi.*Factor · At home/s);
+  assert.match(next.screen(),/Levi.*Factor.*Assignment.*At home/s);
   next.click('wing-remove',{id});
   assert.doesNotMatch(next.screen(),/Levi|suggested capacity/);
   assert.equal(next.state().characters[0].stronghold.followers.length,3);
@@ -3736,15 +3736,16 @@ test('Guided setup explains every specialty, assigns a starting team and keeps o
     app.submit('wing-form',fields,setup);
     const w=app.state().characters[0].stronghold;
     assert.equal(w.leader,w.followers[1].id);
+    app.submit('wing-form',{community:'Port'},{mode:'community'});
     assert.ok(app.screen().includes(action));
     assert.match(app.screen(),/Covered well.*Operated by Kit/s);
     assert.match(app.screen(),/&lt;a&gt;.*Bard · Leadership.*Port.*Under attack/s);
     app.click('wing-spent',{key:'field'});
     assert.match(app.screen(),/Used · Reset/);
     app.click('workspace-section',{section:'team'});
-    assert.match(app.screen(),/Example order.*3 \/ 3/s);
+    assert.match(app.screen(),/Team order.*3 \/ 3/s);
     app.click('wing-orders');
-    assert.match(modal(),/stopping point/);
+    assert.match(modal(),/What should they do.*When should they stop/s);
     app.submit('wing-form',{orders:'Watch the dock. Retreat at dusk.'},{mode:'orders'});
     assert.match(app.screen(),/Current order.*Watch the dock/s);
     app.click('workspace-section',{section:'growth'});
@@ -3777,7 +3778,7 @@ test('Stronghold distinguishes example orders from saved instructions and tracks
   app.click('workspace-section',{section:'team'});
   app.click('wing-orders');
   app.click('close-modal');
-  assert.equal(app.state().characters[0].stronghold.orders,'');
+  assert.ok(!app.state().characters[0].stronghold.orders);
   app.submit('wing-form',{orders:'Guard the <gate>.'},{mode:'orders'});
   const next=openApp(app.state());
   next.click('nav',{screen:'stronghold'});
@@ -3785,6 +3786,36 @@ test('Stronghold distinguishes example orders from saved instructions and tracks
   next.click('wing-spent',{key:'field'});
   assert.doesNotMatch(next.screen(),/Used · Reset/);
   next.click('workspace-section',{section:'team'});
-  assert.match(next.screen(),/Mara.*Current order.*Guard the &lt;gate&gt;.*calls retreats/s);
+  assert.match(next.screen(),/Current order.*Mara.*Guard the &lt;gate&gt;.*calls retreats/s);
   assert.doesNotMatch(next.screen(),/Hold the bridge/);
+});
+
+test('An Auction house keeps former Keep jobs and separates orders, communities and plans',()=>{
+  const state=bardApp().state();
+  state.characters[0].stronghold={type:'Establishment',specialty:'Auction house',level:3,
+    orders:'Guard the vault.',notes:'Old plans',community:'Home',leader:'m',
+    followers:[{id:'m',name:'Mara',role:'Captain',order:'Watch the gate'}]};
+  const app=openApp(state);
+  app.click('nav',{screen:'stronghold'});
+  app.click('wing-community');
+  assert.match(app.element('modal-content').innerHTML,/Home community.*Level 3 community/s);
+  app.submit('wing-form',{community:'Home',community3:'Port'},{mode:'community'});
+  app.click('workspace-section',{section:'growth'});
+  assert.match(app.screen(),/A few safe days.*A full month.*Political initiative.*Old plans/s);
+  app.submit('wing-form',{goal:'Trade',nextStep:'Meet',notes:'Agreement'},{mode:'plans'});
+  app.click('workspace-section',{section:'team'});
+  assert.match(app.screen(),/Guard the vault.*Captain.*calls retreats.*Watch the gate/s);
+  app.click('wing-recruit',{id:'m'});
+  assert.match(app.element('modal-content').innerHTML,/Captain.*Factor.*Appraiser/s);
+  app.submit('wing-form',{name:'Mara',job:'Factor',leader:'on',order:'Find buyers'},{mode:'follower',id:'m'});
+  app.submit('wing-form',{orders:'Find buyers',limit:'Do not sign'},{mode:'orders'});
+  assert.match(app.screen(),/Stopping point.*Do not sign.*Factor.*Negotiates/s);
+  app.submit('wing-form',{report:'One <offer>'},{mode:'report'});
+  const w=openApp(app.state()).state().characters[0].stronghold;
+  assert.equal(w.orders,'');
+  assert.equal(w.followers[0].order,'');
+  assert.equal(w.lastOrder.limit,'Do not sign');
+  assert.equal(w.community3,'Port');
+  assert.equal(w.notes,'Agreement');
+  assert.match(app.screen(),/Last report.*One &lt;offer&gt;/s);
 });

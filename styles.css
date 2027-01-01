@@ -1438,3 +1438,29 @@ button[data-roll-charge][data-beat] {
 .wing-effect small {color:var(--muted);font-size:13px}
 .wing-order {width:100%;margin:10px 0}
 .wing-callout small {display:block;color:var(--muted);margin-top:6px}
+
+/* Stronghold roster and downtime */
+.crew-member {
+  display:grid; gap:4px; width:100%; min-width:0; text-align:left;
+  grid-template-columns:minmax(0,1fr); padding:13px 15px;
+  background:var(--surface-2); color:var(--text);
+  border:1px solid var(--line); border-radius:13px;
+  overflow-wrap:anywhere; font-size:14px; line-height:1.45;
+}
+.crew-title,.crew-actions { display:flex; align-items:center; gap:9px; flex-wrap:wrap }
+.crew-title strong { font-size:16px; min-width:0 }
+.crew-title small { color:var(--accent); font-weight:650 }
+.crew-title svg { margin-left:auto; color:var(--muted); flex:none }
+.crew-member > b,.home-steps h3 { color:var(--accent) }
+.crew-member .muted { font-weight:400 }
+.crew-task { margin-top:5px; padding-top:8px; border-top:1px solid var(--line); font-weight:400 }
+.crew-task b { display:block; font-size:12px; color:var(--muted) }
+.crew-actions .btn { flex:1 0 auto }
+.wing-callout div + strong { display:block; margin-top:12px }
+.wing-dashboard .wing-callout div,.wing-short textarea { white-space:pre-wrap }
+.wing-short .input-wrap,.wing-callout .input-wrap { margin-top:8px }
+.home-steps section + section { border-top:1px solid var(--line); padding-top:16px; margin-top:16px }
+.home-steps h3 { font:650 16px/1.4 var(--font); margin:0 0 8px }
+.home-steps :is(ol,ul) { padding-left:21px; margin:6px 0 }
+.home-steps li { margin:7px 0; padding-left:3px }
+.home-steps li::marker { color:var(--accent); font-weight:700 }
