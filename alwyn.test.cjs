@@ -3818,3 +3818,21 @@ test('Answer a sample-inspired prompt and continue the same roll without spendin
   assert.equal(c.inquiries[0].question,prompt);
   assert.equal(c.inquiries[0].finding,'Safe passage');
 });
+
+test('Vendrel and House Castellane share searchable details about patronage',()=>{
+  const app=bardApp(), entries=app.allEntries();
+  const house=entries.find(e=>e.name==='House Castellane');
+  assert.equal(house.type,'Organization');
+  const place=entries.find(e=>e.name==='Free State of Vendrel');
+  assert.ok(place.guide.topics.flat(2).includes(house.body));
+  assert.match(house.body,/public works.*patron.*arts.*banking and credit.*lower profile/s);
+  app.click('nav',{screen:'encyclopedia'});
+  app.input('#lore-search',{id:'lore-search',value:'public works'});
+  assert.match(app.element('lore-results').innerHTML,/House Castellane/);
+  const state=app.state(), c=state.characters[0];
+  c.worldEntries=[{id:house.id,type:'Organization',name:house.name,body:'My own notes'}];
+  c.ledgerBookmarks=[house.id];
+  const restored=openApp(state);
+  assert.equal(restored.allEntries().find(e=>e.id===house.id).body,'My own notes');
+  assert.ok(restored.state().characters[0].ledgerBookmarks.includes(house.id));
+});

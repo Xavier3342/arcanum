@@ -1,4 +1,4 @@
-// Campaign Intro and regional handouts · December 2026
+// Campaign Intro and regional handouts · January 2027
 window.ARCANUM_CAMPAIGN = [
   {
     "title": "The Five Powers",
@@ -175,7 +175,7 @@ window.ARCANUM_CAMPAIGN = [
             [
               "Major Houses (examples)",
               [
-                "House Castellane: banking and credit.",
+                "House Castellane funds public works and is a major patron of the arts. It specializes in banking and credit and keeps a lower profile than most other houses in Vendrel.",
                 "House Orsolo: insurance and commodity futures.",
                 "House Dacosta: arms, supply, and mercenary contracting.",
                 "House Lucente, the Lamp House: led by Aurelio Lucente, a showman-inventor. Water-wheel power, early power transmission, and workshop districts full of prototypes; his machines and imported parts travel on Lucente Lines. He leads the experiments on Marrow-touched items and is the House most likely to unleash something. Brilliant and bad with money, so the banking Houses fund him and quietly copy him.",
