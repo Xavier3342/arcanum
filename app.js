@@ -2401,6 +2401,197 @@ const wingTypes = new Map([
   ['Mage’s Tower',['Archivist','Instrument maker','Apprentice']],
   ['Establishment',['Factor','Appraiser','Courier']]
 ]);
+// Keep the choices and their in-play explanations together.
+const wingGuide = new Map([
+  ['Keep',{
+    intro:'Protect a place or escort travelers with a trained company.',
+    pick:'company', detail:'Who or what do you defend?',
+    options:[
+      ['Shield guard','Hold a narrow approach until everyone behind the line gets to cover.'],
+      ['Road wardens','Guide a group past ordinary bandits or collect wounded travelers at a meeting point.'],
+      ['River watch','Use a hidden landing to ferry people or a load of supplies across contested water.']],
+    roles:['Leads the company and calls retreats','Patrols and reports threats','Stocks the armory and siege supplies'],
+    home:['Muster','Keep your company on watch or send it on one mission within reach. Give a retreat condition. While away, they leave their usual post exposed. A staffed watch can spot an assault and close the gates.'],
+    field:['Rally','Describe a practiced rescue drill. Give a PC advantage on Defy Danger to get someone else to safety.'],
+    local:'Farmers signal approaching armed groups with fires. Shelter them when they signal or lose their help until you make amends.',
+    attack:['Countercharge','Use a ready crew to reclaim a doorway until everyone gets through.'],
+    upgrades:[['Second watch','Keep the gates staffed when your company leaves.'],['Relief column','Bring another group back on the return trip once per expedition.']]
+  }],
+  ['Temple',{
+    intro:'Take a vow, help the faithful and earn Favor to seek omens.',
+    pick:'patron and vow',detail:'How will you honor your vow?',
+    options:[
+      ['Geatz','Trade and travel · Pay for a stranded traveler’s passage.'],
+      ['Tolun','Craft · Fix something vital to the community before accepting paid work.'],
+      ['Varek','Valor · Protect a stranger from someone you fear.'],
+      ['Ceren','Harvest · Share your winter stores in a shortage.'],
+      ['Selvane','Moon · Stay the night with someone everyone else has abandoned.'],
+      ['Ishara','Sun · Expose a damaging secret at personal cost.']],
+    roles:['Conducts rites and witnesses vows','Prepares sanctuary and tends the shrine','Delivers petitions and lights vigil lamps'],
+    home:['Petition','Ask for shelter, a witness or care for the injured. Or spend 1 Favor at the altar for a truthful sign about your patron’s domain. This grants no spells.'],
+    resource:'Favor',rules:'Start at 0. Gain 1 when keeping your vow costs you something, up to 2. Deliberately breaking it costs all Favor and suspends Petition until you make amends.',
+    field:['Keep the vow','Describe your shared rite. Give a PC advantage on a roll that upholds your vow.'],
+    local:'Neighbors bring disputes to the shrine. Hear both sides fairly or they take the next dispute elsewhere.',
+    attack:['Sanctuary','Ring the bell so the faithful can guide a group out along a clear route.'],
+    upgrades:[['Pilgrimage','Open another refuge with a willing congregation along your route.'],['Oracle','Ask a follow-up about an omen. The GM identifies a danger or opportunity.']]
+  }],
+  ['Mage’s Tower',{
+    intro:'Test strange finds and research a ritual. Any class can lead the tower.',
+    pick:'study and first ritual',detail:'What mystery are you investigating?',
+    options:[
+      ['Wards','Make a bell sound at the first crossing of a Harrow-touched creature before dawn.'],
+      ['Divination','Use a lost possession to see the last landmark a missing explorer saw before losing it.'],
+      ['Illusion','Replay a fleeting image or sound from a recovered relic in one room.'],
+      ['Transmutation','Stabilize one volatile specimen until sunrise.']],
+    roles:['Checks old accounts against your notes','Maintains lenses and tools','Catalogues specimens and reactions'],
+    home:['Experiment','Test a specimen for a trigger, containment method or power source. The GM gives a verified fact. Save it in your notes as a source for Spout Lore.'],
+    rules:'For the ritual, any PC can bring a GM-approved font of power and meet the GM’s requirements. Repeat both steps for each casting. The tower does not unlock Cast a Spell.',
+    field:['Recognize a pattern','Compare a discovery with your notes for advantage on Spout Lore or Unearth Secrets about that pattern.'],
+    local:'Salvagers show you finds before auction. Give free safety advice to keep them coming.',
+    attack:['Dazzle','Use mirrors to break the enemy’s line of sight in one room while allies move.'],
+    upgrades:[['Lens chamber','Ask two questions per experiment.'],['Correspondence','Have an Adept flag a likely ritual risk before you use materials.']]
+  }],
+  ['Establishment',{
+    intro:'Run a business, call in favors and earn Credit for services or construction.',
+    pick:'trade',detail:'Which contact owes you a favor?',
+    options:[
+      ['Auction house','Collectors and appraisers can trace an item’s last owner or set up a private viewing with a buyer.'],
+      ['Caravan yard','Drivers and quartermasters can reserve convoy space or cache supplies along a route.'],
+      ['Tavern','Innkeepers and crews can find the last witness to an expedition or give firsthand warnings about its route.']],
+    roles:['Negotiates within your limits','Checks authenticity and value','Delivers offers and gathers news'],
+    home:['Call in a favor','Ask a contact for a service from your trade. Use a favor they owe you, promise one back or spend 1 Credit. Track the exchange. They can decline if it is beyond their means or against their interests.'],
+    resource:'Credit',rules:'Start with 0 Credit and a favor owed to you. Each profitable season earns your level in Credit, capped at your level. A season may cover several trips. Each Credit can also cover 1 Treasure of shared construction or repairs.',
+    field:['Well connected','Explain how a contact helped or introduced you. Take advantage on Pull Strings within their circle.'],
+    local:'Teamsters share route records. Pass on reports of missing crews to keep their trust.',
+    attack:['Switch the cargo','Reveal a decoy in place of a portable prize and say where your staff hid the original.'],
+    upgrades:[['Broker','Pick another trade and name a contact in that circle.'],['Exclusive contract','Choose a partner. Their first feasible service each season costs only your wing action.']]
+  }]
+]);
+const wingDefenses=new Map([
+  ['Reinforced gate','Delay a frontal assault until attackers find another way in or breach the gate.'],
+  ['Signal beacons','Warn a nearby ally. Agree on their response and arrival time.'],
+  ['Hidden postern','Slip a group or portable cache outside unseen if the exit is clear.'],
+  ['Iron vault','Protect one collection against fire or hurried theft. Keys or enough time can defeat it.'],
+  ['Covered well','Keep drinking water available during a siege, even when sheltering neighbors.']
+]);
+const leaderPerks=new Map([
+  ['Bard','Before a PC rolls, Aid them with a rehearsed cue for advantage without the usual cost.'],
+  ['Barbarian','On 7+ breaking through an obstacle with Defy Danger, let an ally follow without facing it.'],
+  ['Cleric','Use a welcome rite to Comfort or Support another PC. They get one more choice within the usual session limit.'],
+  ['Druid','On 7+ using Unearth Secrets in living terrain, learn what attracted or frightened off local animals.'],
+  ['Fighter','On 10+ with Trade Blows, take another distinct 10+ option.'],
+  ['Paladin','Risk yourself to keep a vow. An ally who sees it can clear an unlocked Condition.'],
+  ['Ranger','When scouting past danger with Defy Danger, locate a hiding place for the party.'],
+  ['Rogue','On 7+ using Sneak Past on a guard, bring a willing ally along. Both face any complication.'],
+  ['Wizard','On 7+ using Spout Lore about magic, get another answer on the same topic without rolling.']
+]);
+function wingChoice(action,type,title,body,value,selected){
+  return `<button type="button" class="wing-row" data-action="${action}" data-type="${esc(type)}" data-value="${esc(value)}" aria-pressed="${selected}">
+    <span class="wing-badge">${ico(selected?'check':'castle')}</span><span><strong>${esc(title)}</strong><small>${esc(body)}</small></span>${ico('chevron')}</button>`;
+}
+function chooseWing(){
+  const w=wingData();
+  modal('Choose a wing',`<div class="wing-list"><small class="muted">1 of 3 · Any class can lead any wing. Level 1 is free.</small>
+    ${[...wingGuide].map(([type,g])=>wingChoice('wing-type',type,type,g.intro,type,w.type===type)).join('')}</div>`);
+}
+function wingOptions(type,w){
+  const options=wingGuide.get(type).options.slice();
+  if(w.type===type && w.specialty && !options.some(([name])=>name===w.specialty)) options.push([w.specialty,'Keep your existing custom choice.']);
+  return options;
+}
+function chooseSpecialty(type){
+  const w=wingData(), g=wingGuide.get(type);
+  if(!g) return;
+  modal('Choose your '+g.pick,`<div class="wing-list"><small class="muted">2 of 3 · ${type}</small>
+    ${wingOptions(type,w).map(([name,text],i)=>wingChoice('wing-pick',type,name,text,i,w.type===type && name===w.specialty)).join('')}
+    <details><summary>${g.home[0]} · How it works</summary>${g.home[1]} ${g.rules||''}</details>
+    <button class="btn" data-action="wing-edit">Change wing type</button></div>`);
+}
+const wingInput=(label,key,value,attrs='')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" name="${key}" maxlength="100" value="${esc(value)}" ${attrs}></label>`;
+function wingSetup(type,index){
+  const w=wingData(),g=wingGuide.get(type);
+  if(!g) return;
+  const choice=wingOptions(type,w)[index];
+  if(!choice) return;
+  const [specialty,desc]=choice, same=w.type===type, roles=wingTypes.get(type);
+  const starter=!w.followers.length && !w.type;
+  const upgrade=w.level>=3?`<fieldset class="wing-list"><legend>Level 3 · Choose one permanent improvement</legend>
+    ${g.upgrades.map(([key,text])=>`<label class="wing-option"><input type="radio" name="upgrade" value="${key}" ${same && w.upgrade===key?'checked':''} required><span><strong>${key}</strong><small>${text}</small></span></label>`).join('')}
+    ${type==='Establishment'?`<label class="input-wrap wing-second"><span class="field-label">Second trade</span><select name="second">${g.options.filter(([t])=>t!==specialty).map(([t])=>`<option ${w.second===t?'selected':''}>${t}</option>`).join('')}</select></label>
+      ${wingInput('Second contact or contract partner','partner',w.partner)}`:''}</fieldset>`:'';
+  modal('Finish your wing',`<form id="wing-form" class="wing-list" data-mode="setup" data-type="${esc(type)}" data-index="${index}">
+    <small class="muted">3 of 3 · ${type}</small><strong>${esc(specialty)}</strong><div class="muted">${esc(desc)}</div>
+    ${wingInput('Wing name','name',w.name,'placeholder="'+type+'"')}
+    ${wingInput(g.detail,'detail',same?w.detail:'','placeholder="Decide later"')}
+    ${upgrade}
+    ${starter?`<fieldset class="wing-list"><legend>Starting team</legend>
+      <small class="muted">Suggested names. Rename them or clear a name to leave a slot open. Pick a lieutenant to lead while you’re away.</small>
+      ${roles.map((role,i)=>`<div>${wingInput(role,'starter'+i,['Mara','Oren','Tavi'][i])}<small class="muted">${g.roles[i]}</small></div>`).join('')}
+      <label class="input-wrap"><span class="field-label">Lieutenant</span><select name="lead">${roles.map((role,i)=>`<option value="${i}">${role}</option>`).join('')}</select></label></fieldset>`:'<small class="muted">Your roster stays unchanged. Edit followers on the Stronghold page.</small>'}
+    <details><summary>Community, orders and plans</summary>
+      <p class="muted">${g.local}</p>
+      ${wingInput('Communities · add one at levels 3 and 5','community',w.community)}
+      ${wingInput('Standing order and when to stop','orders',w.orders)}
+      <label class="input-wrap"><span class="field-label">Improvements, ambitions and agreements</span><textarea class="input" name="notes" rows="4" maxlength="4000">${esc(w.notes)}</textarea></label></details>
+    <details><summary>Shared defense and priorities</summary>
+      <p class="muted">Agree on one free defense together. It works while you’re away. This records your own copy.</p>
+      <fieldset class="wing-list"><legend>Household defense</legend>
+        ${[...wingDefenses].map(([name,effect])=>`<label class="wing-option"><input type="radio" name="defense" value="${name}" ${w.defense===name?'checked':''}><span><strong>${name}</strong><small>${effect}</small></span></label>`).join('')}
+        <label class="wing-lead"><input type="radio" name="defense" value="" ${!w.defense?'checked':''}> Decide later</label>
+      </fieldset>
+      ${wingInput('Who operates it?','operator',w.operator)}
+      ${wingInput('What would you save first?','priority',w.priority)}
+    </details>
+    <div class="flex-spread"><button type="button" class="btn" data-action="wing-type" data-type="${esc(type)}">${w.type?'Change choice':'Back'}</button>
+    <button class="btn primary" type="submit">Save wing</button></div></form>`);
+}
+function finishWing(w,form,read){
+  const {type,index}=form.dataset, g=wingGuide.get(type);
+  if(!g) return;
+  const choice=wingOptions(type,w)[index];
+  if(!choice) return;
+  const same=type===w.type;
+  const upgrade=w.level>=3?read('upgrade'):same?w.upgrade:'';
+  if(w.level>=3 && !g.upgrades.some(([key])=>key===upgrade)) return toast('Choose an improvement.');
+  if(!w.followers.length && !w.type){
+    wingTypes.get(type).forEach((role,i)=>{
+      const name=read('starter'+i);
+      if(!name) return;
+      const id=uid()+'-'+i;
+      w.followers.push({id,name,role,order:''});
+      if(read('lead')===String(i)) w.leader=id;
+    });
+    w.leader ||= w.followers[0]?.id;
+  }
+  const second=read('second');
+  saveWing({...w,type,specialty:choice[0],name:read('name'),detail:read('detail'),
+    defense:read('defense'),operator:read('operator'),priority:read('priority'),
+    community:read('community'),orders:read('orders'),notes:read('notes'),upgrade,
+    second:w.level<3 && same?w.second:upgrade==='Broker' && second!==choice[0]?second:'',
+    partner:type==='Establishment'?(w.level<3?w.partner:read('partner')):'',
+    resource:same?w.resource:0});
+}
+function wingBenefits(w,g){
+  const perk=leaderPerks.get(current().className);
+  const benefit=(title,description)=>`<details><summary>${esc(title)}</summary><p>${esc(description)}</p></details>`;
+  const improvement=w.level>=3 && g.upgrades.find(([name])=>name===w.upgrade);
+  const second=improvement && w.upgrade==='Broker' && g.options.find(([name])=>name===w.second);
+  const cap=g.resource==='Favor'?2:w.level;
+  return infoCard('Using your wing',`<div class="wing-help">
+    ${g.resource?`<div class="wing-meter"><strong>${g.resource} · ${Number(w.resource)||0} / ${cap}</strong>
+    ${[-1,1].map(delta=>`<button class="icon-btn" aria-label="${delta>0?'Add':'Remove'} 1 ${g.resource}" data-action="wing-resource" data-delta="${delta}">${ico(delta>0?'plus':'minus')}</button>`).join('')}</div>`:''}
+    ${benefit('At home · '+g.home[0],[g.home[1],g.rules,'Use once before leaving or after returning. Refresh after safe Downtime at home.'].filter(Boolean).join(' '))}
+    ${benefit('In the field · '+g.field[0],g.field[1]+' Once per expedition. Explain before rolling. Only one wing can help. For advantage roll 3d6 and keep the best two.')}
+    ${perk?benefit(current().className+' · Leadership',perk+' Start with one use. Restore it after a full month of safe Downtime at home. Uses never stack.') : ''}
+    ${benefit('Community · '+(w.community || 'Choose a nearby community'),g.local+' At levels 3 and 5 add a community you helped within reach.')}
+    ${benefit('Under attack · '+g.attack[0],g.attack[1]+' Once per attack when you are present. No roll needed.')}
+    ${wingDefenses.has(w.defense)?benefit('Defense · '+w.defense,[wingDefenses.get(w.defense),w.operator?'Operated by '+w.operator+'.':'','Add another defense during safe Downtime with a project and 2 shared Treasure, or a deed agreed with the GM.'].filter(Boolean).join(' ')):''}
+    ${w.priority?benefit('Save first',w.priority):''}
+    ${improvement?benefit('Improvement · '+w.upgrade,[improvement[1],second?second.join(' · '):'',w.partner].filter(Boolean).join(' ')):''}
+    ${benefit('Advancement and downtime','At home, meet the next goal and pay the listed Treasure. Tap a level to record it manually. Each level adds one free recruit. At level 3 pick one permanent improvement. A safe month also clears all Conditions, including locked ones, and gives you a separate political initiative. Agree on the time risk with the GM first.')}
+  </div>`);
+}
+
 const wingStages = [
   ['Local'], ['Settlement','Keep your first public promise'],
   ['Trade route','Secure a lasting partner and choose an improvement'],
@@ -2439,6 +2630,13 @@ function wingScene(level,type){
 }
 function renderStronghold(){
   const w=wingData(), n=w.level, next=wingStages[n], count=w.followers.length;
+  if(!w.type && !count && n===1) return `<section class="card wing-home wing-welcome">
+    ${wingScene(n,'')}<h2>Choose your wing</h2>
+    <p class="muted">Start at Level 1 for free. Choose a specialty and name your first three followers.</p>
+    <button class="btn primary" data-action="wing-edit">Set up wing ${ico('chevron')}</button>
+    </section>`;
+  const g=wingGuide.get(w.type);
+  const selected=g?.options.find(([name])=>name===w.specialty);
   const roster=w.followers.map(f=>`<button class="wing-row" data-action="wing-recruit" data-id="${esc(f.id)}">
     <span class="wing-badge">${w.leader===f.id?'<span aria-label="Lieutenant">★</span>':ico('user')}</span>
     <span><strong>${esc(f.name)}</strong><small>${esc([w.leader===f.id?'Lieutenant':'',f.role,f.order].filter(Boolean).join(' · '))}</small></span>${ico('chevron')}</button>`).join('');
@@ -2446,36 +2644,37 @@ function renderStronghold(){
     <section class="card wing-home">
       ${wingScene(n,w.type)}
       <div class="card-title"><div><small>${esc(w.type || 'My wing')} · Preview</small><h2>${esc(w.name || w.type || 'Choose your wing')}</h2></div>
-      <button class="${w.type?'icon-btn':'btn'}" aria-label="Edit wing" data-action="wing-edit">${ico('edit')}${w.type?'':'Set up'}</button></div>
+      <button class="${w.type?'icon-btn':'btn'}" aria-label="Edit wing" data-action="${g?'wing-config':'wing-edit'}">${ico('edit')}${w.type?'':'Set up'}</button></div>
       ${w.specialty?`<div class="wing-specialty">${esc(w.specialty)}</div>`:''}
+      ${selected?`<p class="muted">${esc(selected[1])}</p>`:''}
+      ${w.detail?`<strong>${esc(g?.detail)}</strong><p>${esc(w.detail)}</p>`:''}
+      ${g && n>=3 && !w.upgrade?'<button class="btn wing-upgrade" data-action="wing-config">Choose level 3 improvement</button>':''}
       <div class="flex-spread"><strong>Level ${n}</strong><span class="muted">${wingStages[n-1][0]}</span></div>
       <div class="wing-track" role="group" aria-label="Set wing level">${wingStages.map(([reach],i)=>`<button data-action="wing-level" data-level="${i+1}" aria-label="Level ${i+1} · ${reach}" aria-pressed="${i+1===n}" class="${i+1<n?'built':''}">${i+1}</button>`).join('')}</div>
       ${next?`<div class="wing-next"><strong>Next · ${next[0]}</strong><span>${2*n} Treasure</span></div><div class="muted">${next[1]}.</div>`:'<strong>Highest wing level reached</strong>'}
       ${w.notes?`<div class="wing-notes">${esc(w.notes)}</div>`:''}
     </section>
-    ${infoCard('Followers',`<div class="wing-list">${roster}
+    ${g?wingBenefits(w,g):''}
+    ${infoCard('Followers',`<div class="wing-list">
+      ${w.orders?`<strong>Orders</strong><span>${esc(w.orders)}</span>`:''}
+      ${roster}
+      <details><summary>How followers work</summary><p>Recruit free of charge without a roll. A lieutenant leads while you’re away. Give one order and a stopping point. Followers report back if the risk is too high. Traveling or helping another wing leaves their post open. They grant no extra turns or bonuses.</p></details>
       <button class="btn" data-action="wing-recruit">${ico('plus')} Recruit follower</button>
       ${count>n+2?'<small class="muted">Above the suggested capacity for this level.</small>':''}</div>`,pill(count+' / '+(n+2)))}
     </div>`;
 }
-function wingEditor(recruit,id){
-  const w=wingData(), f=w.followers.find(row=>row.id===id);
-  const input=(label,key,value,attrs='')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" name="${key}" maxlength="100" value="${esc(value)}" ${attrs}></label>`;
-  const fields=recruit?`
-    ${input('Name','name',f?.name,'required')}
-    ${input('Role','role',f?.role,'list="wing-roles"')}
-    <datalist id="wing-roles">${(wingTypes.get(w.type)||[]).map(role=>`<option value="${role}"></option>`).join('')}</datalist>
-    ${input('Current assignment','order',f?.order)}
-    <label class="wing-lead"><input type="checkbox" name="leader" ${f && f.id===w.leader?'checked':''}> Lieutenant</label>`:`
-    <label class="input-wrap"><span class="field-label">Wing type</span><select name="type" required><option value="">Choose a wing</option>
-    ${[...wingTypes.keys()].map(t=>`<option ${t===w.type?'selected':''}>${t}</option>`).join('')}</select></label>
-    ${input('Wing name','name',w.name)}
-    ${input('Specialty or patron','specialty',w.specialty)}
-    <label class="input-wrap"><span class="field-label">Improvements and plans</span><textarea class="input" name="notes" rows="4" maxlength="4000">${esc(w.notes)}</textarea></label>`;
-  modal(recruit?(f?'Edit follower':'Recruit follower'):'Edit wing',`<form id="wing-form" class="block-stack" data-mode="${recruit?'follower':'wing'}" data-id="${esc(f?.id)}">
-    ${fields}
+function wingEditor(id){
+  const w=wingData(), f=w.followers.find(row=>row.id===id), roles=wingTypes.get(w.type)||[];
+  const g=wingGuide.get(w.type);
+  modal(f?'Edit follower':'Recruit follower',`<form id="wing-form" class="block-stack" data-mode="follower" data-id="${esc(f?.id)}">
+    ${wingInput('Name','name',f?.name,'required')}
+    ${roles.length?`<fieldset class="wing-list"><legend>Role</legend>
+      ${roles.map((role,i)=>`<label class="wing-option"><input type="radio" name="job" value="${role}" ${f?.role===role?'checked':''}><span><strong>${role}</strong><small>${g.roles[i]}</small></span></label>`).join('')}</fieldset>`:''}
+    ${wingInput(roles.length?'Other role (overrides selection)':'Role','role',roles.includes(f?.role)?'':f?.role)}
+    ${wingInput('Current assignment','order',f?.order)}
+    <label class="wing-lead"><input type="checkbox" name="leader" ${f && f.id===w.leader?'checked':''}> Lieutenant · leads while you’re away</label>
     <div class="flex-spread">${f?`<button type="button" class="icon-btn" aria-label="Remove follower" data-action="wing-remove" data-id="${esc(f.id)}">${ico('delete')}</button>`:'<button type="button" class="btn" data-action="close-modal">Cancel</button>'}
-    <button class="btn primary" type="submit">${recruit&&!f?'Recruit':'Save changes'}</button></div></form>`);
+    <button class="btn primary" type="submit">${f?'Save changes':'Recruit'}</button></div></form>`);
 }
 function saveWing(w){
   currentCharacter().stronghold=w;
@@ -2487,13 +2686,10 @@ function submitWing(form){
   const w=wingData(), data=new FormData(form), {mode,id}=form.dataset;
   const read=key=>String(data.get(key)||'').trim().slice(0,key==='notes'?4000:100);
   const name=read('name');
-  if(mode==='wing'){
-    const type=read('type');
-    if(!wingTypes.has(type)) return toast('Choose a wing.');
-    return saveWing({...w,type,name,specialty:read('specialty'),notes:read('notes')});
-  }
+  if(mode==='setup') return finishWing(w,form,read);
+  if(mode!=='follower') return;
   if(!name) return toast('Enter a follower name.');
-  const row={id:id || uid(),name,role:read('role'),order:read('order')};
+  const row={id:id || uid(),name,role:read('role') || read('job'),order:read('order')};
   if(id) w.followers=w.followers.map(f=>f.id===id?row:f);
   else {
     while(w.followers.some(f=>f.id===row.id)) row.id+='-1';
@@ -4969,8 +5165,25 @@ case 'quick-roll':
   modal('Roll dice', `<section id="quick-roll-panel-roll">${playRollCard(true)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
-case 'wing-edit': wingEditor(false); break;
-case 'wing-recruit': wingEditor(true,a.dataset.id); break;
+case 'wing-edit': chooseWing(); break;
+case 'wing-type': chooseSpecialty(a.dataset.type); break;
+case 'wing-pick': wingSetup(a.dataset.type,Number(a.dataset.value)); break;
+case 'wing-config': {
+  const w=wingData();
+  const index=wingOptions(w.type,w).findIndex(([name])=>name===w.specialty);
+  if(index<0) chooseSpecialty(w.type);
+  else wingSetup(w.type,index);
+  break;
+}
+case 'wing-resource': {
+  const w=wingData(), resource=wingGuide.get(w.type)?.resource;
+  if(!resource) break;
+  const value=Math.max(0,(Number(w.resource)||0)+Number(a.dataset.delta));
+  if(value>(resource==='Favor'?2:w.level) && a.dataset.delta==='1') return toast(resource+' is full.');
+  saveWing({...w,resource:value});
+  break;
+}
+case 'wing-recruit': wingEditor(a.dataset.id); break;
 case 'wing-level': {
   const level=Number(a.dataset.level);
   if(wingStages[level-1]) saveWing({...wingData(),level});

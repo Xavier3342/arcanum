@@ -3685,10 +3685,10 @@ test('Cartolia trade history is searchable on the existing place card',()=>{
 test('Stronghold preview stores individual wing progress and keeps recruits when lowering a level',()=>{
   const app=bardApp();
   app.click('nav',{screen:'stronghold'});
-  assert.match(app.screen(),/Level 1.*0 \/ 3/s);
+  assert.match(app.screen(),/Level 1.*Set up wing/s);
   app.click('wing-edit');
   assert.match(app.element('modal-content').innerHTML,/Keep.*Temple.*Mage’s Tower.*Establishment/s);
-  app.submit('wing-form',{type:'Establishment',name:'The <Anchor>',specialty:'Trade',notes:'Find a partner'},{mode:'wing'});
+  app.submit('wing-form',{name:'The <Anchor>',notes:'Find a partner'},{mode:'setup',type:'Establishment',index:'0'});
   app.click('wing-level',{level:'5'});
   assert.match(app.screen(),/The &lt;Anchor&gt;.*Continental.*0 \/ 7/s);
   const add=(name)=>app.submit('wing-form',{name,role:'Courier',leader:'on'},{mode:'follower'});
@@ -3713,5 +3713,38 @@ test('Stronghold preview stores individual wing progress and keeps recruits when
   next.click('character-switch',{id:other.id});
   next.click('nav',{screen:'stronghold'});
   assert.doesNotMatch(next.screen(),/Anchor|Courier/);
-  assert.match(next.screen(),/0 \/ 3/);
+  assert.match(next.screen(),/Set up wing/);
+});
+
+test('Guided setup explains every specialty, assigns a starting team and keeps one roster on edits',()=>{
+  for(const [type,total,action,upgrade] of [['Keep',3,'Muster','Second watch'],['Temple',6,'Petition','Oracle'],['Mage’s Tower',4,'Experiment','Lens chamber'],['Establishment',3,'Call in a favor','Broker']]){
+    const app=bardApp(), modal=()=>app.element('modal-content').innerHTML;
+    app.click('nav',{screen:'stronghold'});
+    app.click('wing-edit');
+    app.click('wing-type',{type});
+    assert.equal((modal().match(/data-action="wing-pick"/g)||[]).length,total);
+    for(let i=0;i<total;i++){
+      app.click('wing-pick',{type,value:String(i)});
+      assert.match(modal(),/Starting team.*Lieutenant/s);
+    }
+    const setup={mode:'setup',type,index:'0'};
+    const fields={name:'Home',starter0:'Ada',starter1:'Kit',starter2:'Tam',lead:'1',community:'Port',detail:'<a>',defense:'Covered well',operator:'Kit'};
+    app.submit('wing-form',fields,setup);
+    const w=app.state().characters[0].stronghold;
+    assert.equal(w.leader,w.followers[1].id);
+    assert.ok(app.screen().includes(action));
+    assert.match(app.screen(),/Covered well.*Operated by Kit/s);
+    assert.match(app.screen(),/&lt;a&gt;.*Bard · Leadership.*Port.*Under attack.*3 \/ 3/s);
+    app.click('wing-level',{level:'3'});
+    app.click('wing-config');
+    assert.ok(modal().includes(upgrade));
+    app.submit('wing-form',{...fields,upgrade,second:'Tavern',partner:'Gale'},setup);
+    assert.ok(app.screen().includes('Improvement · '+upgrade));
+    if(type==='Establishment') assert.match(app.screen(),/Tavern.*Gale/s);
+    if(['Temple','Establishment'].includes(type)){
+      for(let i=0;i<5;i++) app.click('wing-resource',{delta:'1'});
+      assert.equal(app.state().characters[0].stronghold.resource,type==='Temple'?2:3);
+    }
+    assert.deepEqual(app.state().characters[0].stronghold.followers,w.followers);
+  }
 });

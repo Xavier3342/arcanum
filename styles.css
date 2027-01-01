@@ -1400,3 +1400,24 @@ button[data-roll-charge][data-beat] {
 .wing-badge {display:grid;place-items:center;border-radius:50%;width:36px;height:36px;background:var(--accent-glow);color:var(--accent);font-size:19px}
 .wing-lead {min-height:44px}
 .wing-lead input {width:20px;height:20px;accent-color:var(--accent)}
+
+/* Guided wing choices */
+.wing-list .wing-row[aria-pressed=true], .wing-option:has(input:checked) {border-color:var(--accent);background:var(--accent-glow)}
+.wing-list summary,.wing-help summary {cursor:pointer;padding:11px 0;color:var(--accent);font-weight:650;overflow-wrap:anywhere}
+.wing-help details+details {border-top:1px solid var(--line)}
+.wing-help p,.wing-home p {margin:0 0 12px}
+.wing-help,.wing-list {overflow-wrap:anywhere}
+#wing-form fieldset {min-width:0;margin:0;border:0;padding:0}
+#wing-form legend {padding:8px 0;font-weight:650}
+.wing-option {display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:11px;cursor:pointer}
+.wing-option input {flex:none;width:18px;height:18px;accent-color:var(--accent)}
+.wing-option small {display:block;color:var(--muted);font-size:13px}
+.wing-meter {display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.wing-meter strong {margin-right:auto}
+.wing-upgrade {width:100%;margin:0 0 12px}
+.wing-welcome {max-width:540px;margin-inline:auto}
+.wing-welcome h2 {font:500 24px var(--serif);margin:0 0 8px}
+.wing-welcome .btn {width:100%}
+#wing-form details .input-wrap {margin:10px 0}
+#wing-form .wing-list .wing-second {display:none}
+#wing-form .wing-list:has(input[value="Broker"]:checked) .wing-second {display:grid}
