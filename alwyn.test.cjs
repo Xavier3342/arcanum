@@ -3772,3 +3772,49 @@ test('An Artistic sample cancels WIS disadvantage and cannot be spent again with
   app.submit('sense-roll-form',{},{id:'entry-mira',sample:'true'});
   assert.equal(app.state().characters[0].inventory[0].uses,0);
 });
+
+test('Quick questions cycle in sets of three, prefill the editor and save once per person',()=>{
+  const app=senseApp(),id='entry-mira',modal=()=>app.element('modal-content').innerHTML;
+  assert.equal(app.screen().match(/data-action="sense-ask"/g).length,3);
+  assert.equal(app.state().characters[0].inquiries,undefined);
+  const panel={};
+  app.fire('click',{preventDefault(){},target:{closest:()=>({
+    dataset:{action:'sense-more',id:'',topic:'Secrets'},
+    closest:selector=>selector==='.sense-ideas'?panel:null
+  })}});
+  assert.match(panel.outerHTML,/Which part of their story.*Who are they trying to protect/s);
+  app.click('sense-keep',{id:'',topic:'Secrets',index:'2'});
+  assert.match(modal(),/Choose a person.*<textarea[^>]*>Who are they trying to protect\?/s);
+  app.click('sense-open',{id});
+  const pick={id,topic:'Quick read',index:'1'};
+  app.click('sense-keep',pick,true);
+  app.click('sense-keep',pick,true);
+  const [r]=app.state().characters[0].inquiries;
+  assert.equal(r.question,'What are they holding back?');
+  assert.equal(r.personId,id);
+  app.click('sense-ask',pick,true);
+  assert.ok(modal().includes('data-id="'+r.id+'"'));
+  app.submit('sense-form',{personId:id,body:'The name of the captain.'},{id:r.id,field:'finding',popup:'true'});
+  assert.equal(app.state().characters[0].inquiries.length,1);
+  assert.match(modal(),/Questions · 0.*Findings · 1.*The name of the captain/s);
+  app.click('sense-keep',{...pick,id:'subject-osric-vane'});
+  assert.equal(app.state().characters[0].inquiries.length,2);
+});
+
+test('Answer a sample-inspired prompt and continue the same roll without spending another use',()=>{
+  const app=senseApp(()=>0.99),id='entry-mira',modal=()=>app.element('modal-content').innerHTML;
+  app.click('sense-sample',{id,objective:'Leverage'});
+  assert.match(modal(),/data-topic="Leverage"/);
+  app.submit('sense-roll-form',{},{id,sample:'true',topic:'Leverage'});
+  assert.match(modal(),/3 questions.*What could I offer to change their mind/s);
+  app.click('sense-ask',{id,topic:'Leverage',index:'0'},true);
+  const prompt='What could I offer to change their mind?';
+  assert.ok(modal().includes('name="prompt" value="'+prompt+'"'));
+  assert.equal(app.state().characters[0].inquiries,undefined);
+  app.submit('sense-form',{personId:id,body:'Safe passage',prompt},{id:'',field:'finding',popup:'true'});
+  assert.match(modal(),/sense-result.*3 questions.*Whose word would sway them/s);
+  const c=app.state().characters[0];
+  assert.equal(c.inventory[0].uses,1);
+  assert.equal(c.inquiries[0].question,prompt);
+  assert.equal(c.inquiries[0].finding,'Safe passage');
+});

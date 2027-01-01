@@ -2350,6 +2350,8 @@ function createCharacter(data) {
 
 function resetCharacterTools() {
   senseFilter=senseSearch='';
+  sensePageTopic=senseTopics[0];
+  resumeSenseResult=null;
   ledgerQuery=ledgerFilters.Organization=ledgerFilters.Place=''; selectedSection.ledger='debts';
   const c = currentCharacter();
   toolOwner = c.id + ':' + c.className;
@@ -2492,9 +2494,105 @@ function sensePage(){
     <div id="sense-results" class="block-stack">${senseResults(people)}</div>
   </div>`;
 }
+// Short questions to ask the GM. Nothing is recorded until Vykk saves one.
+const senseIdeas={
+  'Quick read':[
+    'What do they want from me right now?',
+    'What are they holding back?',
+    'What would get them to open up?'
+  ],
+  Secrets:[
+    'Which part of their story are they lying about?',
+    'What do they hope I won’t ask about?',
+    'Who are they trying to protect?'
+  ],
+  Leverage:[
+    'What could I offer to change their mind?',
+    'Whose word would sway them?',
+    'What would they risk to get what I have?'
+  ],
+  Trustworthiness:[
+    'Do they intend to keep their promise?',
+    'What would make them betray me?',
+    'What do they think I owe them?'
+  ],
+  Motivations:[
+    'What would they consider a good outcome here?',
+    'Why do they want my help in particular?',
+    'What matters more to them than money?'
+  ],
+  Knowledge:[
+    'What did they recognize when I showed them this?',
+    'What are they only pretending to understand?',
+    'Which detail caught them by surprise?'
+  ],
+  Loyalties:[
+    'Whose interests are they putting first?',
+    'Who do they feel indebted to?',
+    'Whose approval are they looking for?'
+  ],
+  Fears:[
+    'What are they afraid will happen next?',
+    'Who in this room makes them uneasy?',
+    'What do they stand to lose if I walk away?'
+  ],
+  'First impressions':[
+    'What do they make of me so far?',
+    'What made them lower their guard?',
+    'What would convince them I’m on their side?'
+  ]
+};
+const senseTopics=Object.keys(senseIdeas);
+let resumeSenseResult=null, sensePageTopic=senseTopics[0];
+function ideaPanel(id,topic=senseTopics[0]){
+  const next=senseTopics[(senseTopics.indexOf(topic)+1)%senseTopics.length];
+  const pending=senseRecords().filter(r=>r.personId===id && !r.finding);
+  return `<section class="sense-ideas" data-topic="${esc(topic)}">
+    <div class="flex-spread"><strong>${esc(topic)}</strong>
+      <button class="btn tiny" data-action="sense-more" data-id="${esc(id)}" data-topic="${esc(next)}">${ico('refresh')} More ideas</button></div>
+    <small class="muted">Tap to answer · + saves for later</small>
+    ${senseIdeas[topic].map((question,i)=>{
+      const saved=pending.some(r=>r.question===question);
+      const attrs=`data-id="${esc(id)}" data-topic="${esc(topic)}" data-index="${i}"`;
+      return `<div class="sense-idea">
+        <button type="button" data-action="sense-ask" ${attrs}>${esc(question)}</button>
+        <button type="button" class="icon-btn" data-action="sense-keep" ${attrs} aria-label="${saved?'Already saved':'Save for later'} · ${esc(question)}" ${saved?'disabled':''}>${ico(saved?'check-circle':'plus')}</button>
+      </div>`;
+    }).join('')}
+  </section>`;
+}
+function useSenseIdea(button,mode,popup){
+  const {id,topic,index}=button.dataset;
+  if(!Object.hasOwn(senseIdeas,topic) || (id && lookupWorld(id)?.type!=='Person')) return;
+  if(resumeSenseResult) resumeSenseResult.topic=topic;
+  if(mode==='more'){
+    if(!popup) sensePageTopic=topic;
+    button.closest('.sense-ideas').outerHTML=ideaPanel(id,topic);
+    return;
+  }
+  const question=senseIdeas[topic][Number(index)];
+  if(!question) return;
+  const pending=senseRecords().find(r=>r.personId===id && !r.finding && r.question===question);
+  if(mode==='ask') return senseEditor(id,'answer',pending || {question},popup);
+  if(!id) return senseEditor('','question',null,false,question);
+  if(pending) return;
+  storeSense(id,null,'question',question);
+  save();
+  render();
+  if(popup && resumeSenseResult) resumeSenseResult();
+  else if(popup){
+    button.disabled=true;
+    button.innerHTML=ico('check-circle');
+    button.setAttribute?.('aria-label','Already saved · '+question);
+    const list=document.querySelector('#modal .sense-saved');
+    if(list) list.innerHTML=senseLists([lookupWorld(id)],id);
+  }
+  toast('Question saved');
+}
+
 function senseResults(people=sensePeople()){
   const person=people.find(p=>p.id===senseFilter);
-  return (person?senseActions(person):'')+senseLists(people,senseFilter,senseSearch);
+  return (person?senseActions(person):'')+(senseSearch.trim()?'':ideaPanel(senseFilter,sensePageTopic))+senseLists(people,senseFilter,senseSearch);
 }
 function senseButton(action,id,label,icon='',style='btn'){
   return `<button type="button" class="${style}" data-action="sense-${action}" data-id="${esc(id)}" aria-label="${esc(label)}">${icon?ico(icon):''}${style==='icon-btn'?'':esc(label)}</button>`;
@@ -2533,9 +2631,9 @@ function senseActions(person){
     ${senseButton('roll',person.id,'Sense Motive','dice','btn primary')}</div>`;
 }
 function senseProfile(p){
-  modal(p.name,`<div class="block-stack">${senseActions(p)}${senseLists([p],p.id)}</div>`);
+  modal(p.name,`<div class="block-stack">${senseActions(p)}${ideaPanel(p.id)}<div class="block-stack sense-saved">${senseLists([p],p.id)}</div></div>`);
 }
-function senseEditor(personId,mode,record,popup){
+function senseEditor(personId,mode,record,popup,prefill=''){
   const question=mode==='question' || mode==='revise' || (mode==='edit' && !record.finding);
   const field=question?'question':'finding';
   const p=personId && lookupWorld(personId);
@@ -2545,21 +2643,23 @@ function senseEditor(personId,mode,record,popup){
   mentionRefs=new Map((record?.refs || []).map(ref=>[ref.label,ref.id]));
   modal(title,`<form class="group-list" id="sense-form" data-id="${esc(record?.id || '')}" data-field="${field}" data-popup="${popup}">
     ${p?`<strong>${esc(p.name)}</strong><input type="hidden" name="personId" value="${esc(p.id)}">`:senseSelect(sensePeople(),'')}
+    ${mode==='answer' && !record.id?`<input type="hidden" name="prompt" value="${esc(record.question)}">`:''}
     ${!question && record?.question?`<div class="muted">${esc(record.question)}</div>`:''}
-    <textarea id="sense-body" name="body" required maxlength="4000" aria-label="${field}" placeholder="${question?'What do you want to know?':'What did you learn?'}">${esc(record?.[field] || '')}</textarea>
+    <textarea id="sense-body" name="body" required maxlength="4000" aria-label="${field}" placeholder="${question?'What do you want to know?':'What did you learn?'}">${esc(record?.[field] || prefill)}</textarea>
     <div id="mentions" role="listbox" aria-label="Connections" hidden></div>
     <small class="muted">Type @ to link a person, entry or note.</small>
     <div class="modal-actions">
       ${record && mode!=='answer' && mode!=='revise'?senseButton('delete',record.id,'Delete','','btn danger'):''}
       ${senseButton('cancel',popup?personId:'','Cancel')}
       <button class="btn primary" type="submit">Save</button>
-    </div></form>`);
+    </div></form>`,'sense-editor');
   if(p) document.getElementById('sense-body').focus?.();
 }
 function finishSense(personId,popup){
   save();
   render();
-  if(popup) senseProfile(lookupWorld(personId));
+  if(popup && resumeSenseResult) resumeSenseResult();
+  else if(popup) senseProfile(lookupWorld(personId));
   else closeModal();
 }
 function saveSense(form){
@@ -2568,15 +2668,22 @@ function saveSense(form){
   const data=new FormData(form), personId=data.get('personId');
   const body=String(data.get('body') || '').trim().slice(0,4000);
   if(!body || lookupWorld(personId)?.type!=='Person') return toast('Choose a person and enter some text.');
-  const records=senseRecords(), old=records.find(r=>r.id===id);
+  const prompt=String(data.get('prompt') || '').slice(0,4000);
+  const question=field==='question'?body:prompt;
+  const old=id ? senseRecords().find(r=>r.id===id) :
+    question ? senseRecords().find(r=>r.personId===personId && !r.finding && r.question===question) : null;
   if(id && (!old || old.personId!==personId)) return;
+  storeSense(personId,old,field,body,prompt);
+  finishSense(personId,popup==='true');
+}
+function storeSense(personId,old,field,body,prompt=''){
+  const records=senseRecords(), id=old?.id;
   let key=id || uid();
   while(!id && records.some(r=>r.id===key)) key+='-1';
-  const record={id:key,personId,question:'',finding:'',...old,[field]:body};
+  const record={id:key,personId,question:prompt,finding:'',...old,[field]:body};
   record.refs=readMentions(record.question+'\n'+record.finding,'sense-'+key);
   record.links=record.refs.map(ref=>ref.id);
-  c.inquiries=[record,...records.filter(r=>r.id!==key)];
-  finishSense(personId,popup==='true');
+  current().inquiries=[record,...records.filter(r=>r.id!==key)];
 }
 
 // Each tale is something Vykk can say, never a campaign fact or inventory item.
@@ -2623,6 +2730,7 @@ function artisticSamples(){
 function showSample(p,objective='',previous=''){
   const pool=(Object.hasOwn(sampleTales,objective)?sampleTales[objective]:Object.values(sampleTales).flat()).filter(t=>t[0]!==previous);
   const [name,body,story,opening]=pool[Math.floor(Math.random()*pool.length)];
+  const topic=objective || Object.keys(sampleTales).find(key=>sampleTales[key].some(t=>t[0]===name));
   const uses=artisticSamples().reduce((sum,i)=>sum+i.uses,0);
   const pc=playerLinks(p.id).length>0;
   modal('Artistic sample',`<div class="block-stack">
@@ -2632,18 +2740,18 @@ function showSample(p,objective='',previous=''){
       <small class="muted">Vykk’s tale</small><p>“${esc(story)}”</p><strong>“${esc(opening)}”</strong></section>
     <div class="small muted">${pc?'Sample advantage applies only to NPCs.':uses?`Share with this NPC to roll with advantage. Costs 1 use · ${uses} left.`:'No uses left. Add or replenish Artistic samples in Equipment.'}</div>
     <div class="sense-actions"><button class="btn" data-action="sense-sample" data-id="${esc(p.id)}" data-previous="${esc(name)}" data-objective="${esc(objective)}">${ico('refresh')} Regenerate</button>
-      ${pc || !uses?senseButton('roll',p.id,'Sense Motive','dice','btn primary'):senseRollButton(p.id,true)}</div>
+      ${pc || !uses?senseButton('roll',p.id,'Sense Motive','dice','btn primary'):senseRollButton(p.id,true,topic)}</div>
   </div>`);
 }
-function senseRollButton(id,sample){
-  return `<form id="sense-roll-form" data-id="${esc(id)}" data-sample="${sample}">
+function senseRollButton(id,sample,topic=''){
+  return `<form id="sense-roll-form" data-id="${esc(id)}" data-sample="${sample}" data-topic="${esc(topic)}">
     ${sample?'':rollModifierSelect('name="extra"','normal')}
     <button type="submit" class="btn primary btn-wide" data-roll-charge>${ico('dice')} ${sample?'Roll with ADV':'Roll +WIS'}</button></form>`;
 }
 function openSenseRoll(p){
   modal('Sense Motive',`<div class="block-stack"><strong>${esc(p.name)}</strong>
     ${senseRollButton(p.id,false)}
-    ${senseLists([p],p.id)}
+    ${ideaPanel(p.id)}<div class="block-stack sense-saved">${senseLists([p],p.id)}</div>
   </div>`);
 }
 function rollSense(form){
@@ -2671,17 +2779,23 @@ function rollSense(form){
   const struggle=currentStruggle(c);
   const extra=!struggle?.resolved && ['struggle-untrusting','struggle-disillusioned'].includes(struggle?.id);
   const count=(result.total>=10?2:result.total>=7?1:0)+Number(extra);
-  revealRoll(form,moveDice(result),()=>{
+  function showResult(){
     const questions=senseRecords().filter(r=>r.personId===p.id && !r.finding);
     modal('Sense Motive',`<div class="block-stack">
       <strong>${esc(p.name)}</strong>
       ${diceResultPanel('sense-result',diceResultContent(result,referenceRollCaption(spec),spec))}
       <div class="group-list"><strong>${count} question${count===1?'':'s'}${extra?' · +1 from '+esc(referenceById.get(struggle.id).name):''}</strong>
         ${sample?'<small class="muted">1 Artistic sample used</small>':''}
-        <div class="reference-body">${moveOutcome(entry,result.total)}</div></div>
+        <details ${result.total<7?'open':''}><summary>Move details</summary><div class="reference-body">${moveOutcome(entry,result.total)}</div></details></div>
+      ${count?ideaPanel(p.id,showResult.topic):''}
       ${senseButton('finding',p.id,'Record finding','plus','btn primary')}
       ${questions.length?`<div class="group-list"><strong>Prepared questions</strong>${questions.map(senseRow).join('')}</div>`:''}
-    </div>`);
+    </div>`,'sense-result');
+  }
+  showResult.topic=Object.hasOwn(senseIdeas,form.dataset.topic)?form.dataset.topic:senseTopics[0];
+  revealRoll(form,moveDice(result),()=>{
+    resumeSenseResult=showResult;
+    showResult();
   });
 }
 function senseAction(a){
@@ -2689,6 +2803,8 @@ function senseAction(a){
   const {action,id}=a.dataset, mode=action.slice(6);
   const row=senseRecords().find(r=>r.id===id);
   const popup=Boolean(a.closest?.('#modal'));
+  if(['ask','keep','more'].includes(mode)) return useSenseIdea(a,mode,popup);
+  if(mode==='cancel' && resumeSenseResult) return resumeSenseResult();
   if(['answer','edit','revise'].includes(mode)){
     if(row) senseEditor(row.personId,mode,row,popup);
     return;
@@ -4520,6 +4636,7 @@ ${infoCard('Export & restore',`<div class="alert info" style="margin-bottom:17px
   </div></div><div class="group-item"><span>Storage</span>${pill(volatile?'Needs backup':'Local browser','accent')}</div></div><p class="footnote" style="margin-top:13px">Built from your DW2 Beta v3 Character Keeper export. Game rules by Helena Real and Spencer Moore. This is an unofficial character tool. Spell examples are proposals requiring GM approval. For offline phone installation, use the hosted PWA version over HTTPS; a downloaded local HTML file may have different browser storage behavior.</p>`)}
 </div></div>`;}
 function modal(title, content, view = '') {
+  if(view!=='sense-editor' && view!=='sense-result') resumeSenseResult=null;
   const dialog = document.getElementById('modal');
   dialog.dataset.view = view;
   document.getElementById('modal-roll-open').hidden = true;
@@ -4543,6 +4660,7 @@ function showModalRollButton(action, id, label) {
 }
 
 function closeModal() {
+  resumeSenseResult=null;
   cancelPress();
   graphLayout=null;graphCamera=null;graphTrail=[];
   mentionState=null;
