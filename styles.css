@@ -1421,3 +1421,20 @@ button[data-roll-charge][data-beat] {
 #wing-form details .input-wrap {margin:10px 0}
 #wing-form .wing-list .wing-second {display:none}
 #wing-form .wing-list:has(input[value="Broker"]:checked) .wing-second {display:grid}
+
+#screen .wing-dashboard {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:760px;margin:auto;overflow-wrap:anywhere}
+#screen .wing-dashboard > .card {margin:0}
+.wing-dashboard p,.wing-list p {margin:0 0 10px}
+.wing-callout {padding:12px 14px;border-left:3px solid var(--accent);background:var(--surface-2);border-radius:4px 12px 12px 4px;overflow-wrap:anywhere}
+.wing-callout strong,.wing-row b {color:var(--accent)}
+.wing-callout div,.wing-row small {margin-top:4px}
+.wing-row b {display:block}
+.wing-effect {padding:12px 0;border-bottom:1px solid var(--line)}
+.wing-effect:last-child {border:0;padding-bottom:0}
+.wing-effect .flex-spread {gap:8px;margin-bottom:6px}
+.wing-effect strong {color:var(--accent)}
+.wing-effect .btn {flex:none;padding:6px 10px;font-size:12px;min-height:40px}
+.wing-effect .btn[aria-pressed=true] {color:var(--accent);border-color:var(--accent)}
+.wing-effect small {color:var(--muted);font-size:13px}
+.wing-order {width:100%;margin:10px 0}
+.wing-callout small {display:block;color:var(--muted);margin-top:6px}

@@ -743,6 +743,7 @@ ${infoCard('Experience & level',`<div class="flex-spread"><div><div class="field
 }
 function schoolBlock(s,c){const owned=bonusSchools(c).includes(s.id),active=allPrepared(c).includes(s.id),checked=c.prepared.includes(s.id),forgotten=c.forgotten.includes(s.id),availability=owned?'Path bonus':checked?'Prepared':'Not prepared';const ext=PATHS.find(p=>p.school===s.id&&hasPath(c,p.id));return `<div class="group-item"><label class="school-card ${active?'active':''} ${owned?'disabled':''}" style="flex:1"><input hidden type="checkbox" data-school="${s.id}" ${checked||owned?'checked':''} ${owned?'disabled':''}/><div class="school-check">✓</div><div><div class="school-name">${s.id} ${owned?pill('Path bonus','accent'):''}</div><div class="school-desc">Substance: ${esc(s.sub)}</div><div class="school-verbs">Verbs: ${esc([...s.verbs,...(ext?.extra||[])].join(' · '))}</div>${forgotten?'<div class="school-lock">Forgotten until Make Camp</div>':''}</div></label>${forgotten?`<button class="btn tiny" data-action="remember" data-school="${s.id}">Restore</button>`:active?`<button class="btn tiny" data-action="forget" data-school="${s.id}">Forget</button>`:pill(availability)}</div>`}
 const workspaceSections = {
+  stronghold:[['play','Actions'],['team','Followers'],['growth','Growth']],
   ledger:[['people','People'],['debts','Debts'],['bookmarks','Bookmarks']],
   encyclopedia: [['world','World'],['maps','Maps'],['notes','Notes']],
   magic: [['spells', 'Spells'], ['schools', 'Schools']],
@@ -750,10 +751,10 @@ const workspaceSections = {
   notes: [['relationships', 'Relationships'], ['struggle', 'Struggle']],
   equipment: [['inventory', 'Inventory'], ['treasure', 'Treasure Track']],
 };
-const selectedSection = {ledger:'debts',encyclopedia:'world', magic: 'spells', play: 'roll', notes: 'relationships', equipment: 'inventory'};
+const selectedSection = {stronghold:'play',ledger:'debts',encyclopedia:'world', magic: 'spells', play: 'roll', notes: 'relationships', equipment: 'inventory'};
 
 function workspaceNav(page) {
-  const style = {ledger:'journal-nav', encyclopedia:'journal-nav', notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
+  const style = {stronghold:'journal-nav',ledger:'journal-nav', encyclopedia:'journal-nav', notes: 'journal-nav', play: 'play-nav', equipment: 'equipment-nav'}[page] || 'mobile-workspace';
   return `<nav class="workspace-nav ${style}" aria-label="${pageTitles[page]} sections" data-workspace-nav>
     ${workspaceSections[page].map(([id, label]) => `<button type="button" data-action="workspace-section"
       data-section="${id}" aria-pressed="${selectedSection[page] === id}">${label}</button>`).join('')}
@@ -2361,6 +2362,7 @@ function createCharacter(data) {
 }
 
 function resetCharacterTools() {
+  selectedSection.stronghold='play';
   ledgerQuery=ledgerFilters.Organization=ledgerFilters.Place=''; selectedSection.ledger='debts';
   const c = currentCharacter();
   toolOwner = c.id + ':' + c.className;
@@ -2407,12 +2409,12 @@ const wingGuide = new Map([
     intro:'Protect a place or escort travelers with a trained company.',
     pick:'company', detail:'Who or what do you defend?',
     options:[
-      ['Shield guard','Hold a narrow approach until everyone behind the line gets to cover.'],
-      ['Road wardens','Guide a group past ordinary bandits or collect wounded travelers at a meeting point.'],
-      ['River watch','Use a hidden landing to ferry people or a load of supplies across contested water.']],
+      ['Shield guard','Your guards hold a gate or pass, even against a stronger force, until everyone behind them reaches cover.'],
+      ['Road wardens','Your riders escort a group past ordinary bandits or pick up wounded explorers at a meeting point.'],
+      ['River watch','Your boat crew uses a hidden landing to ferry people or one load of supplies across contested water.']],
     roles:['Leads the company and calls retreats','Patrols and reports threats','Stocks the armory and siege supplies'],
     home:['Muster','Keep your company on watch or send it on one mission within reach. Give a retreat condition. While away, they leave their usual post exposed. A staffed watch can spot an assault and close the gates.'],
-    field:['Rally','Describe a practiced rescue drill. Give a PC advantage on Defy Danger to get someone else to safety.'],
+    field:['Rally','Describe a practiced rescue drill. Give a player character advantage on Defy Danger to get someone else to safety.'],
     local:'Farmers signal approaching armed groups with fires. Shelter them when they signal or lose their help until you make amends.',
     attack:['Countercharge','Use a ready crew to reclaim a doorway until everyone gets through.'],
     upgrades:[['Second watch','Keep the gates staffed when your company leaves.'],['Relief column','Bring another group back on the return trip once per expedition.']]
@@ -2485,13 +2487,61 @@ const leaderPerks=new Map([
   ['Rogue','On 7+ using Sneak Past on a guard, bring a willing ally along. Both face any complication.'],
   ['Wizard','On 7+ using Spout Lore about magic, get another answer on the same topic without rolling.']
 ]);
+// Examples are prompts for the table. Only an explicitly saved order goes into the roster.
+const wingPlay = new Map([
+  ['Keep',{
+    compare:'Send guards to hold a passage, escort travelers or ferry supplies.',
+    away:'Give advantage to a rescue using a drill you practiced.',
+    pick:'You command one company. Pick the job it can reliably do when you use Muster. Sending it out leaves its usual post unguarded.',
+    hint:'A road, settlement or group under your protection',
+    examples:['Hold the bridge until the villagers cross. Fall back if flanked.','Collect the wounded at the crossroads. Turn back if the road is blocked.','Ferry the supplies at dusk. Abort if the landing is watched.'],
+
+  }],
+  ['Temple',{
+    compare:'Ask the faithful for help or spend Favor to receive a truthful omen.',
+    away:'Give advantage to someone acting on your vow.',
+    pick:'Choose one patron from the six gods. The vow tells you how to earn Favor and when you can help with a roll. Your patron’s domain limits what you can ask about.',
+    hint:'A specific way you plan to keep this vow',
+    examples:['Find passage for stranded travelers. Ask me before promising more than one fare.','Check the village forge. Stop if the roof looks unsafe.','Offer shelter to threatened strangers. Report threats instead of pursuing them.','Prepare winter rations. Report before the last reserve is opened.','Arrange a bedside vigil. Leave if the patient asks for privacy.','Gather testimony. Stop if a witness is threatened.'],
+  }],
+  ['Mage’s Tower',{
+    compare:'Test a specimen for one fact and work toward a ritual.',
+    away:'Gain advantage when investigating a pattern in your notes.',
+    pick:'Choose a first research project. The effect below happens only after you find a power source and meet the GM’s ritual requirements. An experiment gives you information, not the finished ritual.',
+    hint:'A question your next experiment could answer',
+    examples:['Check old accounts of threshold wards. Do not test a live ward.','Find records of the missing traveler. Stay inside the archives.','Catalogue relics that preserve sound. Do not activate them.','Check the specimen seals. Report any change without opening them.'],
+  }],
+  ['Establishment',{
+    compare:'Use a contact to arrange a service. Earn Credit to pay for help or repairs.',
+    away:'Gain advantage on Pull Strings within your network.',
+    pick:'Pick the network you can call on. You start with one contact who owes you a favor. Choose the services you want access to most often.',
+    hint:'Name someone in this trade who owes you a favor',
+    examples:['Find a buyer for the relic. Do not agree to a sale.','Check the next convoy’s route. Do not pay a deposit.','Ask returning crews about the missing party. Do not send a search party.'],
+  }]
+]);
+function wingExample(w){
+  const index=wingGuide.get(w.type)?.options.findIndex(([name])=>name===w.specialty);
+  return wingPlay.get(w.type)?.examples[index] || 'Keep watch. Report danger without pursuing it.';
+}
+function wingOrders(){
+  const w=wingData();
+  modal('Give your team an order',`<form class="wing-list" id="wing-form" data-mode="orders">
+    <p>Before you leave, give the team one task and a reason to stop. Your lieutenant reports back when you return.</p>
+    <label class="input-wrap"><span class="field-label">Order and stopping point</span><textarea class="input" name="orders" rows="4" maxlength="300">${esc(w.orders||wingExample(w))}</textarea></label>
+    <small class="muted">${w.orders?'Clear the text and save to end this order.':'This is an editable example. Save it only if it fits your game.'} Resolve the outcome with the GM.</small>
+    <button class="btn primary" type="submit">Save order</button></form>`);
+}
+
 function wingChoice(action,type,title,body,value,selected){
-  return `<button type="button" class="wing-row" data-action="${action}" data-type="${esc(type)}" data-value="${esc(value)}" aria-pressed="${selected}">
-    <span class="wing-badge">${ico(selected?'check':'castle')}</span><span><strong>${esc(title)}</strong><small>${esc(body)}</small></span>${ico('chevron')}</button>`;
+  const guide=wingPlay.get(type);
+  const effect=action==='wing-type'?`<small><b>At home</b> ${guide.compare}</small><small><b>On a trip</b> ${guide.away}</small>`:`<small>${esc(body)}</small>`;
+  return `<button type="button" class="wing-row"  data-action="${action}" data-type="${esc(type)}" data-value="${esc(value)}" aria-pressed="${selected}">
+    <span class="wing-badge">${ico(selected?'check':'castle')}</span><span><strong>${esc(title)}</strong>${effect}</span>${ico('chevron')}</button>`;
 }
 function chooseWing(){
   const w=wingData();
-  modal('Choose a wing',`<div class="wing-list"><small class="muted">1 of 3 · Any class can lead any wing. Level 1 is free.</small>
+  modal('Choose a wing',`<div class="wing-list"><small class="muted">1 of 3 · Choose what you want to do</small>
+    <p>Any class can lead any wing. Pick one home action and a separate benefit you can use once per expedition. Your class benefit stays the same.</p>
     ${[...wingGuide].map(([type,g])=>wingChoice('wing-type',type,type,g.intro,type,w.type===type)).join('')}</div>`);
 }
 function wingOptions(type,w){
@@ -2503,8 +2553,10 @@ function chooseSpecialty(type){
   const w=wingData(), g=wingGuide.get(type);
   if(!g) return;
   modal('Choose your '+g.pick,`<div class="wing-list"><small class="muted">2 of 3 · ${type}</small>
+    <p>${wingPlay.get(type).pick}</p>
+    <div class="wing-callout"><strong>At home · ${g.home[0]}</strong><small>Once per safe Downtime, before leaving or on return</small><div>${g.home[1]}</div>${g.rules?`<div>${g.rules}</div>`:''}</div>
     ${wingOptions(type,w).map(([name,text],i)=>wingChoice('wing-pick',type,name,text,i,w.type===type && name===w.specialty)).join('')}
-    <details><summary>${g.home[0]} · How it works</summary>${g.home[1]} ${g.rules||''}</details>
+    <p><strong>With any choice · ${g.field[0]}</strong><br>${g.field[1]} Once per expedition.</p>
     <button class="btn" data-action="wing-edit">Change wing type</button></div>`);
 }
 const wingInput=(label,key,value,attrs='')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" name="${key}" maxlength="100" value="${esc(value)}" ${attrs}></label>`;
@@ -2519,19 +2571,23 @@ function wingSetup(type,index){
     ${g.upgrades.map(([key,text])=>`<label class="wing-option"><input type="radio" name="upgrade" value="${key}" ${same && w.upgrade===key?'checked':''} required><span><strong>${key}</strong><small>${text}</small></span></label>`).join('')}
     ${type==='Establishment'?`<label class="input-wrap wing-second"><span class="field-label">Second trade</span><select name="second">${g.options.filter(([t])=>t!==specialty).map(([t])=>`<option ${w.second===t?'selected':''}>${t}</option>`).join('')}</select></label>
       ${wingInput('Second contact or contract partner','partner',w.partner)}`:''}</fieldset>`:'';
-  modal('Finish your wing',`<form id="wing-form" class="wing-list" data-mode="setup" data-type="${esc(type)}" data-index="${index}">
-    <small class="muted">3 of 3 · ${type}</small><strong>${esc(specialty)}</strong><div class="muted">${esc(desc)}</div>
-    ${wingInput('Wing name','name',w.name,'placeholder="'+type+'"')}
-    ${wingInput(g.detail,'detail',same?w.detail:'','placeholder="Decide later"')}
+  modal(starter?'Meet your team':'Wing settings',`<form id="wing-form" class="wing-list" data-mode="setup" data-type="${esc(type)}" data-index="${index}">
+    <small class="muted">${starter?'3 of 3 · ':''}${type}</small>
+    <div class="wing-callout"><strong>${esc(specialty)}</strong><div>${esc(desc)}</div>
+      <small>Example order for your team</small><div>“${esc(wingExample({type,specialty}))}”</div></div>
+    <p>${starter?'You can save the suggested team now. Names and plans can change later.':'Edit your plans here. To change your specialty, use Change choice below.'}</p>
+    ${wingInput('Wing name (optional)','name',w.name,'placeholder="'+type+'"')}
+    ${wingInput(g.detail,'detail',same?w.detail:'','placeholder="Optional"')}
+    <small class="muted">${wingPlay.get(type).hint}. This guides your story and gives no extra bonus.</small>
     ${upgrade}
     ${starter?`<fieldset class="wing-list"><legend>Starting team</legend>
-      <small class="muted">Suggested names. Rename them or clear a name to leave a slot open. Pick a lieutenant to lead while you’re away.</small>
+      <small class="muted">These three people run your wing while you travel. Each has a job. One also leads the team and reports back. Clear a name to leave a slot open.</small>
       ${roles.map((role,i)=>`<div>${wingInput(role,'starter'+i,['Mara','Oren','Tavi'][i])}<small class="muted">${g.roles[i]}</small></div>`).join('')}
       <label class="input-wrap"><span class="field-label">Lieutenant</span><select name="lead">${roles.map((role,i)=>`<option value="${i}">${role}</option>`).join('')}</select></label></fieldset>`:'<small class="muted">Your roster stays unchanged. Edit followers on the Stronghold page.</small>'}
     <details><summary>Community, orders and plans</summary>
       <p class="muted">${g.local}</p>
       ${wingInput('Communities · add one at levels 3 and 5','community',w.community)}
-      ${wingInput('Standing order and when to stop','orders',w.orders)}
+      <label class="input-wrap"><span class="field-label">Standing order and when to stop</span><textarea class="input" name="orders" maxlength="300" rows="3">${esc(w.orders)}</textarea></label>
       <label class="input-wrap"><span class="field-label">Improvements, ambitions and agreements</span><textarea class="input" name="notes" rows="4" maxlength="4000">${esc(w.notes)}</textarea></label></details>
     <details><summary>Shared defense and priorities</summary>
       <p class="muted">Agree on one free defense together. It works while you’re away. This records your own copy.</p>
@@ -2564,6 +2620,7 @@ function finishWing(w,form,read){
     w.leader ||= w.followers[0]?.id;
   }
   const second=read('second');
+  selectedSection.stronghold='play';
   saveWing({...w,type,specialty:choice[0],name:read('name'),detail:read('detail'),
     defense:read('defense'),operator:read('operator'),priority:read('priority'),
     community:read('community'),orders:read('orders'),notes:read('notes'),upgrade,
@@ -2573,22 +2630,25 @@ function finishWing(w,form,read){
 }
 function wingBenefits(w,g){
   const perk=leaderPerks.get(current().className);
-  const benefit=(title,description)=>`<details><summary>${esc(title)}</summary><p>${esc(description)}</p></details>`;
+  const benefit=(title,description,key,timing)=>`<section class="wing-effect">
+    <div class="flex-spread"><strong>${esc(title)}</strong>${key?`<button class="btn" data-action="wing-spent" data-key="${key}" aria-pressed="${!!w.spent?.[key]}">${w.spent?.[key]?'Used · Reset':'Mark used'}</button>`:''}</div>
+    <p>${esc(description)}</p>${timing?`<small>${esc(timing)}</small>`:''}</section>`;
   const improvement=w.level>=3 && g.upgrades.find(([name])=>name===w.upgrade);
   const second=improvement && w.upgrade==='Broker' && g.options.find(([name])=>name===w.second);
   const cap=g.resource==='Favor'?2:w.level;
-  return infoCard('Using your wing',`<div class="wing-help">
+  return infoCard('What you can do',`<div class="wing-help">
+    <small class="muted">Tell the GM what you do, resolve it together, then mark it used. Reset each ability when it refreshes. Track costs separately.</small>
     ${g.resource?`<div class="wing-meter"><strong>${g.resource} · ${Number(w.resource)||0} / ${cap}</strong>
     ${[-1,1].map(delta=>`<button class="icon-btn" aria-label="${delta>0?'Add':'Remove'} 1 ${g.resource}" data-action="wing-resource" data-delta="${delta}">${ico(delta>0?'plus':'minus')}</button>`).join('')}</div>`:''}
-    ${benefit('At home · '+g.home[0],[g.home[1],g.rules,'Use once before leaving or after returning. Refresh after safe Downtime at home.'].filter(Boolean).join(' '))}
-    ${benefit('In the field · '+g.field[0],g.field[1]+' Once per expedition. Explain before rolling. Only one wing can help. For advantage roll 3d6 and keep the best two.')}
-    ${perk?benefit(current().className+' · Leadership',perk+' Start with one use. Restore it after a full month of safe Downtime at home. Uses never stack.') : ''}
+    ${benefit('At home · '+g.home[0],g.home[1],'home','Once before leaving OR on return. Refresh after safe Downtime at home.')}
+    ${g.rules?`<p class="wing-callout">${g.rules}</p>`:''}
+    ${benefit('On a trip · '+g.field[0],g.field[1],'field','Once per expedition, before rolling. One wing per roll. Advantage means roll 3d6 and keep the best two.')}
+    ${perk?benefit(current().className+' · Leadership',perk,'class','Your class gives you one use regardless of wing. Refresh only after a safe month at home.') : ''}
     ${benefit('Community · '+(w.community || 'Choose a nearby community'),g.local+' At levels 3 and 5 add a community you helped within reach.')}
-    ${benefit('Under attack · '+g.attack[0],g.attack[1]+' Once per attack when you are present. No roll needed.')}
+    ${benefit('Under attack · '+g.attack[0],g.attack[1],'attack','Once per attack when you are present. No roll needed.')}
     ${wingDefenses.has(w.defense)?benefit('Defense · '+w.defense,[wingDefenses.get(w.defense),w.operator?'Operated by '+w.operator+'.':'','Add another defense during safe Downtime with a project and 2 shared Treasure, or a deed agreed with the GM.'].filter(Boolean).join(' ')):''}
     ${w.priority?benefit('Save first',w.priority):''}
     ${improvement?benefit('Improvement · '+w.upgrade,[improvement[1],second?second.join(' · '):'',w.partner].filter(Boolean).join(' ')):''}
-    ${benefit('Advancement and downtime','At home, meet the next goal and pay the listed Treasure. Tap a level to record it manually. Each level adds one free recruit. At level 3 pick one permanent improvement. A safe month also clears all Conditions, including locked ones, and gives you a separate political initiative. Agree on the time risk with the GM first.')}
   </div>`);
 }
 
@@ -2630,38 +2690,58 @@ function wingScene(level,type){
 }
 function renderStronghold(){
   const w=wingData(), n=w.level, next=wingStages[n], count=w.followers.length;
-  if(!w.type && !count && n===1) return `<section class="card wing-home wing-welcome">
-    ${wingScene(n,'')}<h2>Choose your wing</h2>
-    <p class="muted">Start at Level 1 for free. Choose a specialty and name your first three followers.</p>
-    <button class="btn primary" data-action="wing-edit">Set up wing ${ico('chevron')}</button>
-    </section>`;
   const g=wingGuide.get(w.type);
+  if(!g && !count) return `<section class="card wing-home wing-welcome">
+    ${wingScene(n,'')}<h2>Your part of the stronghold</h2>
+    <p>Your party shares a home outside the Harrow. You run one part of it, called a wing. Anyone in the party can benefit from it.</p>
+    <p>Start at Level 1 for free. Pick what you can do at home and on expeditions, then put three followers in charge while you travel.</p>
+    <button class="btn primary" data-action="wing-edit">Set up wing ${ico('chevron')}</button></section>`;
   const selected=g?.options.find(([name])=>name===w.specialty);
-  const roster=w.followers.map(f=>`<button class="wing-row" data-action="wing-recruit" data-id="${esc(f.id)}">
-    <span class="wing-badge">${w.leader===f.id?'<span aria-label="Lieutenant">★</span>':ico('user')}</span>
-    <span><strong>${esc(f.name)}</strong><small>${esc([w.leader===f.id?'Lieutenant':'',f.role,f.order].filter(Boolean).join(' · '))}</small></span>${ico('chevron')}</button>`).join('');
-  return `<div class="wing-layout">
-    <section class="card wing-home">
-      ${wingScene(n,w.type)}
-      <div class="card-title"><div><small>${esc(w.type || 'My wing')} · Preview</small><h2>${esc(w.name || w.type || 'Choose your wing')}</h2></div>
-      <button class="${w.type?'icon-btn':'btn'}" aria-label="Edit wing" data-action="${g?'wing-config':'wing-edit'}">${ico('edit')}${w.type?'':'Set up'}</button></div>
-      ${w.specialty?`<div class="wing-specialty">${esc(w.specialty)}</div>`:''}
-      ${selected?`<p class="muted">${esc(selected[1])}</p>`:''}
-      ${w.detail?`<strong>${esc(g?.detail)}</strong><p>${esc(w.detail)}</p>`:''}
-      ${g && n>=3 && !w.upgrade?'<button class="btn wing-upgrade" data-action="wing-config">Choose level 3 improvement</button>':''}
-      <div class="flex-spread"><strong>Level ${n}</strong><span class="muted">${wingStages[n-1][0]}</span></div>
+  const section=selectedSection.stronghold;
+  const header=`<section class="card wing-home">
+    ${section==='play'?wingScene(n,w.type):''}
+    <div class="card-title"><div><small>${esc(w.type || 'My wing')} · Level ${n} · ${wingStages[n-1][0]}</small><h2>${esc(w.name || w.specialty || w.type || 'Choose a wing')}</h2></div>
+    <button class="icon-btn" aria-label="Edit wing" data-action="${g?'wing-config':'wing-edit'}">${ico('edit')}</button></div>
+    ${section==='play'?`<p>${w.name && w.specialty?`<strong>${esc(w.specialty)}</strong> · `:''}${esc(selected?.[1] || g?.intro)}</p>
+      ${w.detail?`<strong>${esc(g?.detail)}</strong><p>${esc(w.detail)}</p>`:''}`:''}
+    ${g && n>=3 && !w.upgrade?'<button class="btn wing-upgrade" data-action="wing-config">Choose level 3 improvement</button>':''}
+    </section>`;
+  let content='';
+  if(section==='growth'){
+    content=infoCard('Advance your wing',`
+      <p>Reach tells you how far your team can reliably help. Meet the goal and pay at home, then tap the new level. This tracker never spends Treasure.</p>
       <div class="wing-track" role="group" aria-label="Set wing level">${wingStages.map(([reach],i)=>`<button data-action="wing-level" data-level="${i+1}" aria-label="Level ${i+1} · ${reach}" aria-pressed="${i+1===n}" class="${i+1<n?'built':''}">${i+1}</button>`).join('')}</div>
-      ${next?`<div class="wing-next"><strong>Next · ${next[0]}</strong><span>${2*n} Treasure</span></div><div class="muted">${next[1]}.</div>`:'<strong>Highest wing level reached</strong>'}
-      ${w.notes?`<div class="wing-notes">${esc(w.notes)}</div>`:''}
-    </section>
-    ${g?wingBenefits(w,g):''}
-    ${infoCard('Followers',`<div class="wing-list">
-      ${w.orders?`<strong>Orders</strong><span>${esc(w.orders)}</span>`:''}
+      ${next?`<div class="wing-next"><strong>Next · ${next[0]}</strong><span>${2*n} Treasure</span></div><p>${next[1]}. You gain a follower slot${[2,4].includes(n)?' and can add a community you helped within reach':''}.</p>`:'<strong>Highest wing level reached</strong>'}
+      <strong>Level 3 · Pick one permanent improvement</strong>
+      ${(g?.upgrades||[]).map(([name,text])=>`<p><b>${name}${w.upgrade===name?' ✓':''}</b> · ${text}</p>`).join('')}
+      ${w.notes?`<div class="wing-notes">${esc(w.notes)}</div>`:''}`)+
+      infoCard('Back at home',`<p><strong>A few safe days</strong> · Enjoy Downtime normally and refresh your home action once.</p>
+      <p><strong>A full month</strong> · Ask the GM what might change while you wait. This counts as one Downtime with normal costs and training limits. Finish any interrupted time before taking the benefits.</p>
+      <p>Clear every Condition, even locked ones, and refresh your class benefit. Promises, debts and Struggles remain.</p>
+      <p><strong>Political initiative</strong> · Each PC who stayed gets one separate request. Name the decision maker, what you offer and the change you want. A willing ally can agree. If persuasion is needed, use Pull Strings. Record the cost and next step in your plans.</p>`);
+  } else if(section==='team'){
+    const lead=w.followers.find(f=>f.id===w.leader);
+    const roles=wingTypes.get(w.type)||[];
+    const roster=w.followers.map(f=>{
+      const duty=g?.roles[roles.indexOf(f.role)];
+      return `<button class="wing-row" data-action="wing-recruit" data-id="${esc(f.id)}">
+        <span class="wing-badge">${lead===f?'<span aria-label="Lieutenant">★</span>':ico('user')}</span>
+        <span><strong>${esc(f.name)}</strong><small>${esc([lead===f?'Lieutenant':'',f.role,f.order].filter(Boolean).join(' · '))}</small>
+        ${duty?`<small>${esc(duty)}</small>`:''}</span>${ico('chevron')}</button>`;
+    }).join('');
+    content=infoCard('Before you leave',`
+      <p>${lead?`<strong>${esc(lead.name)}</strong> leads while you’re away and reports back on your return.`:'Tap a follower and mark them as lieutenant to lead while you’re away.'} Give the whole team one job and tell them when to stop.</p>
+      <div class="wing-callout"><strong>${w.orders?'Current order':'Example order'}</strong><div>${esc(w.orders || wingExample(w))}</div></div>
+      <button class="btn wing-order" data-action="wing-orders">${w.orders?'Edit order':'Give an order'}</button>
+      <p>With time, skill and supplies, routine work succeeds. If the risk exceeds your order, they stop. Ask the GM what they report when you return.</p>`)+
+      infoCard('Followers',`<div class="wing-list">
+      <div>Tap a name to change their job or assignment. Their jobs explain how they carry out your order. They give no extra actions, combat turns, bonuses or magic.</div>
       ${roster}
-      <details><summary>How followers work</summary><p>Recruit free of charge without a roll. A lieutenant leads while you’re away. Give one order and a stopping point. Followers report back if the risk is too high. Traveling or helping another wing leaves their post open. They grant no extra turns or bonuses.</p></details>
       <button class="btn" data-action="wing-recruit">${ico('plus')} Recruit follower</button>
-      ${count>n+2?'<small class="muted">Above the suggested capacity for this level.</small>':''}</div>`,pill(count+' / '+(n+2)))}
-    </div>`;
+      <div class="muted">Start with three slots. Each level adds one. Fill an open slot for free without a roll or Downtime. Followers can travel with you or help another wing if both leaders agree. Their post stays vacant until covered.</div>
+      ${count>n+2?'<small class="muted">Above the suggested capacity for this level.</small>':''}</div>`,pill(count+' / '+(n+2)));
+  } else if(g) content=wingBenefits(w,g);
+  return `<div class="journal-layout wing-dashboard">${header}${content}</div>${workspaceNav('stronghold')}`;
 }
 function wingEditor(id){
   const w=wingData(), f=w.followers.find(row=>row.id===id), roles=wingTypes.get(w.type)||[];
@@ -2671,7 +2751,8 @@ function wingEditor(id){
     ${roles.length?`<fieldset class="wing-list"><legend>Role</legend>
       ${roles.map((role,i)=>`<label class="wing-option"><input type="radio" name="job" value="${role}" ${f?.role===role?'checked':''}><span><strong>${role}</strong><small>${g.roles[i]}</small></span></label>`).join('')}</fieldset>`:''}
     ${wingInput(roles.length?'Other role (overrides selection)':'Role','role',roles.includes(f?.role)?'':f?.role)}
-    ${wingInput('Current assignment','order',f?.order)}
+    ${wingInput('Their part of the team order','order',f?.order)}
+    <small class="muted">${w.orders?'Team order · '+esc(w.orders):'Go to Followers to give the team one shared order.'}</small>
     <label class="wing-lead"><input type="checkbox" name="leader" ${f && f.id===w.leader?'checked':''}> Lieutenant · leads while you’re away</label>
     <div class="flex-spread">${f?`<button type="button" class="icon-btn" aria-label="Remove follower" data-action="wing-remove" data-id="${esc(f.id)}">${ico('delete')}</button>`:'<button type="button" class="btn" data-action="close-modal">Cancel</button>'}
     <button class="btn primary" type="submit">${f?'Save changes':'Recruit'}</button></div></form>`);
@@ -2684,8 +2765,9 @@ function saveWing(w){
 }
 function submitWing(form){
   const w=wingData(), data=new FormData(form), {mode,id}=form.dataset;
-  const read=key=>String(data.get(key)||'').trim().slice(0,key==='notes'?4000:100);
+  const read=key=>String(data.get(key)||'').trim().slice(0,key==='notes'?4000:key==='orders'?300:100);
   const name=read('name');
+  if(mode==='orders') return saveWing({...w,orders:read('orders')});
   if(mode==='setup') return finishWing(w,form,read);
   if(mode!=='follower') return;
   if(!name) return toast('Enter a follower name.');
@@ -5165,6 +5247,12 @@ case 'quick-roll':
   modal('Roll dice', `<section id="quick-roll-panel-roll">${playRollCard(true)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
+case 'wing-orders': wingOrders(); break;
+case 'wing-spent': {
+  const w=wingData(), key=a.dataset.key;
+  if(['home','field','class','attack'].includes(key)) saveWing({...w,spent:{...w.spent,[key]:!w.spent?.[key]}});
+  break;
+}
 case 'wing-edit': chooseWing(); break;
 case 'wing-type': chooseSpecialty(a.dataset.type); break;
 case 'wing-pick': wingSetup(a.dataset.type,Number(a.dataset.value)); break;

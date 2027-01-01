@@ -3689,10 +3689,13 @@ test('Stronghold preview stores individual wing progress and keeps recruits when
   app.click('wing-edit');
   assert.match(app.element('modal-content').innerHTML,/Keep.*Temple.*Mage’s Tower.*Establishment/s);
   app.submit('wing-form',{name:'The <Anchor>',notes:'Find a partner'},{mode:'setup',type:'Establishment',index:'0'});
+  app.click('workspace-section',{section:'growth'});
   app.click('wing-level',{level:'5'});
-  assert.match(app.screen(),/The &lt;Anchor&gt;.*Continental.*0 \/ 7/s);
+  app.click('workspace-section',{section:'team'});
+  assert.match(app.screen(),/Continental.*The &lt;Anchor&gt;.*0 \/ 7/s);
   const add=(name)=>app.submit('wing-form',{name,role:'Courier',leader:'on'},{mode:'follower'});
   add('Ada');add('Kit');add('Bee');add('Lev');
+  app.click('workspace-section',{section:'growth'});
   app.click('wing-level',{level:'1'});
   const saved=app.state(),w=saved.characters[0].stronghold;
   assert.equal(w.leader,w.followers[3].id);
@@ -3701,6 +3704,7 @@ test('Stronghold preview stores individual wing progress and keeps recruits when
   saved.characters.push(other);
   const next=openApp(saved);
   next.click('nav',{screen:'stronghold'});
+  next.click('workspace-section',{section:'team'});
   assert.match(next.screen(),/4 \/ 3.*Ada.*Lev.*Lieutenant.*suggested capacity/s);
   const id=w.leader;
   next.click('wing-recruit',{id});
@@ -3708,7 +3712,7 @@ test('Stronghold preview stores individual wing progress and keeps recruits when
   next.submit('wing-form',{name:'Levi',role:'Factor',order:'At home',leader:'on'},{id,mode:'follower'});
   assert.match(next.screen(),/Levi.*Factor · At home/s);
   next.click('wing-remove',{id});
-  assert.doesNotMatch(next.screen(),/Levi|Lieutenant|suggested capacity/);
+  assert.doesNotMatch(next.screen(),/Levi|suggested capacity/);
   assert.equal(next.state().characters[0].stronghold.followers.length,3);
   next.click('character-switch',{id:other.id});
   next.click('nav',{screen:'stronghold'});
@@ -3734,7 +3738,17 @@ test('Guided setup explains every specialty, assigns a starting team and keeps o
     assert.equal(w.leader,w.followers[1].id);
     assert.ok(app.screen().includes(action));
     assert.match(app.screen(),/Covered well.*Operated by Kit/s);
-    assert.match(app.screen(),/&lt;a&gt;.*Bard · Leadership.*Port.*Under attack.*3 \/ 3/s);
+    assert.match(app.screen(),/&lt;a&gt;.*Bard · Leadership.*Port.*Under attack/s);
+    app.click('wing-spent',{key:'field'});
+    assert.match(app.screen(),/Used · Reset/);
+    app.click('workspace-section',{section:'team'});
+    assert.match(app.screen(),/Example order.*3 \/ 3/s);
+    app.click('wing-orders');
+    assert.match(modal(),/stopping point/);
+    app.submit('wing-form',{orders:'Watch the dock. Retreat at dusk.'},{mode:'orders'});
+    assert.match(app.screen(),/Current order.*Watch the dock/s);
+    app.click('workspace-section',{section:'growth'});
+    assert.match(app.screen(),/Advance your wing.*permanent improvement/s);
     app.click('wing-level',{level:'3'});
     app.click('wing-config');
     assert.ok(modal().includes(upgrade));
@@ -3747,4 +3761,30 @@ test('Guided setup explains every specialty, assigns a starting team and keeps o
     }
     assert.deepEqual(app.state().characters[0].stronghold.followers,w.followers);
   }
+});
+
+test('Stronghold distinguishes example orders from saved instructions and tracks each ability independently',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'stronghold'});
+  app.click('wing-edit');
+  assert.match(app.element('modal-content').innerHTML,/At home.*On a trip/s);
+  app.click('wing-type',{type:'Keep'});
+  assert.match(app.element('modal-content').innerHTML,/Muster.*Shield guard.*Road wardens.*River watch.*Rally/s);
+  app.click('wing-pick',{type:'Keep',value:'0'});
+  assert.match(app.element('modal-content').innerHTML,/Example order.*Hold the bridge/s);
+  app.submit('wing-form',{starter0:'Mara',lead:'0'},{mode:'setup',type:'Keep',index:'0'});
+  app.click('wing-spent',{key:'field'});
+  app.click('workspace-section',{section:'team'});
+  app.click('wing-orders');
+  app.click('close-modal');
+  assert.equal(app.state().characters[0].stronghold.orders,'');
+  app.submit('wing-form',{orders:'Guard the <gate>.'},{mode:'orders'});
+  const next=openApp(app.state());
+  next.click('nav',{screen:'stronghold'});
+  assert.match(next.screen(),/data-key="home" aria-pressed="false".*data-key="field" aria-pressed="true"/s);
+  next.click('wing-spent',{key:'field'});
+  assert.doesNotMatch(next.screen(),/Used · Reset/);
+  next.click('workspace-section',{section:'team'});
+  assert.match(next.screen(),/Mara.*Current order.*Guard the &lt;gate&gt;.*calls retreats/s);
+  assert.doesNotMatch(next.screen(),/Hold the bridge/);
 });
