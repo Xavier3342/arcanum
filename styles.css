@@ -1375,3 +1375,28 @@ button[data-roll-charge][data-beat] {
 }
 
 .bookmark-groups h3 { margin: 0 0 3px; }
+
+/* Stronghold preview */
+.wing-layout {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));align-items:start;gap:16px}
+.wing-layout .card {min-width:0;overflow-wrap:anywhere}
+.wing-scene {display:block;width:100%;border-radius:12px;margin-bottom:14px}
+.wing-home .card-title > div {min-width:0}
+.wing-home .card-title button {flex:none}
+.wing-home .card-title small {color:var(--accent);font-weight:650;font-size:12px}
+.wing-home .card-title h2 {font:500 23px/1.25 var(--serif);margin-top:3px}
+.wing-specialty {margin:-5px 0 12px;color:var(--muted)}
+.wing-track {display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:9px 0 16px}
+.wing-track button {min-height:44px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);font-weight:700}
+.wing-track .built {background:var(--accent-glow);color:var(--accent)}
+.wing-track [aria-pressed=true] {background:var(--accent);color:var(--bg)}
+.wing-next,.wing-row,.wing-lead {display:flex;align-items:center;gap:10px}
+.wing-next {justify-content:space-between;flex-wrap:wrap;gap:4px;border-top:1px solid var(--line);padding-top:12px;margin-bottom:4px}
+.wing-next span {color:var(--accent);font-weight:600}
+.wing-notes {border-top:1px solid var(--line);padding-top:12px;margin-top:12px;white-space:pre-wrap}
+.wing-list {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.wing-row {padding:12px;text-align:left;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;color:var(--text)}
+.wing-row span:nth-child(2) {min-width:0;flex:1;overflow-wrap:anywhere}
+.wing-row small {display:block;color:var(--muted);font-size:13px}
+.wing-badge {display:grid;place-items:center;border-radius:50%;width:36px;height:36px;background:var(--accent-glow);color:var(--accent);font-size:19px}
+.wing-lead {min-height:44px}
+.wing-lead input {width:20px;height:20px;accent-color:var(--accent)}

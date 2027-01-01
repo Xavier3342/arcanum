@@ -82,11 +82,13 @@ const MORE_NAV=[
   {id:'encyclopedia',label:'Encyclopedia',icon:'atlas'},
   {id:'notes',label:'Relationship & Struggle',icon:'book'},
   {id:'paths',label:'Paths & growth',icon:'layers'},
+  {id:'stronghold',label:'Stronghold',icon:'castle'},
   {id:'characters',label:'Character library',icon:'user'},
   {id:'saves',label:'App & saves',icon:'save'}
 ];
 const NAV=[...PRIMARY_NAV, ...MORE_NAV];
 const SYMBOLS={
+'castle':'<path d="M3 21V4h3v3h3V4h2v7h2V4h2v3h3V4h3v17h-7v-4a2 2 0 0 0-4 0v4Z"/>',
 'minus':'<path d="M5 12h14"/>',
 'fit':'<path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/>',
 'target':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
@@ -183,7 +185,7 @@ function current() {
 }
 
 if (currentCharacter().alwyn) screen = 'alwyn';
-const pageTitles={ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Relationship & Struggle',encyclopedia:'Encyclopedia',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
+const pageTitles={stronghold:'Stronghold',ledger:'Ledger',alwyn:'Alwyn overview',sheet:'Character sheet',magic:'Spellbook',paths:'Paths & growth',play:'Play tools',notes:'Relationship & Struggle',encyclopedia:'Encyclopedia',equipment:'Equipment & inventory',characters:'Character library',saves:'App & saves'};
 function driveCharacters() {
   return db.characters.map(({updatedAt, ...character}) => character);
 }
@@ -304,7 +306,7 @@ function render() {
   renderNav();
   const target = document.getElementById('screen');
   target.dataset.age = root.alwyn && screen !== 'alwyn' ? activeAge().id : '';
-  const pages = {ledger:renderLedger, alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, encyclopedia: renderEncyclopedia, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
+  const pages = {stronghold:renderStronghold, ledger:renderLedger, alwyn: renderAlwyn, sheet: renderSheet, magic: renderMagic, paths: renderClassPaths, play: renderPlay, notes: renderNotes, encyclopedia: renderEncyclopedia, equipment:renderEquipment, characters:renderCharacterLibrary, saves:renderSaves};
   target.innerHTML = (root.alwyn ? renderAgeNav() : '') + pages[screen]();
 }
 const field=(label,path,v,placeholder='',type='text')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" data-bind="${path}" type="${type}" placeholder="${esc(placeholder)}" value="${esc(v)}" ${type==='number'?'step="1"':''}/></label>`;
@@ -2392,6 +2394,116 @@ function initializeLedger(character){
 
 let ledgerQuery='';
 const ledgerFilters={Organization:'',Place:''};
+// Draft guidelines only. Changing levels never spends treasure or removes people.
+const wingTypes = new Map([
+  ['Keep',['Captain','Scout','Quartermaster']],
+  ['Temple',['Officiant','Caretaker','Novice']],
+  ['Mage’s Tower',['Archivist','Instrument maker','Apprentice']],
+  ['Establishment',['Factor','Appraiser','Courier']]
+]);
+const wingStages = [
+  ['Local'], ['Settlement','Keep your first public promise'],
+  ['Trade route','Secure a lasting partner and choose an improvement'],
+  ['Regional','Gain a regional power’s support'],
+  ['Continental','Achieve your founding ambition across borders']
+];
+function wingData(){
+  const w=currentCharacter().stronghold || {};
+  const followers=Array.isArray(w.followers)?w.followers.filter(f=>f && typeof f.name==='string' && typeof f.id==='string'):[];
+  return {...w,followers,level:Number.isInteger(w.level) && wingStages[w.level-1]?w.level:1};
+}
+function wingScene(level,type){
+  const tower=(x,y,roof=true)=>`<g transform="translate(${x} ${y})">
+    <path fill="#666b9b" d="M-10 0H10V96H-10Z"/><path fill="#394064" d="M0 0H10V96H0Z"/>
+    <path fill="#b3abe4" d="${roof?'M-13 0L0 -23L13 0Z':'M-12 1v-8h5v4h5v-4h4v4h5v-4h5v8Z'}"/>
+    <path stroke="#ffda96" stroke-width="2.5" d="M-5 6v6m10-6v6m-10 8v6m10-6v6"/></g>`;
+  return `<svg class="wing-scene" viewBox="0 0 340 120" aria-hidden="true">
+    <defs><linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#161e3b"/><stop offset="1" stop-color="#aa82ad"/></linearGradient></defs>
+    <path fill="url(#dusk)" d="M0 0H340V120H0Z"/>
+    <circle cx="246" cy="37" r="21" fill="#ffedcb"/>
+    <path stroke="#eee1ff" stroke-linecap="round" stroke-width="1.7" d="M27 30h.2M73 15h.2M94 48h.2M130 24h.2M210 18h.2M301 40h.2M276 14h.2M54 51h.2"/>
+    <path fill="#53547f" d="M0 56L38 76L84 43L144 85L222 73L281 46L340 80V120H0Z"/>
+    <path fill="#353959" d="M0 60L72 89L114 67L170 88L239 62L287 85L340 54V120H0Z"/>
+    ${level>=5?tower(99,69)+tower(241,69):''}
+    ${level>=4?tower(136,49,false)+tower(204,49,false):''}
+    <path fill="#53577e" d="M115 78H225V104H115Z"/>
+    ${level>=2?tower(120,72,false):''}${level>=3?tower(220,72,false):''}
+    <path stroke="#ede3ff" d="M170 49V8"/><path fill="#f4b779" d="M170 8l20 5-20 5Z"/>
+    ${tower(170,type==='Mage’s Tower'?36:49,type!=='Keep')}
+    <path fill="#8885b5" d="M143 72H197V105H143Z"/><path fill="#393e65" d="M136 72l14-16h40l14 16Z"/>
+    <path stroke="#f7cd89" stroke-width="3" d="M151 78v7m38-7v7"/>
+    <path fill="#171f37" d="M0 81Q50 104 96 95L162 96V87a8 8 0 0 1 16 0V96L246 95Q287 104 340 81V120H0Z"/>
+    <path fill="#69638b" d="M166 96Q192 104 158 120H195Q205 104 174 96Z"/>
+    ${[8,23,36,75,259,307,324,337].map((x,i)=>`<path fill="#171f37" transform="translate(${x} ${60+i%4*8})" d="M0 0l-9 24h4l-9 19h28L5 24h4Z"/>`).join('')}
+    </svg>`;
+}
+function renderStronghold(){
+  const w=wingData(), n=w.level, next=wingStages[n], count=w.followers.length;
+  const roster=w.followers.map(f=>`<button class="wing-row" data-action="wing-recruit" data-id="${esc(f.id)}">
+    <span class="wing-badge">${w.leader===f.id?'<span aria-label="Lieutenant">★</span>':ico('user')}</span>
+    <span><strong>${esc(f.name)}</strong><small>${esc([w.leader===f.id?'Lieutenant':'',f.role,f.order].filter(Boolean).join(' · '))}</small></span>${ico('chevron')}</button>`).join('');
+  return `<div class="wing-layout">
+    <section class="card wing-home">
+      ${wingScene(n,w.type)}
+      <div class="card-title"><div><small>${esc(w.type || 'My wing')} · Preview</small><h2>${esc(w.name || w.type || 'Choose your wing')}</h2></div>
+      <button class="${w.type?'icon-btn':'btn'}" aria-label="Edit wing" data-action="wing-edit">${ico('edit')}${w.type?'':'Set up'}</button></div>
+      ${w.specialty?`<div class="wing-specialty">${esc(w.specialty)}</div>`:''}
+      <div class="flex-spread"><strong>Level ${n}</strong><span class="muted">${wingStages[n-1][0]}</span></div>
+      <div class="wing-track" role="group" aria-label="Set wing level">${wingStages.map(([reach],i)=>`<button data-action="wing-level" data-level="${i+1}" aria-label="Level ${i+1} · ${reach}" aria-pressed="${i+1===n}" class="${i+1<n?'built':''}">${i+1}</button>`).join('')}</div>
+      ${next?`<div class="wing-next"><strong>Next · ${next[0]}</strong><span>${2*n} Treasure</span></div><div class="muted">${next[1]}.</div>`:'<strong>Highest wing level reached</strong>'}
+      ${w.notes?`<div class="wing-notes">${esc(w.notes)}</div>`:''}
+    </section>
+    ${infoCard('Followers',`<div class="wing-list">${roster}
+      <button class="btn" data-action="wing-recruit">${ico('plus')} Recruit follower</button>
+      ${count>n+2?'<small class="muted">Above the suggested capacity for this level.</small>':''}</div>`,pill(count+' / '+(n+2)))}
+    </div>`;
+}
+function wingEditor(recruit,id){
+  const w=wingData(), f=w.followers.find(row=>row.id===id);
+  const input=(label,key,value,attrs='')=>`<label class="input-wrap"><span class="field-label">${label}</span><input class="input" name="${key}" maxlength="100" value="${esc(value)}" ${attrs}></label>`;
+  const fields=recruit?`
+    ${input('Name','name',f?.name,'required')}
+    ${input('Role','role',f?.role,'list="wing-roles"')}
+    <datalist id="wing-roles">${(wingTypes.get(w.type)||[]).map(role=>`<option value="${role}"></option>`).join('')}</datalist>
+    ${input('Current assignment','order',f?.order)}
+    <label class="wing-lead"><input type="checkbox" name="leader" ${f && f.id===w.leader?'checked':''}> Lieutenant</label>`:`
+    <label class="input-wrap"><span class="field-label">Wing type</span><select name="type" required><option value="">Choose a wing</option>
+    ${[...wingTypes.keys()].map(t=>`<option ${t===w.type?'selected':''}>${t}</option>`).join('')}</select></label>
+    ${input('Wing name','name',w.name)}
+    ${input('Specialty or patron','specialty',w.specialty)}
+    <label class="input-wrap"><span class="field-label">Improvements and plans</span><textarea class="input" name="notes" rows="4" maxlength="4000">${esc(w.notes)}</textarea></label>`;
+  modal(recruit?(f?'Edit follower':'Recruit follower'):'Edit wing',`<form id="wing-form" class="block-stack" data-mode="${recruit?'follower':'wing'}" data-id="${esc(f?.id)}">
+    ${fields}
+    <div class="flex-spread">${f?`<button type="button" class="icon-btn" aria-label="Remove follower" data-action="wing-remove" data-id="${esc(f.id)}">${ico('delete')}</button>`:'<button type="button" class="btn" data-action="close-modal">Cancel</button>'}
+    <button class="btn primary" type="submit">${recruit&&!f?'Recruit':'Save changes'}</button></div></form>`);
+}
+function saveWing(w){
+  currentCharacter().stronghold=w;
+  save();
+  closeModal();
+  render();
+}
+function submitWing(form){
+  const w=wingData(), data=new FormData(form), {mode,id}=form.dataset;
+  const read=key=>String(data.get(key)||'').trim().slice(0,key==='notes'?4000:100);
+  const name=read('name');
+  if(mode==='wing'){
+    const type=read('type');
+    if(!wingTypes.has(type)) return toast('Choose a wing.');
+    return saveWing({...w,type,name,specialty:read('specialty'),notes:read('notes')});
+  }
+  if(!name) return toast('Enter a follower name.');
+  const row={id:id || uid(),name,role:read('role'),order:read('order')};
+  if(id) w.followers=w.followers.map(f=>f.id===id?row:f);
+  else {
+    while(w.followers.some(f=>f.id===row.id)) row.id+='-1';
+    w.followers.push(row);
+  }
+  if(data.get('leader')) w.leader=row.id;
+  else if(w.leader===id) delete w.leader;
+  saveWing(w);
+}
+
 function renderLedger() {
   if(!isVykk(current())) return '';
   const section=selectedSection.ledger;
@@ -4857,6 +4969,21 @@ case 'quick-roll':
   modal('Roll dice', `<section id="quick-roll-panel-roll">${playRollCard(true)}</section>`, 'quick-roll');
   document.querySelector('#modal [data-action="close-modal"]')?.focus({preventScroll: true});
   break;
+case 'wing-edit': wingEditor(false); break;
+case 'wing-recruit': wingEditor(true,a.dataset.id); break;
+case 'wing-level': {
+  const level=Number(a.dataset.level);
+  if(wingStages[level-1]) saveWing({...wingData(),level});
+  break;
+}
+case 'wing-remove': {
+  const w=wingData(), id=a.dataset.id;
+  if(!confirm('Remove this follower from your wing?')) break;
+  w.followers=w.followers.filter(f=>f.id!==id);
+  if(w.leader===id) delete w.leader;
+  saveWing(w);
+  break;
+}
 case 'more-nav': modal('Navigate', '<div class="group-list">'+MORE_NAV.map(entry=>`<button class="btn" data-action="nav" data-screen="${entry.id}">${ico(entry.icon)} ${entry.label}</button>`).join('')+'</div>'); break;
 case 'rules-category':
   if (screen !== 'play' || !playReferenceTabs.includes(a.dataset.category)) break;
@@ -5302,6 +5429,7 @@ document.addEventListener('input', e => {
   if (input.matches('[data-bind]') && !input.matches('select')) changeBind(input.dataset.bind, input.value);
 });
 document.addEventListener('submit',e=>{
+if (e.target.id === 'wing-form') { e.preventDefault(); return submitWing(e.target); }
 if (e.target.id === 'quick-debt-form') {
   e.preventDefault();
   const amount=treasureAmount(new FormData(e.target).get('amount'));

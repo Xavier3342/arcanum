@@ -1,5 +1,5 @@
-const CACHE = 'arcanum-dw2-ledger-127';
-const RELEASE = '20270101-118';
+const CACHE = 'arcanum-dw2-stronghold-128';
+const RELEASE = '20270101-119';
 const ASSETS = ['./', './index.html', './privacy.html', './icon.svg', './manifest.webmanifest',
   './atlas/world.webp', './atlas/carrow.webp', './atlas/town.webp',
   ...['styles.css', 'alwyn.css', 'dice.js', 'app.js', 'rules-data.js', 'reference-data.js', 'campaign.js', 'word2vec.js', 'picker.js', 'drive-config.js', 'drive-sync.js'].map(path => './' + path + '?v=' + RELEASE)];

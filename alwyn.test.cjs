@@ -712,7 +712,7 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   assert.deepEqual([...mobile.matchAll(/data-screen="([^"]+)"/g)].map(match=>match[1]),['sheet','play','magic','equipment']);
   const pages = {sheet:'Character sheet', play:'Play tools', magic:'Spellbook', paths:'Paths & growth',
     equipment:'Equipment & inventory', notes:'Relationship & Struggle',
-    characters:'Character library', saves:'App & saves'};
+    stronghold:'Stronghold', characters:'Character library', saves:'App & saves'};
   for(const [screen, title] of Object.entries(pages)){
     app.click('nav',{screen});
     assert.equal(app.element('page-title').textContent, title);
@@ -736,8 +736,8 @@ test('navigation keeps Play tools second and Equipment directly available on mob
   app.click('more-nav');
   const routes = html => [...html.matchAll(/data-screen="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(routes(app.element('nav-mobile').innerHTML), ['sheet','play','magic','equipment']);
-  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['encyclopedia','notes','paths','characters','saves']);
-  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','encyclopedia','notes','paths','characters','saves']);
+  assert.deepEqual(routes(app.element('modal-content').innerHTML), ['encyclopedia','notes','paths','stronghold','characters','saves']);
+  assert.deepEqual(routes(app.element('nav-desktop').innerHTML), ['sheet','play','magic','equipment','encyclopedia','notes','paths','stronghold','characters','saves']);
 });
 
 test('Play Tools lists every class and characters can acquire and retain multiclass Paths', () => {
@@ -3680,4 +3680,38 @@ test('Cartolia trade history is searchable on the existing place card',()=>{
   assert.ok(app.element('lore-results').innerHTML.includes('data-id="'+place.id+'"'));
   app.click('lore-go',{id:place.id});
   assert.match(app.screen(),/Alchemy.*raids at sea.*Alvengas.*trading post/s);
+});
+
+test('Stronghold preview stores individual wing progress and keeps recruits when lowering a level',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'stronghold'});
+  assert.match(app.screen(),/Level 1.*0 \/ 3/s);
+  app.click('wing-edit');
+  assert.match(app.element('modal-content').innerHTML,/Keep.*Temple.*Mage’s Tower.*Establishment/s);
+  app.submit('wing-form',{type:'Establishment',name:'The <Anchor>',specialty:'Trade',notes:'Find a partner'},{mode:'wing'});
+  app.click('wing-level',{level:'5'});
+  assert.match(app.screen(),/The &lt;Anchor&gt;.*Continental.*0 \/ 7/s);
+  const add=(name)=>app.submit('wing-form',{name,role:'Courier',leader:'on'},{mode:'follower'});
+  add('Ada');add('Kit');add('Bee');add('Lev');
+  app.click('wing-level',{level:'1'});
+  const saved=app.state(),w=saved.characters[0].stronghold;
+  assert.equal(w.leader,w.followers[3].id);
+  const other=app.fresh('Other');
+  other.id='second-pc';
+  saved.characters.push(other);
+  const next=openApp(saved);
+  next.click('nav',{screen:'stronghold'});
+  assert.match(next.screen(),/4 \/ 3.*Ada.*Lev.*Lieutenant.*suggested capacity/s);
+  const id=w.leader;
+  next.click('wing-recruit',{id});
+  assert.match(next.element('modal-content').innerHTML,/Appraiser.*checked/s);
+  next.submit('wing-form',{name:'Levi',role:'Factor',order:'At home',leader:'on'},{id,mode:'follower'});
+  assert.match(next.screen(),/Levi.*Factor · At home/s);
+  next.click('wing-remove',{id});
+  assert.doesNotMatch(next.screen(),/Levi|Lieutenant|suggested capacity/);
+  assert.equal(next.state().characters[0].stronghold.followers.length,3);
+  next.click('character-switch',{id:other.id});
+  next.click('nav',{screen:'stronghold'});
+  assert.doesNotMatch(next.screen(),/Anchor|Courier/);
+  assert.match(next.screen(),/0 \/ 3/);
 });
