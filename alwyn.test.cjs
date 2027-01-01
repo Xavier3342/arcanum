@@ -3836,3 +3836,16 @@ test('Vendrel and House Castellane share searchable details about patronage',()=
   assert.equal(restored.allEntries().find(e=>e.id===house.id).body,'My own notes');
   assert.ok(restored.state().characters[0].ledgerBookmarks.includes(house.id));
 });
+
+test('Cartolia trade history is searchable on the existing place card',()=>{
+  const app=bardApp();
+  const places=app.allEntries().filter(e=>e.name.startsWith('Cartolia'));
+  assert.equal(places.length,1);
+  const [place]=places;
+  assert.equal(place.type,'Place');
+  app.click('nav',{screen:'encyclopedia'});
+  app.input('#lore-search',{id:'lore-search',value:'exclusive trading rights'});
+  assert.ok(app.element('lore-results').innerHTML.includes('data-id="'+place.id+'"'));
+  app.click('lore-go',{id:place.id});
+  assert.match(app.screen(),/Alchemy.*raids at sea.*Alvengas.*trading post/s);
+});

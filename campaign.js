@@ -231,7 +231,7 @@ window.ARCANUM_CAMPAIGN = [
     "entries": [
       [
         "Cartolia (southwest)",
-        "A seafaring land to the southwest. Many Cartolians are traders, fishermen, and pirates, often in the same family. Cartolia trades with Vendrel and raids whoever is weak.\n\nThey follow a clan system and are often at odds with deep familial rivalries. The clans usually go their own ways and have their own internal conflicts. Kings arise only occasionally, when the clans can unite. Cartolia tends not to involve itself on the continent beyond limited trade and piracy. While some consider them barbarians, they actually have a much deeper tradition and knowledge of Alchemy."
+        "A seafaring land to the southwest. Many Cartolians are traders, fishermen, and pirates, often in the same family. Cartolia trades with Vendrel and raids whoever is weak.\n\nThey follow a clan system and are often at odds with deep familial rivalries. The clans usually go their own ways and have their own internal conflicts. Kings arise only occasionally, when the clans can unite. Cartolia tends not to involve itself on the continent beyond limited trade and piracy. While some consider them barbarians, they actually have a much deeper tradition and knowledge of Alchemy.\n\nFor a long time, Cartolians sailed to the continent to trade, but Cartolia itself remained largely closed to foreign merchants. Traders who sailed to Cartolia often faced raids at sea. The Alvengas now hold exclusive trading rights in Cartolia and have a trading post there."
       ],
       [
         "The Tribes of Thessar (south, beyond Eolas)",
