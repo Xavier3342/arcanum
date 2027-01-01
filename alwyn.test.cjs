@@ -3629,3 +3629,146 @@ test('Bookmarks group live entries by type with newest first within each categor
   assert.match(app.screen(),/Notes · 1.*Dock memo.*Documents · 2.*Saved 0.*Saved 2.*Info · 1.*Saved 1.*People · 1.*Places · 1.*Events · 1.*Organizations · 1/s);
   assert.doesNotMatch(app.screen(),/Debts · 0|bookmark-toggle/);
 });
+
+function senseApp(random=()=>0.5,uses=2){
+  const state=bardApp().state(),c=state.characters[0];
+  c.inventory=[{name:'Artistic samples',id:'art',maxUses:2,uses}];
+  c.worldEntries=[{name:'Mira',id:'entry-mira',type:'Person',body:'Pilot'}];
+  c.struggle={id:'struggle-untrusting',resolved:false};
+  const app=openApp(state,random);
+  app.click('nav',{screen:'ledger'});
+  app.click('workspace-section',{section:'sense'});
+  return app;
+}
+test('Sense Motive saves one question, shows its answer under Findings, filters, edits and deletes',()=>{
+  const app=senseApp(), personId='entry-mira', modal=()=>app.element('modal-content').innerHTML;
+  assert.match(app.screen(),/sense-search.*sense-filter.*Questions · 0.*Findings · 0/s);
+  app.click('sense-question',{id:''});
+  assert.match(modal(),/Choose a person.*sense-body/s);
+  app.submit('sense-form',{personId,body:'Who was onboard?'},{field:'question'});
+  const id=app.state().characters[0].inquiries[0].id;
+  app.click('ledger-person',{id:personId});
+  assert.match(modal(),/Sense Motive · 1 pending question/);
+  app.click('sense-open',{id:personId});
+  assert.match(modal(),/Artistic sample.*Questions · 1.*Who was onboard/s);
+  app.click('sense-answer',{id},true);
+  assert.match(modal(),/Mira.*Who was onboard.*sense-body/s);
+  app.submit('sense-form',{personId,body:'The pilot <and> crew'},{id,field:'finding',popup:'true'});
+  assert.match(modal(),/Questions · 0.*Findings · 1.*<summary>The pilot &lt;and&gt; crew.*Original question.*Who was onboard/s);
+  app.submit('sense-form',{personId:'subject-osric-vane',body:'Watch the ship'},{field:'finding'});
+  app.change('',{id:'sense-filter',value:personId});
+  assert.doesNotMatch(app.element('sense-results').innerHTML,/Watch the ship/);
+  app.input('',{id:'sense-search',value:'onboard'});
+  assert.match(app.element('sense-results').innerHTML,/Findings · 1/);
+  const copy=app.normalizeImported(app.state().characters[0]);
+  assert.equal(copy.inquiries.length,2);
+  const next=openApp(app.state());
+  next.click('nav',{screen:'ledger'});
+  next.click('workspace-section',{section:'people'});
+  next.input('',{id:'ledger-search',value:'onboard'});
+  assert.match(next.element('ledger-results').innerHTML,/Mira/);
+  next.click('sense-edit',{id});
+  next.submit('sense-form',{personId,body:'Pilot only'},{field:'finding',id});
+  assert.equal(next.state().characters[0].inquiries[0].question,'Who was onboard?');
+  next.click('sense-delete',{id});
+  assert.equal(next.state().characters[0].inquiries.length,1);
+});
+
+test('Sense Motive @ connections link the person and mentioned subject in the graph',()=>{
+  const app=senseApp(),personId='entry-mira';
+  app.click('sense-finding',{id:personId});
+  const field={id:'sense-body',value:'Met @osric',focus(){},setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end)}};
+  app.fire('input',{target:field});
+  app.click('mention',{index:'0'});
+  assert.match(field.value,/@\[Osric Vane\]/);
+  app.submit('sense-form',{personId,body:field.value},{field:'finding'});
+  const row=app.state().characters[0].inquiries[0];
+  assert.deepEqual(row.links,['subject-osric-vane']);
+  assert.match(app.screen(),/inline-mention.*data-id="subject-osric-vane"/s);
+  for(const id of [personId,'subject-osric-vane']){
+    app.click('graph',{id});
+    assert.ok(app.graphState().layout.nodes.some(n=>n.item.id==='sense-'+row.id && n.role==='direct'));
+  }
+  app.click('lore-go',{id:'sense-'+row.id});
+  assert.match(app.element('modal-content').innerHTML,/Met @\[Osric Vane\]/);
+});
+
+test('Samples regenerate for free, spend exactly one use on roll, and respect Untrusting and NPC restrictions',()=>{
+  const app=senseApp(()=>0.99,1), id='entry-mira', modal=()=>app.element('modal-content').innerHTML;
+  const uses=()=>app.state().characters[0].inventory[0].uses;
+  app.submit('sense-form',{personId:id,body:'What do they want?'},{field:'question'});
+  app.click('sense-sample',{id,objective:'Secrets'});
+  assert.match(modal(),/The black receipt.*Roll with ADV/s);
+  app.click('sense-sample',{id,objective:'Secrets',previous:'The black receipt'});
+  assert.doesNotMatch(modal(),/The black receipt/);
+  assert.equal(uses(),1);
+  let finish;
+  app.onAnimation((payload,done)=>{assert.equal(payload.dice.length,3);finish=done;return true});
+  const target={id:'sense-roll-form',fields:{},dataset:{id,sample:'true'}};
+  app.fire('submit',{target,preventDefault(){}});
+  app.fire('submit',{target,preventDefault(){}});
+  finish();
+  assert.equal(uses(),0);
+  assert.match(modal(),/WIS.*advantage.*3 questions.*Untrusting.*Record finding.*What do they want/s);
+  app.click('sense-sample',{id});
+  assert.match(modal(),/No uses left/);
+  assert.doesNotMatch(modal(),/Roll with ADV/);
+  app.submit('sense-roll-form',{},{id,sample:'true'});
+  assert.equal(uses(),0);
+  const pc=senseApp();
+  pc.submit('relationship-form',{name:'Pip',depth:'0'},{index:''});
+  const pcId=pc.state().characters[0].relationships[0].personId;
+  pc.click('sense-sample',{id:pcId});
+  assert.match(pc.element('modal-content').innerHTML,/only to NPCs/);
+  pc.submit('sense-roll-form',{},{id:pcId,sample:'true'});
+  assert.equal(pc.state().characters[0].inventory[0].uses,2);
+});
+
+test('Sense Motive normal rolls respect question limits, sample inventory and Vykk scope',()=>{
+  for(const [random,count] of [[0,1],[0.5,2],[0.99,3]]){
+    const app=senseApp(()=>random);
+    app.click('sense-roll',{id:'entry-mira'});
+    app.submit('sense-roll-form',{extra:'normal'},{id:'entry-mira',sample:'false'});
+    assert.match(app.element('modal-content').innerHTML,new RegExp(count+' questions? · '));
+    assert.equal(app.state().characters[0].inventory[0].uses,2);
+  }
+  const state=senseApp().state();
+  state.characters[0].struggle.resolved=true;
+  const resolved=openApp(state,()=>0);
+  resolved.submit('sense-roll-form',{extra:'normal'},{id:'entry-mira'});
+  assert.match(resolved.element('modal-content').innerHTML,/0 questions/);
+  state.characters[0].name='Other';
+  const other=openApp(state);
+  other.click('lore-go',{id:'entry-mira'});
+  assert.doesNotMatch(other.screen(),/sense-open/);
+  other.submit('sense-form',{personId:'entry-mira',body:'No'},{field:'question'});
+  other.submit('sense-roll-form',{},{id:'entry-mira',sample:'true'});
+  assert.equal(other.state().characters[0].inquiries,undefined);
+  assert.equal(other.state().characters[0].inventory[0].uses,2);
+});
+
+test('Sense Motive retains the person link across renames and protects the notebook from orphaned records',()=>{
+  const app=senseApp(),id='entry-mira';
+  app.submit('sense-form',{personId:id,body:'Why the delay?'},{field:'question'});
+  app.click('entry-delete',{id});
+  app.submit('world-entry-form',{name:'Mira',body:'Journal',type:'Document'},{id});
+  assert.equal(app.allEntries().find(p=>p.id===id).type,'Person');
+  app.submit('world-entry-form',{name:'Mira Grey',body:'Pilot',type:'Person'},{id});
+  app.click('lore-go',{id});
+  assert.match(app.screen(),/Mira Grey.*sense-open.*1 pending question/s);
+  app.click('sense-open',{id});
+  assert.match(app.element('modal-content').innerHTML,/Why the delay/);
+});
+
+test('An Artistic sample cancels WIS disadvantage and cannot be spent again with no uses left',()=>{
+  const state=senseApp(()=>0.5,1).state(),c=state.characters[0];
+  for(const key of Object.keys(c.conditions)) c.conditions[key]='marked';
+  const app=openApp(state);
+  let dice=0;
+  app.onAnimation(payload=>{dice=payload.dice.length;return false;});
+  app.submit('sense-roll-form',{},{id:'entry-mira',sample:'true'});
+  assert.equal(dice,2);
+  assert.equal(app.state().characters[0].inventory[0].uses,0);
+  app.submit('sense-roll-form',{},{id:'entry-mira',sample:'true'});
+  assert.equal(app.state().characters[0].inventory[0].uses,0);
+});
