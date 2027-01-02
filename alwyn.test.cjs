@@ -1921,9 +1921,9 @@ test('Encyclopedia searches the bundled campaign and opens maps offline', () => 
   app.click('lore-go',{id:warrant});
   assert.match(app.screen(),/FIVE HUNDRED/);
   app.click('workspace-section',{section:'maps'});
-  assert.equal(app.screen().match(/data-action="atlas-open"/g).length,3);
+  assert.equal(app.screen().match(/data-action="atlas-open"/g).length,4);
   assert.doesNotMatch(app.screen(),/FIVE HUNDRED/);
-  for (const id of ['world','town','carrow']) {
+  for (const id of ['world','town','carrow','eastlik']) {
     app.click('atlas-open',{id});
     assert.equal(app.element('modal').dataset.view,'atlas-preview');
     assert.match(app.element('modal-content').innerHTML,/data-action="atlas-expand"/);
@@ -2244,7 +2244,7 @@ test('mobile map requests fullscreen with the correct orientation and exits on c
   const app = bardApp();
   const locks = [];
   const active = app.simulateFullscreen(value=>locks.push(value));
-  for (const id of ['world','town','carrow']) {
+  for (const id of ['world','town','carrow','eastlik']) {
     app.click('atlas-open',{id});
     await Promise.resolve();
     assert.equal(active(),false);
@@ -2257,7 +2257,7 @@ test('mobile map requests fullscreen with the correct orientation and exits on c
     app.click('close-modal');
     assert.equal(active(),false);
   }
-  assert.deepEqual(locks,['landscape','portrait','landscape']);
+  assert.deepEqual(locks,['landscape','portrait','landscape','landscape']);
 });
 
 test('Encyclopedia shortcuts prelink the specific subject and preserve the article', () => {
@@ -3818,4 +3818,26 @@ test('An Auction house keeps former Keep jobs and separates orders, communities 
   assert.equal(w.community3,'Port');
   assert.equal(w.notes,'Agreement');
   assert.match(app.screen(),/Last report.*One &lt;offer&gt;/s);
+});
+
+test('Eastlik regional map has a note target, offline asset and zoom control',()=>{
+  const app=bardApp();
+  app.click('nav',{screen:'encyclopedia'});
+  app.click('workspace-section',{section:'maps'});
+  assert.match(app.screen(),/Eastlik Grinsfort and Northgate.*data-link="map-eastlik"/s);
+  assert.ok(fs.readFileSync('./sw.js','utf8').includes('./atlas/eastlik.webp'));
+  assert.equal(fs.readFileSync('./atlas/eastlik.webp').toString('ascii',8,12),'WEBP');
+  app.click('atlas-open',{id:'eastlik'});
+  app.click('atlas-expand',{id:'eastlik'});
+  assert.match(app.element('modal-content').innerHTML,/data-action="atlas-zoom".*eastlik.webp/s);
+  const parentElement={scrollWidth:1100,clientWidth:400,scrollHeight:700,clientHeight:400};
+  let pressed='false';
+  const button={dataset:{action:'atlas-zoom'},parentElement,getAttribute:()=>pressed,setAttribute:(_,v)=>{pressed=v}};
+  const zoom=()=>app.fire('click',{preventDefault(){},target:{closest:()=>button}});
+  zoom();
+  assert.equal(pressed,'true');
+  assert.equal(parentElement.scrollLeft,350);
+  assert.equal(parentElement.scrollTop,150);
+  zoom();
+  assert.equal(pressed,'false');
 });

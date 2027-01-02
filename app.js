@@ -3329,6 +3329,7 @@ function debtModal(record,person) {
 const campaignMaps = [
   ['world', 'World map', 'The Harrow is shaded red.', 'landscape'],
   ['carrow', 'Carrow Republic', 'Regional map with settlements and garrison strength.', 'landscape'],
+  ['eastlik', 'Eastlik Grinsfort and Northgate', 'Regional map of nearby settlements, rivers and forests.', 'landscape'],
   ['town', 'Town plan', 'Streets and districts inside the town walls.', 'portrait']
 ];
 
